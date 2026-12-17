@@ -3,6 +3,7 @@
 #endif
 #include <algorithm>
 #include <cstring>
+#include <mutex>
 #include <queue>
 #include <shared_mutex>
 
@@ -811,10 +812,52 @@ namespace NS_SWEETLINE {
       }
       rule->variables_map.insert_or_assign(key, variable_json);
     }
-    // Variables may reference other variables, so replace all variable references after iteration
-    for (std::pair<const U8String, U8String>& pair : rule->variables_map) {
-      replaceVariable(pair.second, rule->variables_map);
+    // Variables may reference other variables transitively; resolve via memoized DFS
+    // so expansion is deterministic and independent of HashMap iteration order.
+    HashMap<U8String, U8String> resolved;
+    resolved.reserve(rule->variables_map.size());
+    HashSet<U8String> visiting;
+    const auto resolve_var = [&](const auto& self, const U8String& key) -> const U8String& {
+      auto it_done = resolved.find(key);
+      if (it_done != resolved.end()) {
+        return it_done->second;
+      }
+      const U8String& raw = rule->variables_map.at(key);
+      if (!visiting.insert(key).second) {
+        return raw;
+      }
+      U8String out;
+      out.reserve(raw.size());
+      size_t pos = 0;
+      while (pos < raw.size()) {
+        size_t start = raw.find("${", pos);
+        if (start == U8String::npos) {
+          out.append(raw, pos, U8String::npos);
+          break;
+        }
+        out.append(raw, pos, start - pos);
+        size_t close = raw.find('}', start + 2);
+        if (close == U8String::npos) {
+          out.append(raw, start, U8String::npos);
+          break;
+        }
+        U8String ref_name = raw.substr(start + 2, close - (start + 2));
+        if (rule->variables_map.find(ref_name) != rule->variables_map.end()
+            && visiting.find(ref_name) == visiting.end()) {
+          out += self(self, ref_name);
+          pos = close + 1;
+        } else {
+          out.push_back('$');
+          pos = start + 1;
+        }
+      }
+      visiting.erase(key);
+      return resolved.emplace(key, std::move(out)).first->second;
+    };
+    for (const auto& [key, _] : rule->variables_map) {
+      resolve_var(resolve_var, key);
     }
+    rule->variables_map = std::move(resolved);
   }
 
   void SyntaxRuleCompiler::parseInlineStyles(const SharedPtr<SyntaxRule>& rule, nlohmann::json& root) {
@@ -2230,9 +2273,35 @@ namespace NS_SWEETLINE {
   }
 
   void SyntaxRuleCompiler::replaceVariable(U8String& text, HashMap<U8String, U8String>& variables_map) {
-    for (const std::pair<const U8String, U8String>& pair : variables_map) {
-      text = StrUtil::replaceAll(text, "${" + pair.first + "}", pair.second);
+    if (variables_map.empty() || text.find("${") == U8String::npos) {
+      return;
     }
+    U8String out;
+    out.reserve(text.size());
+    size_t pos = 0;
+    while (pos < text.size()) {
+      size_t start = text.find("${", pos);
+      if (start == U8String::npos) {
+        out.append(text, pos, U8String::npos);
+        break;
+      }
+      out.append(text, pos, start - pos);
+      size_t close = text.find('}', start + 2);
+      if (close == U8String::npos) {
+        out.append(text, start, U8String::npos);
+        break;
+      }
+      U8String ref_name = text.substr(start + 2, close - (start + 2));
+      auto it = variables_map.find(ref_name);
+      if (it != variables_map.end()) {
+        out += it->second;
+        pos = close + 1;
+      } else {
+        out.push_back('$');
+        pos = start + 1;
+      }
+    }
+    text = std::move(out);
   }
 
   int32_t SyntaxRuleCompiler::parseColorSafe(const U8String& color_str) {

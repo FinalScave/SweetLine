@@ -847,3 +847,30 @@ TEST_CASE("Inline-style syntax produces inline style palette entries") {
   }
   REQUIRE(has_inline_style);
 }
+
+TEST_CASE("Nested variables expand transitively regardless of map order") {
+  SharedPtr<Engine> engine = makeTestEngine();
+  const U8String syntax = R"JSON({
+  "name": "nestedVarLang",
+  "fileSuffixes": [".nvl"],
+  "variables": {
+    "deepRef": "(#)(${midRef})",
+    "midRef": "${baseStart}${basePart}",
+    "baseStart": "[A-Za-z_]",
+    "basePart": "[A-Za-z0-9_]*",
+    "cycleA": "${cycleB}",
+    "cycleB": "${cycleA}"
+  },
+  "states": {
+    "default": [
+      { "pattern": "${deepRef}", "styles": [1, "punctuation", 2, "variable"] }
+    ]
+  }
+})JSON";
+
+  REQUIRE_NOTHROW(engine->compileJson(syntax));
+  HighlightResult highlight = engine->highlightText("nestedVarLang", "#hello_123");
+  REQUIRE(highlight.lines.size() == 1);
+  CHECK(styleAtColumn(highlight, 0, 0) == 8); // '#' punctuation
+  CHECK(styleAtColumn(highlight, 0, 1) == 7); // 'hello_123' variable
+}
