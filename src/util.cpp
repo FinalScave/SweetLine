@@ -1,9 +1,9 @@
 #include <filesystem>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <vector>
 #include <utf8/utf8.h>
-#include <codecvt>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -250,8 +250,17 @@ namespace NS_SWEETLINE {
       static_cast<int>(s.size()), &wstr[0], size_needed);
     return wstr;
 #else
-    std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
-    return converter.from_bytes(s);
+    if (s.empty()) {
+      return {};
+    }
+    std::wstring result;
+    result.reserve(s.size());
+    if constexpr (sizeof(wchar_t) == 2) {
+      utf8::utf8to16(s.begin(), s.end(), std::back_inserter(result));
+    } else {
+      utf8::utf8to32(s.begin(), s.end(), std::back_inserter(result));
+    }
+    return result;
 #endif
   }
 
@@ -267,8 +276,17 @@ namespace NS_SWEETLINE {
       static_cast<int>(ws.size()), str.data(), size_needed, nullptr, nullptr);
     return str;
 #else
-    std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
-    return converter.to_bytes(ws);
+    if (ws.empty()) {
+      return {};
+    }
+    std::string result;
+    result.reserve(ws.size());
+    if constexpr (sizeof(wchar_t) == 2) {
+      utf8::utf16to8(ws.begin(), ws.end(), std::back_inserter(result));
+    } else {
+      utf8::utf32to8(ws.begin(), ws.end(), std::back_inserter(result));
+    }
+    return result;
 #endif
   }
 
@@ -282,8 +300,7 @@ namespace NS_SWEETLINE {
     ptr[size_needed] = '\0';
     return ptr;
 #else
-    std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-    std::string utf8_str = converter.to_bytes(ws.c_str());
+    std::string utf8_str = toString(ws);
     UniquePtr<char[]> ptr = makeUniquePtr<char[]>(utf8_str.size() + 1);
     std::copy(utf8_str.begin(), utf8_str.end(), ptr.get());
     ptr[utf8_str.size()] = '\0';
