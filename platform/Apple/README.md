@@ -2,6 +2,24 @@
 
 SweetLine for Apple provides the Swift Package (`SweetLine`) binding over the SweetLine native C API (`c_sweetline.h`), backed by `SweetLineCoreIOS.xcframework` (iOS 14.0+) and `SweetLineCoreMacOS.xcframework` (macOS 11.0+).
 
+## Installation (Swift Package Manager)
+
+Published releases are distributed via [FinalScave/SweetLine-Apple](https://github.com/FinalScave/SweetLine-Apple):
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/FinalScave/SweetLine-Apple.git", from: "2.0.0"),
+],
+targets: [
+    .target(
+        name: "YourApp",
+        dependencies: [
+            .product(name: "SweetLine", package: "SweetLine-Apple"),
+        ]
+    ),
+]
+```
+
 ## Features
 
 - One-shot highlighting (`highlightText`), stateless single-line analysis (`analyzeLine`), indent guides (`analyzeIndentGuides`), and bracket pairs (`analyzeBracketPairs`) via `Engine`

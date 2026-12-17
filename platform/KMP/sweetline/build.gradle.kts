@@ -14,9 +14,27 @@ version = "2.0.0"
 val repoRoot = rootProject.projectDir.resolve("../..").normalize()
 val generatedJvmNativeResourcesDir = layout.buildDirectory.dir("generated/resources/jvm/main")
 
+val signingInMemoryKey = providers.gradleProperty("signingInMemoryKey")
+    .orElse(providers.environmentVariable("SIGNING_IN_MEMORY_KEY"))
+val signingInMemoryKeyPassword = providers.gradleProperty("signingInMemoryKeyPassword")
+    .orElse(providers.environmentVariable("SIGNING_IN_MEMORY_KEY_PASSWORD"))
+val signingInMemoryKeyId = providers.gradleProperty("signingInMemoryKeyId")
+    .orElse(providers.environmentVariable("SIGNING_IN_MEMORY_KEY_ID"))
+
 plugins.withId("signing") {
     extensions.configure<SigningExtension>("signing") {
-        useGpgCmd()
+        val inMemoryKey = signingInMemoryKey.orNull?.trim().orEmpty()
+        if (inMemoryKey.isNotEmpty()) {
+            val inMemoryPassword = signingInMemoryKeyPassword.orNull.orEmpty()
+            val inMemoryKeyId = signingInMemoryKeyId.orNull?.trim().orEmpty()
+            if (inMemoryKeyId.isNotEmpty()) {
+                useInMemoryPgpKeys(inMemoryKeyId, inMemoryKey, inMemoryPassword)
+            } else {
+                useInMemoryPgpKeys(inMemoryKey, inMemoryPassword)
+            }
+        } else {
+            useGpgCmd()
+        }
     }
 }
 

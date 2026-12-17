@@ -79,9 +79,26 @@ javadoc {
 
 def mavenCentralUsername = providers.gradleProperty("mavenCentralUsername")
 def mavenCentralPassword = providers.gradleProperty("mavenCentralPassword")
+def signingInMemoryKey = providers.gradleProperty("signingInMemoryKey")
+        .orElse(providers.environmentVariable("SIGNING_IN_MEMORY_KEY"))
+def signingInMemoryKeyPassword = providers.gradleProperty("signingInMemoryKeyPassword")
+        .orElse(providers.environmentVariable("SIGNING_IN_MEMORY_KEY_PASSWORD"))
+def signingInMemoryKeyId = providers.gradleProperty("signingInMemoryKeyId")
+        .orElse(providers.environmentVariable("SIGNING_IN_MEMORY_KEY_ID"))
 
 signing {
-    useGpgCmd()
+    def inMemoryKey = signingInMemoryKey.orNull?.trim()
+    if (inMemoryKey) {
+        def inMemoryPassword = signingInMemoryKeyPassword.orNull ?: ""
+        def inMemoryKeyId = signingInMemoryKeyId.orNull?.trim()
+        if (inMemoryKeyId) {
+            useInMemoryPgpKeys(inMemoryKeyId, inMemoryKey, inMemoryPassword)
+        } else {
+            useInMemoryPgpKeys(inMemoryKey, inMemoryPassword)
+        }
+    } else {
+        useGpgCmd()
+    }
 }
 
 centralPortal {

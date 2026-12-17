@@ -192,7 +192,7 @@ Each platform README is the source of truth for installation, API usage (`Engine
 | Flutter / Dart | [Flutter README](platform/Flutter/sweetline/README.md) |
 | HarmonyOS / ArkTS | [HarmonyOS README](platform/OHOS/sweetline/README.md) |
 | WebAssembly | [Emscripten README](platform/Emscripten/README.md) |
-| Apple(iOS/macOS) / SwiftPM | [SweetLine Apple(iOS/macOS)](platform/Apple) |
+| Apple (iOS/macOS) / SwiftPM | [Apple README](platform/Apple/README.md) · [SweetLine-Apple](https://github.com/FinalScave/SweetLine-Apple) |
 
 ### Custom Syntax Rules
 
@@ -274,7 +274,7 @@ If you want to add or refine syntax rules more quickly, you can also use the ski
 | [API Reference (Index)](docs/en/api.md) | API entry page and reading order |
 | [Core API](docs/en/api_core.md) | Core concepts and C++ API |
 | [C API](docs/en/api_c.md) | C interface for FFI integration |
-| [Apple(iOS/macOS) Swift API](platform/Apple) | iOS and macOS Swift Package API |
+| [Apple (iOS/macOS) Swift API](platform/Apple/README.md) | iOS and macOS Swift Package API ([SweetLine-Apple](https://github.com/FinalScave/SweetLine-Apple)) |
 | [Android API](platform/Android/sweetline/README.md) | Java/Kotlin API on Android |
 | [Kotlin Multiplatform API](platform/KMP/sweetline/README.md) | Kotlin API for Android, iOS, and JVM desktop |
 | [Flutter API](platform/Flutter/sweetline/README.md) | Dart FFI wrapper API |
