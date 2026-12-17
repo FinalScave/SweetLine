@@ -8,25 +8,27 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
       }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)$",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
     ]
   },
   "states": {
     "default": [
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "^(?:${whiteSpace}*)(module|go|toolchain|tool|godebug|use|ignore|require|replace|exclude|retract)\\b",
@@ -53,13 +55,9 @@
         "style": "punctuation"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

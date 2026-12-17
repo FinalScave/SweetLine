@@ -6,6 +6,32 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "delimited": [
+    {
+      "name": "htmlComment",
+      "kind": "blockComment",
+      "start": "<!--",
+      "end": "-->",
+      "multiLine": true,
+      "style": "comment"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "multiLine": false,
+      "style": "string"
+    }
+  ],
   "states": {
     "default": [
       {
@@ -13,9 +39,7 @@
         "styles": [1, "punctuation", 2, "keyword", 3, "annotation", 4, "punctuation"]
       },
       {
-        "pattern": "<!--",
-        "style": "comment",
-        "state": "xmlComment"
+        "useDelimited": "htmlComment"
       },
       {
         "pattern": "(<!)\\[CDATA\\[",
@@ -59,17 +83,6 @@
         "onLineEndState": "tagInner"
       }
     ],
-    "xmlComment": [
-      {
-        "pattern": "-->",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
     "cdata": [
       {
         "pattern": "\\]\\]>",
@@ -88,12 +101,7 @@
         "state": "default"
       },
       {
-        "pattern": "\"[^\"]*\"",
-        "style": "string"
-      },
-      {
-        "pattern": "'[^']*'",
-        "style": "string"
+        "useDelimited": ["doubleString", "singleString"]
       },
       {
         "pattern": "${any}",

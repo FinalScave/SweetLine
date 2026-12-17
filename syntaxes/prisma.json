@@ -6,18 +6,35 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": ["true", "false", "null"]
+  },
+  "delimited": [
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
       }
     ],
     "lineCommentRule": [
@@ -49,9 +66,7 @@
   "states": {
     "default": [
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockComment"
+        "useDelimited": "blockComment"
       },
       {
         "include": "lineCommentRule"
@@ -72,11 +87,13 @@
         "state": "schemaBlock"
       },
       {
-        "includes": ["nativeTypeRule", "annotationRule", "doubleQuotedStringRule"]
+        "includes": ["nativeTypeRule", "annotationRule"]
       },
       {
-        "pattern": "\\b(?:true|false|null)\\b",
-        "style": "keyword"
+        "useDelimited": "doubleString"
+      },
+      {
+        "useKeywords": "keyword"
       },
       {
         "pattern": "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\\b",
@@ -106,11 +123,13 @@
         "styles": [2, "property", 4, "punctuation"]
       },
       {
-        "includes": ["doubleQuotedStringRule", "functionCallRule"]
+        "useDelimited": "doubleString"
       },
       {
-        "pattern": "\\b(?:true|false|null)\\b",
-        "style": "keyword"
+        "include": "functionCallRule"
+      },
+      {
+        "useKeywords": "keyword"
       },
       {
         "pattern": "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\\b",
@@ -148,15 +167,20 @@
         "styles": [2, "property", 4, "class", 5, "punctuation", 6, "punctuation"]
       },
       {
-        "includes": ["nativeTypeRule", "annotationRule", "doubleQuotedStringRule", "functionCallRule"]
+        "includes": ["nativeTypeRule", "annotationRule"]
+      },
+      {
+        "useDelimited": "doubleString"
+      },
+      {
+        "include": "functionCallRule"
       },
       {
         "pattern": "(${identifier})(\\s*)(:)",
         "styles": [1, "property", 3, "punctuation"]
       },
       {
-        "pattern": "\\b(?:true|false|null)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "pattern": "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\\b",
@@ -190,15 +214,20 @@
         "styles": [2, "variable"]
       },
       {
-        "includes": ["nativeTypeRule", "annotationRule", "doubleQuotedStringRule", "functionCallRule"]
+        "includes": ["nativeTypeRule", "annotationRule"]
+      },
+      {
+        "useDelimited": "doubleString"
+      },
+      {
+        "include": "functionCallRule"
       },
       {
         "pattern": "(${identifier})(\\s*)(:)",
         "styles": [1, "property", 3, "punctuation"]
       },
       {
-        "pattern": "\\b(?:true|false|null)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "pattern": "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\\b",
@@ -211,19 +240,6 @@
       {
         "pattern": "[\\[\\]{}(),.:=]",
         "style": "punctuation"
-      }
-    ],
-    "stringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ],
     "lineCommentContent": [
@@ -247,6 +263,11 @@
       {
         "pattern": "${any}",
         "style": "comment"
+      }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
       }
     ]
   }

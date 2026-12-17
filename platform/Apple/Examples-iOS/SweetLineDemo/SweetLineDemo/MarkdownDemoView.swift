@@ -94,7 +94,7 @@ private final class MarkdownDemoViewModel: ObservableObject {
 
     private static let yamlNonZeroWidthFile = "yaml(non zero width).json"
     private var didLoad = false
-    private var engine: HighlightEngine?
+    private var engine: Engine?
 
     deinit {
         engine?.close()
@@ -113,7 +113,7 @@ private final class MarkdownDemoViewModel: ObservableObject {
             let markdownURL = filesDirectory.appendingPathComponent("example.md")
             let markdown = try String(contentsOf: markdownURL, encoding: .utf8)
 
-            let engine = try HighlightEngine(config: HighlightConfig(showIndex: true, inlineStyle: false))
+            let engine = try Engine()
             self.engine = engine
             try registerStyleNames(engine)
             try engine.defineMacro("ANDROID")
@@ -128,7 +128,7 @@ private final class MarkdownDemoViewModel: ObservableObject {
         }
     }
 
-    private func render(markdown: String, engine: HighlightEngine, theme: HighlightTheme) -> NSAttributedString {
+    private func render(markdown: String, engine: Engine, theme: HighlightTheme) -> NSAttributedString {
         let output = NSMutableAttributedString()
         let lines = markdown.components(separatedBy: "\n")
         var isInCodeBlock = false
@@ -200,17 +200,11 @@ private final class MarkdownDemoViewModel: ObservableObject {
         _ code: String,
         language: String,
         to output: NSMutableAttributedString,
-        engine: HighlightEngine,
+        engine: Engine,
         theme: HighlightTheme
     ) {
         let syntaxName = Self.syntaxNameMapping[language] ?? language
-        let highlight: DocumentHighlight?
-        if !syntaxName.isEmpty, let analyzer = try? engine.createAnalyzer(syntaxName: syntaxName) {
-            highlight = try? analyzer.analyzeText(code)
-            analyzer.close()
-        } else {
-            highlight = nil
-        }
+        let highlight: HighlightResult? = syntaxName.isEmpty ? nil : try? engine.highlightText(syntaxOrFile: syntaxName, text: code)
 
         let block = NSMutableAttributedString(
             string: code + "\n\n",
@@ -224,21 +218,27 @@ private final class MarkdownDemoViewModel: ObservableObject {
         output.append(block)
     }
 
-    private func apply(highlight: DocumentHighlight?, to attributed: NSMutableAttributedString, source: String, theme: HighlightTheme) {
+    private func apply(highlight: HighlightResult?, to attributed: NSMutableAttributedString, source: String, theme: HighlightTheme) {
         guard let highlight else { return }
         let lines = source.components(separatedBy: "\n")
         let lineStarts = utf16LineStarts(in: lines)
 
-        for lineIndex in highlight.lines.indices {
-            guard lineIndex < lines.count else { continue }
-            for span in highlight.lines[lineIndex].spans {
-                guard let range = nsRange(for: span, lines: lines, lineStarts: lineStarts) else { continue }
-                attributed.addAttribute(.foregroundColor, value: theme.foreground(for: span.style), range: range)
+        for offset in highlight.lines.indices {
+            let lineIndex = Int(highlight.startLine) + offset
+            guard lines.indices.contains(lineIndex) else { continue }
+            let lineLength = lines[lineIndex].utf16.count
+            let lineStart = lineStarts[lineIndex]
+            for token in highlight.tokensOfLine(offset) {
+                let start = max(0, min(Int(token.start), lineLength))
+                let end = max(start, min(Int(token.end), lineLength))
+                guard end > start else { continue }
+                let range = NSRange(location: lineStart + start, length: end - start)
+                attributed.addAttribute(.foregroundColor, value: theme.foreground(for: token.styleId), range: range)
             }
         }
     }
 
-    private func compileCommonSyntaxes(in directory: URL, engine: HighlightEngine) throws -> Int {
+    private func compileCommonSyntaxes(in directory: URL, engine: Engine) throws -> Int {
         let sources = try FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.isRegularFileKey],
@@ -256,7 +256,7 @@ private final class MarkdownDemoViewModel: ObservableObject {
 
             for source in pending {
                 do {
-                    try engine.compileSyntax(fromJson: source.json)
+                    try engine.compileJson(source.json)
                     compiledCount += 1
                     progressed = true
                 } catch let error as SyntaxCompileError where error.code == SyntaxCompileError.importSyntaxNotFound {
@@ -273,23 +273,23 @@ private final class MarkdownDemoViewModel: ObservableObject {
         return compiledCount
     }
 
-    private func registerStyleNames(_ engine: HighlightEngine) throws {
-        try engine.registerStyleName("keyword", id: HighlightTheme.styleKeyword)
-        try engine.registerStyleName("string", id: HighlightTheme.styleString)
-        try engine.registerStyleName("number", id: HighlightTheme.styleNumber)
-        try engine.registerStyleName("comment", id: HighlightTheme.styleComment)
-        try engine.registerStyleName("class", id: HighlightTheme.styleClass)
-        try engine.registerStyleName("method", id: HighlightTheme.styleMethod)
-        try engine.registerStyleName("variable", id: HighlightTheme.styleVariable)
-        try engine.registerStyleName("punctuation", id: HighlightTheme.stylePunctuation)
-        try engine.registerStyleName("annotation", id: HighlightTheme.styleAnnotation)
-        try engine.registerStyleName("preprocessor", id: HighlightTheme.stylePreprocessor)
-        try engine.registerStyleName("macro", id: HighlightTheme.styleMacro)
-        try engine.registerStyleName("lifetime", id: HighlightTheme.styleLifetime)
-        try engine.registerStyleName("selector", id: HighlightTheme.styleSelector)
-        try engine.registerStyleName("builtin", id: HighlightTheme.styleBuiltin)
-        try engine.registerStyleName("url", id: HighlightTheme.styleURL)
-        try engine.registerStyleName("property", id: HighlightTheme.styleProperty)
+    private func registerStyleNames(_ engine: Engine) throws {
+        try engine.registerStyle("keyword", id: HighlightTheme.styleKeyword)
+        try engine.registerStyle("string", id: HighlightTheme.styleString)
+        try engine.registerStyle("number", id: HighlightTheme.styleNumber)
+        try engine.registerStyle("comment", id: HighlightTheme.styleComment)
+        try engine.registerStyle("class", id: HighlightTheme.styleClass)
+        try engine.registerStyle("method", id: HighlightTheme.styleMethod)
+        try engine.registerStyle("variable", id: HighlightTheme.styleVariable)
+        try engine.registerStyle("punctuation", id: HighlightTheme.stylePunctuation)
+        try engine.registerStyle("annotation", id: HighlightTheme.styleAnnotation)
+        try engine.registerStyle("preprocessor", id: HighlightTheme.stylePreprocessor)
+        try engine.registerStyle("macro", id: HighlightTheme.styleMacro)
+        try engine.registerStyle("lifetime", id: HighlightTheme.styleLifetime)
+        try engine.registerStyle("selector", id: HighlightTheme.styleSelector)
+        try engine.registerStyle("builtin", id: HighlightTheme.styleBuiltin)
+        try engine.registerStyle("url", id: HighlightTheme.styleURL)
+        try engine.registerStyle("property", id: HighlightTheme.styleProperty)
     }
 
     private static func requiredBundleDirectory(_ name: String) throws -> URL {
@@ -318,23 +318,6 @@ private final class MarkdownDemoViewModel: ObservableObject {
             offset += line.utf16.count + 1
         }
         return starts
-    }
-
-    private func nsRange(for span: TokenSpan, lines: [String], lineStarts: [Int]) -> NSRange? {
-        let line = span.range.start.line
-        guard lines.indices.contains(line), lineStarts.indices.contains(line) else { return nil }
-        let lineText = lines[line]
-        let startColumn = max(0, min(span.range.start.column, lineText.count))
-        let endColumn = max(startColumn, min(span.range.end.column, lineText.count))
-        guard let startOffset = utf16Offset(in: lineText, column: startColumn),
-              let endOffset = utf16Offset(in: lineText, column: endColumn) else { return nil }
-        return NSRange(location: lineStarts[line] + startOffset, length: endOffset - startOffset)
-    }
-
-    private func utf16Offset(in line: String, column: Int) -> Int? {
-        let index = line.index(line.startIndex, offsetBy: min(column, line.count))
-        guard let utf16Index = index.samePosition(in: line.utf16) else { return nil }
-        return line.utf16.distance(from: line.utf16.startIndex, to: utf16Index)
     }
 }
 

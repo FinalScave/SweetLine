@@ -12,18 +12,33 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "builtin": ["self", "true", "false", "nil", "__FILE__", "__LINE__", "__dir__"]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ]
   },
@@ -39,7 +54,7 @@
         "state": "blockComment"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "(class|module)${whiteSpace}+(${namespace})",
@@ -62,8 +77,7 @@
         "style": "keyword"
       },
       {
-        "pattern": "\\b(?:self|true|false|nil|__FILE__|__LINE__|__dir__)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "pattern": "${instanceVar}|${globalVar}",
@@ -91,9 +105,7 @@
         "state": "doubleString"
       },
       {
-        "pattern": "'",
-        "style": "string",
-        "state": "singleString"
+        "useDelimited": "singleString"
       },
       {
         "pattern": "<<[-~]?(?:'|\")?[A-Z_][A-Z0-9_]*(?:'|\")?",
@@ -159,24 +171,6 @@
         "style": "string"
       }
     ],
-    "singleString": [
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "'",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
     "heredoc": [
       {
         "pattern": "^[ \\t]*[A-Z_][A-Z0-9_]*[ \\t]*$",
@@ -195,15 +189,6 @@
         "style": "string"
       }
     ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
     "blockComment": [
       {
         "pattern": "^=end\\b",
@@ -216,6 +201,11 @@
       {
         "pattern": "${any}",
         "style": "comment"
+      }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
       }
     ]
   }

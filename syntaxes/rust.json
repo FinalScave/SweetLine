@@ -6,32 +6,125 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "as", "async", "await", "break", "const", "continue", "crate", "dyn",
+      "else", "enum", "extern", "fn", "for", "if", "impl", "in", "let",
+      "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "self",
+      "Self", "static", "struct", "super", "trait", "type", "union", "unsafe",
+      "use", "where", "while", "yield", "abstract", "become", "box", "do",
+      "final", "macro", "override", "priv", "try", "typeof", "unsized", "virtual"
+    ],
+    "stdType": {
+      "style": "class",
+      "words": [
+        "bool", "char", "f32", "f64", "i8", "i16", "i32", "i64", "i128", "isize",
+        "str", "u8", "u16", "u32", "u64", "u128", "usize",
+        "String", "Vec", "Box", "Rc", "Arc", "Cell", "RefCell", "Option", "Result",
+        "HashMap", "HashSet", "BTreeMap", "BTreeSet", "VecDeque", "LinkedList",
+        "BinaryHeap", "Cow", "Pin", "PhantomData", "Fn", "FnMut", "FnOnce",
+        "Iterator", "IntoIterator", "Display", "Debug", "Clone", "Copy",
+        "Send", "Sync", "Sized", "Default", "From", "Into", "AsRef", "AsMut",
+        "Drop", "Deref", "DerefMut"
+      ]
+    },
+    "builtin": ["true", "false", "None", "Some", "Ok", "Err"],
+    "boolLiteral": {
+      "style": "builtin",
+      "words": ["true", "false"]
+    },
+    "implKeyword": {
+      "style": "keyword",
+      "words": ["for", "where", "dyn", "mut", "unsafe"]
+    },
+    "typeHeaderKeyword": {
+      "style": "keyword",
+      "words": ["where", "pub", "crate", "dyn", "mut"]
+    },
+    "structBodyKeyword": {
+      "style": "keyword",
+      "words": ["pub", "crate", "mut"]
+    },
+    "structBodyType": {
+      "style": "class",
+      "words": [
+        "bool", "char", "f32", "f64", "i8", "i16", "i32", "i64", "i128", "isize",
+        "str", "u8", "u16", "u32", "u64", "u128", "usize",
+        "String", "Vec", "Box", "Rc", "Arc", "Option", "Result", "HashMap", "HashSet"
+      ]
+    },
+    "funcParamKeyword": {
+      "style": "keyword",
+      "words": ["mut", "self", "Self", "dyn", "impl"]
+    },
+    "funcParamType": {
+      "style": "class",
+      "words": [
+        "bool", "char", "f32", "f64", "i8", "i16", "i32", "i64", "i128", "isize",
+        "str", "u8", "u16", "u32", "u64", "u128", "usize",
+        "String", "Vec", "Box", "Option", "Result", "Fn", "FnMut", "FnOnce"
+      ]
+    },
+    "funcReturnKeyword": {
+      "style": "keyword",
+      "words": ["where", "dyn", "impl", "mut"]
+    },
+    "genericKeyword": {
+      "style": "keyword",
+      "words": ["where", "dyn", "impl", "mut", "Fn", "FnMut", "FnOnce"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "stringInner"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "docLineCommentBang",
+      "kind": "lineComment",
+      "start": "//!",
+      "style": "comment",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "docLineCommentSlash",
+      "kind": "lineComment",
+      "start": "///",
+      "style": "comment",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ],
-    "docLineCommentRule": [
-      {
-        "pattern": "(//[!/])(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "staticLifetimeRule": [
@@ -141,20 +234,7 @@
         "styles": [1, "keyword", 2, "macro"]
       },
       {
-        "pattern": "\\b(as|async|await|break|const|continue|crate|dyn|else|enum|extern|fn|for|if|impl|in|let|loop|match|mod|move|mut|pub|ref|return|self|Self|static|struct|super|trait|type|union|unsafe|use|where|while|yield|abstract|become|box|do|final|macro|override|priv|try|typeof|unsized|virtual)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(bool|char|f32|f64|i8|i16|i32|i64|i128|isize|str|u8|u16|u32|u64|u128|usize|String|Vec|Box|Rc|Arc|Cell|RefCell|Option|Result|HashMap|HashSet|BTreeMap|BTreeSet|VecDeque|LinkedList|BinaryHeap|Cow|Pin|PhantomData|Fn|FnMut|FnOnce|Iterator|IntoIterator|Display|Debug|Clone|Copy|Send|Sync|Sized|Default|From|Into|AsRef|AsMut|Drop|Deref|DerefMut)\\b",
-        "styles": [1, "class"]
-      },
-      {
-        "pattern": "\\b(true|false)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(None|Some|Ok|Err)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["keyword", "stdType", "builtin"]
       },
       {
         "pattern": "(#)(\\!?\\[)(${identifier})",
@@ -170,7 +250,7 @@
         "state": "rawString"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "'[^'\\\\]'|'\\\\.'|'\\\\x[0-9a-fA-F]{2}'|'\\\\u\\{[0-9a-fA-F]+\\}'",
@@ -219,12 +299,7 @@
         "style": "number"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
-      },
-      {
-        "includes": ["docLineCommentRule", "lineCommentRule"]
+        "useDelimited": ["blockComment", "docLineCommentBang", "docLineCommentSlash", "lineComment"]
       },
       {
         "pattern": "=>|->|::|\\.\\.=?|\\?|<<|>>|<=|>=|==|!=|&&|\\|\\||[.()\\[\\]!@%^&|+\\-*/<>=,{};:~#]",
@@ -233,12 +308,7 @@
     ],
     "implHeader": [
       {
-        "pattern": "\\b(for)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(where|dyn|mut|unsafe)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "implKeyword"
       },
       {
         "includes": ["staticLifetimeRule", "namedLifetimeRule", "scopedTypeRule", "classIdentifierRule"]
@@ -258,8 +328,7 @@
     ],
     "typeHeader": [
       {
-        "pattern": "\\b(where|pub|crate|dyn|mut)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "typeHeaderKeyword"
       },
       {
         "includes": ["staticLifetimeRule", "namedLifetimeRule", "scopedTypeRule", "classIdentifierRule"]
@@ -304,8 +373,7 @@
         "styles": [1, "variable", 2, "punctuation", 3, "class"]
       },
       {
-        "pattern": "\\b(pub|crate|mut)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "structBodyKeyword"
       },
       {
         "includes": ["staticLifetimeRule", "namedLifetimeRule"]
@@ -323,18 +391,14 @@
         "styles": [1, "class", 2, "punctuation"]
       },
       {
-        "pattern": "\\b(bool|char|f32|f64|i8|i16|i32|i64|i128|isize|str|u8|u16|u32|u64|u128|usize|String|Vec|Box|Rc|Arc|Option|Result|HashMap|HashSet)\\b",
-        "styles": [1, "class"]
+        "useKeywords": "structBodyType"
       },
       {
         "pattern": "\\b(?:[0-9][0-9_]*\\.?[0-9_]*(?:[eE][+-]?[0-9_]+)?)\\b",
         "style": "number"
       },
       {
-        "include": "doubleQuotedStringRule"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["doubleString", "lineComment"]
       },
       {
         "include": "genericTypeRefRule"
@@ -381,26 +445,20 @@
         "styles": [1, "variable", 2, "punctuation", 3, "class"]
       },
       {
-        "pattern": "\\b(mut|self|Self|dyn|impl)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(bool|char|f32|f64|i8|i16|i32|i64|i128|isize|str|u8|u16|u32|u64|u128|usize|String|Vec|Box|Option|Result|Fn|FnMut|FnOnce)\\b",
-        "styles": [1, "class"]
+        "useKeywords": ["funcParamKeyword", "funcParamType", "boolLiteral"]
       },
       {
         "includes": ["staticLifetimeRule", "namedLifetimeRule"]
-      },
-      {
-        "pattern": "\\b(true|false)\\b",
-        "styles": [1, "builtin"]
       },
       {
         "pattern": "\\b(?:[0-9][0-9_]*\\.?[0-9_]*(?:[eE][+-]?[0-9_]+)?)\\b",
         "style": "number"
       },
       {
-        "includes": ["doubleQuotedStringRule", "genericTypeRefRule"]
+        "useDelimited": "doubleString"
+      },
+      {
+        "include": "genericTypeRefRule"
       },
       {
         "pattern": "[,\\[\\]&*:=<>()]",
@@ -415,8 +473,7 @@
         "includes": ["genericTypeRefRule", "scopedTypeRule", "staticLifetimeRule", "namedLifetimeRule"]
       },
       {
-        "pattern": "\\b(where|dyn|impl|mut)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "funcReturnKeyword"
       },
       {
         "include": "classIdentifierRule"
@@ -436,8 +493,7 @@
     ],
     "genericType": [
       {
-        "pattern": "\\b(where|dyn|impl|mut|Fn|FnMut|FnOnce)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "genericKeyword"
       },
       {
         "includes": ["staticLifetimeRule", "namedLifetimeRule", "genericTypeRefRule", "scopedTypeRule", "classIdentifierRule"]
@@ -465,50 +521,24 @@
         "style": "string"
       }
     ],
-    "stringContent": [
+    "stringInner": [
       {
         "include": "urlRule"
       },
       {
         "pattern": "\\\\.",
         "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
-      { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
-      { "kind": "string", "start": "`", "end": "`", "multiLine": true }
+      { "kind": "string", "start": "'", "end": "'", "escape": "\\" }
     ],
     "rules": [
       { "kind": "delimiter", "start": "{", "end": "}" }

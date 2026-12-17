@@ -8,18 +8,41 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "return", "if", "elif", "else", "switch", "case", "match", "fold", "bend", "when", "open",
+      "with", "let", "use", "lambda", "in", "for", "ask", "checked", "unchecked", "import",
+      "from", "as"
+    ],
+    "builtin": ["u24", "i24", "f24", "Any", "None", "String", "List", "Tree", "IO", "Nat", "Result"]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "#{",
+      "end": "#}",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "doubleQuotedStringRule": [
@@ -76,16 +99,14 @@
   "states": {
     "default": [
       {
-        "pattern": "#\\{",
-        "style": "comment",
-        "state": "blockComment"
+        "useDelimited": "blockComment"
       },
       {
         "pattern": "#[0-9][0-9_]*\\b",
         "style": "number"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\\b(from)\\b${whiteSpace}+(${symbolName})${whiteSpace}+(import)\\b",
@@ -141,8 +162,7 @@
         "styles": [1, "keyword", 2, "class"]
       },
       {
-        "pattern": "\\b(?:return|if|elif|else|switch|case|match|fold|bend|when|open|with|let|use|lambda|in|for|ask|checked|unchecked|import|from|as)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "pattern": "\\u03BB|@(?=[A-Za-z_$({])",
@@ -156,8 +176,7 @@
         "style": "builtin"
       },
       {
-        "pattern": "\\b(?:u24|i24|f24|Any|None|String|List|Tree|IO|Nat|Result)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "include": "unscopedVariableRule"
@@ -222,32 +241,6 @@
         "onLineEndState": "importList"
       }
     ],
-    "blockComment": [
-      {
-        "pattern": "#\\}",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "blockComment"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
     "stringContent": [
       {
         "include": "urlRule"
@@ -267,6 +260,11 @@
       {
         "pattern": "${any}",
         "style": "string"
+      }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
       }
     ]
   },

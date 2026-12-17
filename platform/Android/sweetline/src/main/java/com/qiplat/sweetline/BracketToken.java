@@ -1,27 +1,34 @@
 package com.qiplat.sweetline;
 
-public class BracketToken {
-    public static final int KIND_OPEN = 0;
-    public static final int KIND_CLOSE = 1;
+/**
+ * Single resolved bracket token with nesting depth, direction, and optional matching partner range.
+ */
+public final class BracketToken {
+    /** Position range of this bracket token. */
+    public final Range range;
+    /** Position range of the matching partner bracket, or {@code null} when not matched. */
+    public final Range partnerRange;
+    /** Zero-based bracket nesting depth. */
+    public final int depth;
+    /** Opening or closing bracket direction. */
+    public final BracketKind kind;
+    /** Match resolution state. */
+    public final BracketMatchState state;
 
-    public static final int MATCHED = 0;
-    public static final int UNMATCHED = 1;
-    public static final int UNKNOWN = 2;
-
-    public TextRange range;
-    public int depth;
-    public int kind;
-    public int matchState;
-    public TextRange partnerRange;
-
-    public BracketToken() {
-    }
-
-    public BracketToken(TextRange range, int depth, int kind, int matchState, TextRange partnerRange) {
+    /**
+     * Construct a resolved bracket token.
+     *
+     * @param range Position range of this bracket.
+     * @param partnerRange Partner bracket range when {@code state == BracketMatchState.MATCHED}, else {@code null}.
+     * @param depth Zero-based nesting depth.
+     * @param kind Opening or closing bracket kind.
+     * @param state Match resolution state.
+     */
+    public BracketToken(Range range, Range partnerRange, int depth, BracketKind kind, BracketMatchState state) {
         this.range = range;
-        this.depth = depth;
-        this.kind = kind;
-        this.matchState = matchState;
         this.partnerRange = partnerRange;
+        this.depth = depth;
+        this.kind = kind != null ? kind : BracketKind.OPEN;
+        this.state = state != null ? state : BracketMatchState.UNMATCHED;
     }
 }

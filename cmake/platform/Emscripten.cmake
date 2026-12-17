@@ -54,7 +54,7 @@ function(sweetline_platform_add_extra_targets)
     target_compile_definitions(${SWEETLINE_SHARED_LIB_NAME} PRIVATE
             TESTS_DIR="${PROJECT_SOURCE_DIR}/tests"
             SYNTAX_DIR="${PROJECT_SOURCE_DIR}/syntaxes"
-            SWEETLINE_DEBUG=1
+            $<$<CONFIG:Debug>:SWEETLINE_DEBUG=1>
             ONIG_STATIC=ON
             WASM
     )

@@ -7,6 +7,62 @@
     "any": "[\\S\\s]",
     "builtinType": "Boolean|Byte|SByte|Char|Date|DateTime|Decimal|Double|Single|Integer|UInteger|Long|ULong|Short|UShort|String|Object"
   },
+  "keywords": {
+    "keyword": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "AddHandler", "AddressOf", "Aggregate", "And", "AndAlso", "As", "Async", "Await",
+        "ByRef", "ByVal", "Call", "Case", "Catch", "Class", "Const", "Continue", "Custom",
+        "Declare", "Default", "Delegate", "Dim", "DirectCast", "Distinct", "Do", "Each", "Else",
+        "ElseIf", "End", "Enum", "Erase", "Error", "Event", "Exit", "Finally", "For", "Friend",
+        "From", "Function", "Get", "GetType", "Global", "GoTo", "Group", "Handles", "If",
+        "Implements", "Imports", "In", "Inherits", "Interface", "Into", "Is", "IsNot",
+        "Iterator", "Join", "Let", "Lib", "Like", "Loop", "Me", "Mod", "Module", "MustInherit",
+        "MustOverride", "MyBase", "MyClass", "NameOf", "Namespace", "Narrowing", "New", "Next",
+        "Not", "NotInheritable", "NotOverridable", "Of", "On", "Operator", "Option", "Optional",
+        "Or", "OrElse", "Order", "Overloads", "Overridable", "Overrides", "ParamArray",
+        "Partial", "Preserve", "Private", "Property", "Protected", "Public", "RaiseEvent",
+        "ReadOnly", "ReDim", "RemoveHandler", "Return", "Select", "Set", "Shadows", "Shared",
+        "Skip", "Static", "Step", "Stop", "Structure", "Sub", "SyncLock", "Take", "Then",
+        "Throw", "To", "Try", "TryCast", "TypeOf", "Until", "Using", "When", "Where", "While",
+        "Widening", "With", "WithEvents", "WriteOnly", "Xor", "Yield", "CBool", "CByte", "CChar",
+        "CDate", "CDbl", "CDec", "CInt", "CLng", "CObj", "CSByte", "CShort", "CSng", "CStr",
+        "CType", "CUInt", "CULng", "CUShort", "By"
+      ]
+    },
+    "builtin": {
+      "style": "builtin",
+      "caseInsensitive": true,
+      "words": ["True", "False", "Nothing", "Me", "MyBase", "MyClass"]
+    },
+    "classHeaderKeyword": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["Of", "In", "Out", "As", "New", "Class", "Structure", "Inherits", "Implements"]
+    },
+    "attrContentBuiltin": {
+      "style": "builtin",
+      "caseInsensitive": true,
+      "words": ["True", "False", "Nothing"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "'''",
+      "style": "comment",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "lineComment2",
+      "kind": "lineComment",
+      "start": "'",
+      "style": "comment"
+    }
+  ],
   "states": {
     "default": [
       {
@@ -26,12 +82,7 @@
         "styles": [1, "keyword", 2, "keyword"]
       },
       {
-        "pattern": "'''${any}*",
-        "style": "comment"
-      },
-      {
-        "pattern": "'${any}*",
-        "style": "comment"
+        "useDelimited": ["lineComment", "lineComment2"]
       },
       {
         "pattern": "(?i)\\bREM\\b${any}*",
@@ -148,16 +199,14 @@
         "styles": [1, "keyword", 2, "class"]
       },
       {
-        "pattern": "(?i)\\b(AddHandler|AddressOf|Aggregate|And|AndAlso|As|Async|Await|ByRef|ByVal|Call|Case|Catch|Class|Const|Continue|Custom|Declare|Default|Delegate|Dim|DirectCast|Distinct|Do|Each|Else|ElseIf|End|Enum|Erase|Error|Event|Exit|Finally|For|Friend|From|Function|Get|GetType|Global|GoTo|Group|Handles|If|Implements|Imports|In|Inherits|Interface|Into|Is|IsNot|Iterator|Join|Let|Lib|Like|Loop|Me|Mod|Module|MustInherit|MustOverride|MyBase|MyClass|NameOf|Namespace|Narrowing|New|Next|Not|NotInheritable|NotOverridable|Of|On|Operator|Option|Optional|Or|OrElse|Order|Overloads|Overridable|Overrides|ParamArray|Partial|Preserve|Private|Property|Protected|Public|RaiseEvent|ReadOnly|ReDim|RemoveHandler|Return|Select|Set|Shadows|Shared|Skip|Static|Step|Stop|Structure|Sub|SyncLock|Take|Then|Throw|To|Try|TryCast|TypeOf|Until|Using|When|Where|While|Widening|With|WithEvents|WriteOnly|Xor|Yield|CBool|CByte|CChar|CDate|CDbl|CDec|CInt|CLng|CObj|CSByte|CShort|CSng|CStr|CType|CUInt|CULng|CUShort|By)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "keyword"
       },
       {
         "pattern": "(?i)\\b(${builtinType})\\b",
         "styles": [1, "keyword"]
       },
       {
-        "pattern": "(?i)\\b(True|False|Nothing|Me|MyBase|MyClass)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "builtin"
       },
       {
         "pattern": "(${identifier})${whiteSpace}*(\\()${whiteSpace}*(?i)(Of)\\b",
@@ -203,8 +252,7 @@
     ],
     "classHeader": [
       {
-        "pattern": "(?i)\\b(Of|In|Out|As|New|Class|Structure|Inherits|Implements)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "classHeaderKeyword"
       },
       {
         "pattern": "${identifier}",
@@ -215,8 +263,7 @@
         "style": "punctuation"
       },
       {
-        "pattern": "'${any}*",
-        "style": "comment"
+        "useDelimited": "lineComment2"
       },
       {
         "onLineEndState": "default"
@@ -224,8 +271,7 @@
     ],
     "attrContent": [
       {
-        "pattern": "(?i)\\b(True|False|Nothing)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "attrContentBuiltin"
       },
       {
         "pattern": "${identifier}",
@@ -274,7 +320,6 @@
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "'" },
       { "kind": "string", "start": "\"", "end": "\"" }
     ],
     "rules": [

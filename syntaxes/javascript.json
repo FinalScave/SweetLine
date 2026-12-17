@@ -3,35 +3,82 @@
   "fileSuffixes": [".js", ".mjs", ".cjs", ".genai.js", ".genai.mjs"],
   "variables": {
     "identifier": "[a-zA-Z_$]\\w*",
-    "whiteSpace": "[ \\t\\f]",
-    "any": "[\\S\\s]"
+    "whiteSpace": "[ \\t\\f]"
   },
+  "keywords": {
+    "keyword": [
+      "async", "await", "break", "case", "catch", "class", "const", "continue",
+      "debugger", "default", "delete", "do", "else", "export", "extends",
+      "finally", "for", "from", "function", "get", "if", "import", "in",
+      "instanceof", "let", "new", "of", "return", "set", "static", "super",
+      "switch", "this", "throw", "try", "typeof", "var", "void", "while",
+      "with", "yield"
+    ],
+    "builtinConst": {
+      "style": "builtin",
+      "words": ["true", "false", "null", "undefined", "NaN", "Infinity"]
+    },
+    "builtin": [
+      "Array", "Boolean", "Date", "Error", "Function", "JSON", "Map", "Math",
+      "Number", "Object", "Promise", "Proxy", "Reflect", "RegExp", "Set",
+      "String", "Symbol", "WeakMap", "WeakSet", "console", "document",
+      "window", "globalThis", "parseInt", "parseFloat", "isNaN", "isFinite",
+      "decodeURI", "decodeURIComponent", "encodeURI", "encodeURIComponent"
+    ]
+  },
+  "delimited": [
+    {
+      "name": "templateString",
+      "kind": "string",
+      "start": "`",
+      "end": "`",
+      "escape": "\\",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "templateInner"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "stringInner"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "stringInner"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ],
-    "singleQuotedStringRule": [
-      {
-        "pattern": "(')((?:[^'\\\\]|\\\\.)*)(')",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ]
   },
@@ -99,20 +146,7 @@
         "state": "importMembers"
       },
       {
-        "pattern": "\\b(export)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(async|await|break|case|catch|class|const|continue|debugger|default|delete|do|else|extends|finally|for|from|function|get|if|import|in|instanceof|let|new|of|return|set|static|super|switch|this|throw|try|typeof|var|void|while|with|yield)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(true|false|null|undefined|NaN|Infinity)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(Array|Boolean|Date|Error|Function|JSON|Map|Math|Number|Object|Promise|Proxy|Reflect|RegExp|Set|String|Symbol|WeakMap|WeakSet|console|document|window|globalThis|parseInt|parseFloat|isNaN|isFinite|decodeURI|decodeURIComponent|encodeURI|encodeURIComponent)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["keyword", "builtinConst", "builtin"]
       },
       {
         "pattern": "\\b(new)\\b${whiteSpace}+(${identifier})${whiteSpace}*(\\()",
@@ -154,12 +188,7 @@
         "state": "funcParams"
       },
       {
-        "pattern": "`",
-        "style": "string",
-        "state": "templateString"
-      },
-      {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule"]
+        "useDelimited": ["templateString", "doubleString", "singleString"]
       },
       {
         "pattern": "/(?![*/])(?:[^/\\\\\\[]|\\\\.|\\[(?:[^\\]\\\\]|\\\\.)*\\])+/[gimsuvy]*",
@@ -182,12 +211,7 @@
         "style": "number"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "=>|\\?\\.|\\.\\.\\.|\\.\\.|\\?\\?|\\+\\+|--|<<|>>>?|<=|>=|===?|!==?|&&|\\|\\||[.()\\[\\]?!@%^&|+\\-*/<>=,{};:~]",
@@ -237,8 +261,7 @@
         "styles": [1, "variable", 2, "punctuation"]
       },
       {
-        "pattern": "\\b(true|false|null|undefined|NaN|Infinity)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "builtinConst"
       },
       {
         "pattern": "\\b0[xX][0-9a-fA-F_]+n?\\b",
@@ -249,7 +272,7 @@
         "style": "number"
       },
       {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule"]
+        "useDelimited": ["doubleString", "singleString"]
       },
       {
         "pattern": "(\\.\\.\\.)${whiteSpace}*(${identifier})",
@@ -267,7 +290,7 @@
         "onLineEndState": "funcParams"
       }
     ],
-    "templateString": [
+    "templateInner": [
       {
         "include": "urlRule"
       },
@@ -278,62 +301,24 @@
       {
         "pattern": "\\\\.",
         "style": "string"
-      },
-      {
-        "pattern": "`",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ],
-    "stringContent": [
+    "stringInner": [
       {
         "include": "urlRule"
       },
       {
         "pattern": "\\\\.",
         "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
-    "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
-      { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
-      { "kind": "string", "start": "`", "end": "`", "multiLine": true }
-    ],
     "rules": [
       { "kind": "delimiter", "start": "{", "end": "}" }
     ]

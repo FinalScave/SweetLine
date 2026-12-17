@@ -1,16 +1,15 @@
-#ifndef SWEETLINE_C_API_H
-#define SWEETLINE_C_API_H
+#ifndef SWEETLINE_C_SWEETLINE_H
+#define SWEETLINE_C_SWEETLINE_H
+
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdbool.h>
 
-#if defined(SWEETLINE_STATIC)
-  #define SL_API
-#elif defined(_WIN32) || defined(_WIN64) || defined(WINDOWS)
-  #ifdef SWEETLINE_EXPORT
+#ifdef _WIN32
+  #ifdef SWEETLINE_EXPORTS
     #define SL_API __declspec(dllexport)
   #else
-    #define SL_API __declspec(dllimport)
+    #define SL_API
   #endif
 #else
   #define SL_API __attribute__((visibility("default")))
@@ -20,364 +19,589 @@
 extern "C" {
 #endif
 
-/// Error codes
+/// Opaque handle to a SweetLine grammar engine.
+typedef struct sl_engine_s* sl_engine_t;
+/// Opaque handle to an incremental document analyzer.
+typedef struct sl_analyzer_s* sl_analyzer_t;
+/// Opaque handle to a built-in chunked document.
+typedef struct sl_document_s* sl_document_t;
+
+/// Unified status and error codes returned by C API functions.
 typedef enum sl_error {
-  SL_OK = 0, // No error
-  SL_HANDLE_INVALID = 1, // Invalid handle
-  SL_JSON_PROPERTY_MISSED = -1, // Missing property in syntax rule JSON
-  SL_JSON_PROPERTY_INVALID = -2, // Invalid property value in syntax rule JSON
-  SL_PATTERN_INVALID = -3, // Invalid regex pattern in syntax rule JSON
-  SL_STATE_INVALID = -4, // Invalid state in syntax rule JSON
-  SL_JSON_INVALID = -5, // Invalid syntax rule JSON
-  SL_FILE_NOT_EXISTS = -6, // Syntax rule file does not exist
-  SL_FILE_INVALID = -7, // Syntax rule file content is invalid or empty
-  SL_IMPORT_SYNTAX_NOT_FOUND = -8, // importSyntax target syntax is not compiled yet
-  SL_STATE_REFERENCE_NOT_FOUND = -9, // state/subState/onLineEndState target does not exist
-  SL_INLINE_STYLE_REFERENCE_NOT_FOUND = -10, // inline style name is not declared in styles[]
+  /// Operation succeeded.
+  SL_OK = 0,
+  /// Null or invalid opaque handle.
+  SL_ERR_INVALID_HANDLE = 1,
+  /// Null or invalid input argument.
+  SL_ERR_INVALID_ARG = 2,
+  /// Requested syntax name or file route was not found in the engine.
+  SL_ERR_SYNTAX_NOT_FOUND = 3,
+  /// Caller-supplied output buffer is too small; required size has been written to output count/length.
+  SL_ERR_BUFFER_TOO_SMALL = 4,
+
+  /// Required JSON property is missing during syntax compilation.
+  SL_ERR_JSON_PROPERTY_MISSED = -1,
+  /// JSON property has an invalid type or value.
+  SL_ERR_JSON_PROPERTY_INVALID = -2,
+  /// Regular expression failed to compile.
+  SL_ERR_PATTERN_INVALID = -3,
+  /// State definition or import context is invalid.
+  SL_ERR_STATE_INVALID = -4,
+  /// Input text is not valid JSON.
+  SL_ERR_JSON_INVALID = -5,
+  /// Syntax file path does not exist.
+  SL_ERR_FILE_NOT_EXISTS = -6,
+  /// Syntax file is empty or unreadable.
+  SL_ERR_FILE_INVALID = -7,
+  /// Imported syntax was not found in the engine.
+  SL_ERR_IMPORT_SYNTAX_NOT_FOUND = -8,
+  /// Referenced lexical state does not exist.
+  SL_ERR_STATE_REFERENCE_NOT_FOUND = -9,
+  /// Referenced inline style is missing from `styles[]`.
+  SL_ERR_INLINE_STYLE_REF_NOT_FOUND = -10
 } sl_error_t;
 
-/// Syntax rule error information
-typedef struct sl_syntax_error {
-  /// Error code
-  sl_error_t err_code;
-  /// Error message
-  const char* err_msg;
-} sl_syntax_error_t;
+/// Caller-owned error detail buffer (eliminates library-owned error string lifetimes).
+typedef struct sl_error_info {
+  /// Error code matching the function return value.
+  sl_error_t code;
+  /// Null-terminated diagnostic message (truncated to 255 bytes if longer).
+  char message[256];
+} sl_error_info_t;
 
-/// Managed document handle
-typedef struct sl_document_handle sl_document_handle;
-typedef sl_document_handle* sl_document_handle_t;
-/// Highlight engine handle
-typedef struct sl_engine_handle sl_engine_handle;
-typedef sl_engine_handle* sl_engine_handle_t;
-/// Highlight analyzer handle
-typedef struct sl_analyzer_handle sl_analyzer_handle;
-typedef sl_analyzer_handle* sl_analyzer_handle_t;
+/// Column coordinate encoding.
+typedef enum sl_column_unit {
+  /// UTF-8 byte offsets.
+  SL_COL_UTF8_BYTES = 0,
+  /// Unicode code point offsets.
+  SL_COL_UTF8_CODEPOINTS = 1,
+  /// UTF-16 code unit offsets.
+  SL_COL_UTF16_CODE_UNITS = 2
+} sl_column_unit_t;
 
-/// Create a managed document (Document)
-/// @param uri Document URI
-/// @param text Document content
-/// @return Managed document handle
-SL_API sl_document_handle_t sl_create_document(const char* uri, const char* text);
+/// Completion status of budgeted or cancellable advancement.
+typedef enum sl_advance_status {
+  /// Target range was completely analyzed.
+  SL_ADVANCE_COMPLETE = 0,
+  /// Stopped because line, byte, or time budget was exhausted.
+  SL_ADVANCE_BUDGET_EXCEEDED = 1,
+  /// Stopped because cancel_flag became non-zero.
+  SL_ADVANCE_CANCELLED = 2
+} sl_advance_status_t;
 
-/// Destroy a managed document
-/// @param document_handle Managed document handle
-/// @return Error code, see @see {sl_error_t}. Returns @see {SL_OK} on success
-SL_API sl_error_t sl_free_document(sl_document_handle_t document_handle);
+/// Highlight accuracy mode when querying ahead of the exact lexical frontier.
+typedef enum sl_highlight_mode {
+  /// Strictly advance exact state frontier through viewport end (subject to budget).
+  SL_HIGHLIGHT_EXACT = 0,
+  /// Immediately approximate via local lookback if exact frontier is behind.
+  SL_HIGHLIGHT_APPROXIMATE = 1
+} sl_highlight_mode_t;
 
-/// Create a SweetLine highlight engine
-/// @param show_index Whether the analysis result includes character index, if not only line and column are returned
-/// @param inline_style Whether the analysis result uses inline styles instead of only returning style IDs
-/// @param tab_size Tab width used for indent guide level calculation
-/// @return Highlight engine handle
-SL_API sl_engine_handle_t sl_create_engine(bool show_index, bool inline_style, int32_t tab_size);
+/// Bold font bit flag for sl_style_t::flags.
+#define SL_STYLE_BOLD 1U
+/// Italic font bit flag for sl_style_t::flags.
+#define SL_STYLE_ITALIC 2U
+/// Strikethrough font bit flag for sl_style_t::flags.
+#define SL_STYLE_STRIKETHROUGH 4U
 
-/// Destroy the highlight engine
-/// @param engine_handle Highlight engine handle
-/// @return Error code, returns @see {SL_OK} on success
-SL_API sl_error_t sl_free_engine(sl_engine_handle_t engine_handle);
+/// Bit flag in sl_line_entry_t::flags indicating the line was truncated by max_line_bytes.
+#define SL_LINE_FLAG_TRUNCATED 1U
 
-/// Define a macro for controlling #ifdef conditional compilation in importSyntax
-/// @param engine_handle Highlight engine handle
-/// @param macro_name Macro name
-/// @return Error code, returns @see {SL_OK} on success
-SL_API sl_error_t sl_engine_define_macro(sl_engine_handle_t engine_handle, const char* macro_name);
+/// Static visual style entry (ARGB colors and font flags).
+typedef struct sl_style {
+  /// Foreground ARGB color (0 if unspecified).
+  int32_t foreground;
+  /// Background ARGB color (0 if unspecified).
+  int32_t background;
+  /// Bitmask of SL_STYLE_BOLD, SL_STYLE_ITALIC, SL_STYLE_STRIKETHROUGH.
+  uint16_t flags;
+  /// Reserved padding.
+  uint16_t reserved;
+} sl_style_t;
 
-/// Undefine a macro
-/// @param engine_handle Highlight engine handle
-/// @param macro_name Macro name
-/// @return Error code, returns @see {SL_OK} on success
-SL_API sl_error_t sl_engine_undefine_macro(sl_engine_handle_t engine_handle, const char* macro_name);
+/// Compact 12-byte highlight token matching C++ sweetline::Token layout.
+typedef struct sl_token {
+  /// Starting column in the requested column unit.
+  uint32_t start;
+  /// Length in the requested column unit.
+  uint32_t length;
+  /// Numeric style ID (0 = unstyled).
+  uint16_t style_id;
+  /// Reserved flags.
+  uint16_t flags;
+} sl_token_t;
 
-/// Compile syntax rules (directly from JSON content)
-/// @param engine_handle Highlight engine handle
-/// @param syntax_json Syntax rule JSON configuration
-/// @return Syntax rule error information (if any)
-SL_API sl_syntax_error_t sl_engine_compile_json(sl_engine_handle_t engine_handle, const char* syntax_json);
+/// Per-line slice descriptor indexing into sl_highlight_out_t::tokens.
+typedef struct sl_line_entry {
+  /// Start index in sl_highlight_out_t::tokens.
+  uint32_t token_offset;
+  /// Number of tokens on this line.
+  uint32_t token_count;
+  /// Interned lexical state/stack ID at line end.
+  uint32_t end_state;
+  /// Bitmask of SL_LINE_FLAG_* flags.
+  uint8_t flags;
+  /// Reserved alignment padding.
+  uint8_t _pad[3];
+} sl_line_entry_t;
 
-/// Compile syntax rules (from a JSON configuration file)
-/// @param engine_handle Highlight engine handle
-/// @param syntax_file Path to the syntax rule JSON file
-/// @return Syntax rule error information (if any)
-SL_API sl_syntax_error_t sl_engine_compile_file(sl_engine_handle_t engine_handle, const char* syntax_file);
+/// Zero-copy external line provider callback table implemented by host editors.
+typedef struct sl_line_source {
+  /// Opaque host context passed to every callback.
+  void* user_data;
+  /// Return the current total number of lines in the host document.
+  uint32_t (*line_count)(void* user_data);
+  /// Populate *out_ptr and *out_len for zero-based `line` (excluding `\r` and `\n`).
+  /// Returned pointer must stay valid until the next read_line() call on the same thread.
+  /// Return false if `line` is out of range.
+  bool (*read_line)(void* user_data, uint32_t line, const char** out_ptr, size_t* out_len);
+} sl_line_source_t;
 
-/// Register a style name mapping from style name to ID
-/// @param engine_handle Highlight engine handle
-/// @param style_name Highlight style name
-/// @param style_id Highlight style ID
-/// @return Error code, returns @see {SL_OK} on success
-SL_API sl_error_t sl_engine_register_style_name(sl_engine_handle_t engine_handle, const char* style_name, int32_t style_id);
+/// Line-topology edit descriptor notified after host buffer mutation.
+typedef struct sl_line_edit {
+  /// Inclusive zero-based first affected line.
+  uint32_t start_line;
+  /// Inclusive zero-based last affected line before the edit.
+  uint32_t old_end_line;
+  /// Inclusive zero-based last affected line after the edit.
+  uint32_t new_end_line;
+} sl_line_edit_t;
 
-/// Get style name by style ID
-/// @param engine_handle Highlight engine handle
-/// @param style_id Highlight style ID
-/// @return The registered style name for the given ID in the engine
-SL_API const char* sl_engine_get_style_name(sl_engine_handle_t engine_handle, int32_t style_id);
+/// Half-open text range used by sl_document_patch.
+typedef struct sl_range {
+  /// Inclusive start line.
+  uint32_t start_line;
+  /// Inclusive start column.
+  uint32_t start_col;
+  /// End line.
+  uint32_t end_line;
+  /// Exclusive end column.
+  uint32_t end_col;
+} sl_range_t;
 
-/// Create a plain text highlight analyzer by syntax rule name (no incremental analysis support)
-/// @param engine_handle Highlight engine handle
-/// @param syntax_name Syntax rule name
-/// @return Plain text highlight analyzer handle
-SL_API sl_analyzer_handle_t sl_engine_create_text_analyzer(sl_engine_handle_t engine_handle, const char* syntax_name);
+/// Cooperative budget and cancellation token (pass NULL for unlimited, uncancellable execution).
+typedef struct sl_budget {
+  /// Maximum lines to process (0 = unlimited).
+  uint32_t max_lines;
+  /// Maximum UTF-8 bytes to process (0 = unlimited).
+  uint32_t max_bytes;
+  /// Maximum wall-clock microseconds (0 = unlimited).
+  uint64_t max_microseconds;
+  /// Optional pointer to a host atomic/volatile int32 flag; non-zero cancels execution.
+  const volatile int32_t* cancel_flag;
+} sl_budget_t;
 
-/// Create a plain text highlight analyzer by file name or path (no incremental analysis support)
-/// @param engine_handle Highlight engine handle
-/// @param file_name File name or path
-/// @return Plain text highlight analyzer handle
-SL_API sl_analyzer_handle_t sl_engine_create_text_analyzer_by_file_name(
-  sl_engine_handle_t engine_handle, const char* file_name);
+/// Analyzer configuration (pass NULL to use engine defaults).
+typedef struct sl_analyzer_config {
+  /// Visual tab width in columns (<= 0 defaults to 4).
+  int32_t tab_size;
+  /// Per-line truncation cap in UTF-8 bytes (0 = unlimited).
+  uint32_t max_line_bytes;
+  /// Oniguruma per-match backtracking retry cap (0 = library default).
+  uint64_t regex_retry_limit;
+  /// Lookback lines used for approximate viewport highlighting.
+  uint32_t approximate_lookback;
+  /// Enable indent guide analysis.
+  bool enable_indent_guides;
+  /// Enable bracket pair analysis.
+  bool enable_bracket_pairs;
+} sl_analyzer_config_t;
 
-/// Perform full highlight analysis on a text
-/// @param analyzer_handle Plain text highlight analyzer handle
-/// @param text Full text content
-/// @return Analysis result, tightly packed in byte order. Structure:
-/// @code
-/// result[0] = span payload flags
-///             bit0: hasStartIndex
-///             bit1: inlineStyle
-/// result[1] = span field count (stride)
-/// result[2] = line count
-/// Followed by line_count line entries:
-///   line_entry[0] = span count of current line
-///   Followed by span_count * stride fields
-/// Span payload:
-///   common: [column, length]
-///   if show_index=true: append [startIndex]
-///   if inline_style=true: append [foregroundColor, backgroundColor, fontAttributes]
-///   else: append [styleId]
-/// fontAttributes bitmask:
-///   (bits & 1) != 0 => bold
-///   (bits & (1 << 1)) != 0 => italic
-///   (bits & (1 << 2)) != 0 => strikethrough
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_text_analyze(sl_analyzer_handle_t analyzer_handle, const char* text);
+/// Summary output from sl_analyzer_apply_edits.
+typedef struct sl_edit_result {
+  /// True if lexical states converged into the cached tail or reached EOF.
+  bool converged;
+  /// Zero-based first dirty line.
+  uint32_t dirty_start_line;
+  /// Number of dirty lines.
+  uint32_t dirty_line_count;
+  /// Current exact lexical frontier (exclusive).
+  uint32_t exact_frontier_line;
+} sl_edit_result_t;
 
-/// Perform single line highlight analysis and return the result
-/// @param analyzer_handle Plain text highlight analyzer handle
-/// @param text Single line text content
-/// @param line_info Metadata for the current line, must be an int32_t array of length 3:
-/// @code
-/// line_info[0] = current line number
-/// line_info[1] = start highlight state, typically from the end_state of the previous line's result; line 0 starts at 0
-/// line_info[2] = cumulative character count up to the current line, excluding line endings
-/// @endcode
-/// @return Analysis result, tightly packed in byte order. Structure:
-/// @code
-/// result[0] = span payload flags
-///             bit0: hasStartIndex
-///             bit1: inlineStyle
-/// result[1] = number of integer fields per token span
-/// result[2] = number of token spans
-/// result[3] = state ID at the end of current line analysis
-/// result[4] = total characters analyzed in current line (excluding line endings)
-/// Followed by result[2] * result[1] integer fields (single-line span payload):
-///   common: [column, length]
-///   if show_index=true: append [startIndex]
-///   if inline_style=true: append [foregroundColor, backgroundColor, fontAttributes]
-///   else: append [styleId]
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_text_analyze_line(sl_analyzer_handle_t analyzer_handle, const char* text, int32_t* line_info);
+/// Progress output from sl_analyzer_advance_highlight and sl_analyzer_advance_structure.
+typedef struct sl_advance_result {
+  /// Completion status.
+  sl_advance_status_t status;
+  /// Updated exact frontier (exclusive).
+  uint32_t exact_frontier_line;
+  /// Number of lines processed during this call.
+  uint32_t processed_lines;
+  /// True if any cached state changed during advancement.
+  bool has_state_change;
+  /// First changed line (valid when has_state_change is true).
+  uint32_t changed_start_line;
+  /// Number of changed lines (valid when has_state_change is true).
+  uint32_t changed_line_count;
+} sl_advance_result_t;
 
-/// Perform indent guide analysis on plain text
-/// @param analyzer_handle Plain text analyzer handle
-/// @param text Text content
-/// @return Analysis result, format same as sl_document_analyze_indent_guides
-/// Structure:
-/// @code
-/// result[0] = slice start line
-/// result[1] = number of line states
-/// result[2] = number of indent guide lines
-/// Followed by guide line entries:
-/// [column, start_line, end_line, flags, branch_count, branch_line_0, branch_column_0, ...]
-/// flags:
-///   bit0: continuesBefore
-///   bit1: continuesAfter
-/// Followed by line state entries:
-/// [nesting_level, scope_state, scope_column, indent_level]
-/// where scope_state: 0=START, 1=END, 2=CONTENT
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_text_analyze_indent_guides(sl_analyzer_handle_t analyzer_handle, const char* text);
+/// Query options for sl_analyzer_query_highlight (pass NULL for defaults).
+typedef struct sl_highlight_options {
+  /// Column unit for emitted tokens.
+  sl_column_unit_t column_unit;
+  /// Exact vs. approximate viewport mode.
+  sl_highlight_mode_t mode;
+  /// Budget and cancellation constraints.
+  sl_budget_t budget;
+} sl_highlight_options_t;
 
-/// Perform bracket pair analysis on plain text
-/// @param analyzer_handle Plain text analyzer handle
-/// @param text Text content
-/// @return Analysis result, tightly packed in byte order. Structure:
-/// @code
-/// result[0] = bracket payload flags
-///             bit0: hasStartIndex
-/// result[1] = bracket token field count (stride)
-/// result[2] = line count
-/// Followed by line_count line entries:
-///   line_entry[0] = bracket token count of current line
-///   followed by token_count * stride fields
-/// Bracket token payload:
-///   common: [column, length, depth, kind, matchState, partnerLine, partnerColumn, partnerLength]
-///   if show_index=true: [column, length, startIndex, depth, kind, matchState,
-///                        partnerLine, partnerColumn, partnerLength, partnerStartIndex]
-/// where kind: 0=OPEN, 1=CLOSE
-/// where matchState: 0=MATCHED, 1=UNMATCHED, 2=UNKNOWN
-/// partner fields are -1 when no known partner exists
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_text_analyze_bracket_pairs(sl_analyzer_handle_t analyzer_handle, const char* text);
+/// Caller-owned reusable output buffers for highlight queries.
+/// If lines_capacity or tokens_capacity is too small, the call returns SL_ERR_BUFFER_TOO_SMALL
+/// and writes required sizes into lines_count and tokens_count.
+typedef struct sl_highlight_out {
+  /// Caller buffer receiving per-line entries.
+  sl_line_entry_t* lines;
+  /// Capacity of `lines` in elements.
+  uint32_t lines_capacity;
+  /// Written (or required on SL_ERR_BUFFER_TOO_SMALL) line entry count.
+  uint32_t lines_count;
+  /// Caller buffer receiving flat tokens.
+  sl_token_t* tokens;
+  /// Capacity of `tokens` in elements.
+  uint32_t tokens_capacity;
+  /// Written (or required on SL_ERR_BUFFER_TOO_SMALL) token count.
+  uint32_t tokens_count;
+  /// Zero-based starting line of the slice.
+  uint32_t start_line;
+  /// Total document line count.
+  uint32_t total_line_count;
+  /// Current exact lexical frontier (exclusive).
+  uint32_t exact_frontier_line;
+  /// Advance status encountered while fulfilling the query.
+  sl_advance_status_t status;
+  /// True if tokens were produced using approximate lookback.
+  bool is_approximate;
+} sl_highlight_out_t;
 
-/// Destroy a plain text analyzer handle
-/// @param analyzer_handle Analyzer handle returned by sl_engine_create_text_analyzer or
-/// sl_engine_create_text_analyzer_by_file_name
-/// @return Error code, returns @see {SL_OK} on success
-SL_API sl_error_t sl_free_text_analyzer(sl_analyzer_handle_t analyzer_handle);
+/// Caller-owned reusable int32 buffer for indent guide and bracket pair queries.
+/// If capacity is insufficient, returns SL_ERR_BUFFER_TOO_SMALL and writes the required count to length.
+///
+/// IndentGuide binary layout:
+///   Header (4 int32): [guide_count, line_state_count, start_line, total_line_count]
+///   Per guide (repeated guide_count times):
+///     [column, start_line, end_line, nesting_level, scope_rule_id,
+///      continues_before(0/1), continues_after(0/1), branch_count, (branch_line, branch_col) * branch_count]
+///   Per visible line state (repeated line_state_count times):
+///     [nesting_level, scope_state(0=START,1=END,2=CONTENT), scope_column, indent_level]
+///
+/// BracketPairs binary layout:
+///   Header (4 int32): [start_line, total_line_count, visible_line_count, token_stride(8)]
+///   Per visible line (repeated visible_line_count times):
+///     [token_count, token_payload...]
+///   Per bracket token (8 int32):
+///     [start_col, end_col, depth, kind(0=OPEN,1=CLOSE), state(0=MATCHED,1=UNMATCHED,2=UNKNOWN),
+///      partner_line, partner_start_col, partner_end_col]
+typedef struct sl_int_buffer {
+  /// Caller-owned int32 array (may be NULL when probing required length).
+  int32_t* data;
+  /// Allocated capacity of `data` in int32 elements.
+  uint32_t capacity;
+  /// Written (or required on SL_ERR_BUFFER_TOO_SMALL) length in int32 elements.
+  uint32_t length;
+} sl_int_buffer_t;
 
-/// Load a managed document and get a document highlight analyzer handle (supports incremental analysis)
-/// @param engine_handle Highlight engine handle
-/// @param document_handle Managed document handle
-/// @return Document highlight analyzer handle
-SL_API sl_analyzer_handle_t sl_engine_load_document(sl_engine_handle_t engine_handle, sl_document_handle_t document_handle);
+/// Matched bracket pair coordinates returned by sl_analyzer_find_matching_bracket.
+typedef struct sl_bracket_match {
+  /// Line of the queried bracket.
+  uint32_t self_line;
+  /// Starting column of the queried bracket.
+  uint32_t self_col;
+  /// Length of the queried bracket in the requested column unit.
+  uint32_t self_len;
+  /// Line of the matching partner bracket.
+  uint32_t partner_line;
+  /// Starting column of the matching partner bracket.
+  uint32_t partner_col;
+  /// Length of the matching partner bracket in the requested column unit.
+  uint32_t partner_len;
+} sl_bracket_match_t;
 
-/// Remove a previously loaded managed document from the engine
-/// @param engine_handle Highlight engine handle
-/// @param uri URI of the managed document
-/// @return Error code, returns @see {SL_OK} on success
-SL_API sl_error_t sl_engine_remove_document(sl_engine_handle_t engine_handle, const char* uri);
+/// Create a new SweetLine engine instance.
+/// @return Opaque engine handle, or NULL on allocation failure.
+SL_API sl_engine_t sl_engine_create(void);
 
-/// Perform full highlight analysis on a managed document (typically called once after initial document load)
-/// @param analyzer_handle Document highlight analyzer handle
-/// @return Analysis result, tightly packed in byte order. Structure:
-/// @code
-/// Same format as sl_text_analyze:
-/// [flags, spanStride, lineCount, lineEntry...]
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_document_analyze(sl_analyzer_handle_t analyzer_handle);
+/// Destroy an engine instance (safe to pass NULL).
+/// Existing analyzers retain shared ownership of their compiled syntaxes.
+/// @param engine Engine handle to destroy.
+SL_API void sl_engine_destroy(sl_engine_t engine);
 
-/// Analyze enough lines to cover the specified line range on a managed document
-/// @param analyzer_handle Document highlight analyzer handle
-/// @param visible_range Visible line range, array structure: [startLine],[lineCount]
-/// @return Highlight slice for the specified line range, tightly packed in byte order. Structure:
-/// @code
-/// Same format as sl_document_analyze_incremental_in_line_range:
-/// [flags, spanStride, startLine, totalLineCount, lineCount, lineEntry...]
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_document_analyze_line_range(sl_analyzer_handle_t analyzer_handle, int32_t* visible_range);
+/// Define a compile-time macro for `#ifdef` filtering in `importSyntax`.
+/// @param engine Engine handle.
+/// @param name Null-terminated macro name.
+/// @return SL_OK on success, or an error code.
+SL_API sl_error_t sl_engine_define_macro(sl_engine_t engine, const char* name);
 
-/// Perform incremental highlight analysis on a managed document (called when document changes)
-/// @param analyzer_handle Document highlight analyzer handle
-/// @param changes_range Change range, array structure: [startLine],[startColumn],[endLine],[endColumn]
-/// @param new_text Changed text
-/// @return Full analysis result for the entire document, tightly packed in byte order. Structure:
-/// @code
-/// Same format as sl_text_analyze:
-/// [flags, spanStride, lineCount, lineEntry...]
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_document_analyze_incremental(sl_analyzer_handle_t analyzer_handle, int32_t* changes_range, const char* new_text);
+/// Undefine a compile-time macro.
+/// @param engine Engine handle.
+/// @param name Null-terminated macro name.
+/// @return SL_OK on success, or an error code.
+SL_API sl_error_t sl_engine_undefine_macro(sl_engine_t engine, const char* name);
 
-/// Perform incremental highlight analysis on a managed document, returning only a highlight slice for the specified line range
-/// @param analyzer_handle Document highlight analyzer handle
-/// @param changes_range Change range, array structure: [startLine],[startColumn],[endLine],[endColumn]
-/// @param new_text Changed text
-/// @param visible_range Visible line range, array structure: [startLine],[lineCount]
-/// @return Highlight slice for the specified line range, tightly packed in byte order. Structure:
-/// @code
-/// result[0] = span payload flags
-///             bit0: hasStartIndex
-///             bit1: inlineStyle
-/// result[1] = span field count (stride)
-/// result[2] = slice start line (start_line)
-/// result[3] = total line count after patch (total_line_count)
-/// result[4] = slice line count (line_count)
-/// Followed by line_count line entries:
-///   line_entry[0] = span count of current line
-///   followed by span payloads (same span payload structure as sl_text_analyze)
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_document_analyze_incremental_in_line_range(
-  sl_analyzer_handle_t analyzer_handle, int32_t* changes_range, const char* new_text, int32_t* visible_range);
+/// Register a style name-to-ID mapping in the engine's shared style table.
+/// @param engine Engine handle.
+/// @param name Null-terminated style name (e.g. `"keyword"`).
+/// @param style_id Positive numeric style ID.
+/// @return SL_OK on success, or an error code.
+SL_API sl_error_t sl_engine_register_style(sl_engine_t engine, const char* name, int32_t style_id);
 
-/// Get highlight slice from the current cached document highlight result without triggering new analysis
-/// @param analyzer_handle Document highlight analyzer handle
-/// @param visible_range Visible line range, array structure: [startLine],[lineCount]
-/// @return Highlight slice for the specified line range, tightly packed in byte order. Structure:
-/// @code
-/// Same format as sl_document_analyze_incremental_in_line_range:
-/// [flags, spanStride, startLine, totalLineCount, lineCount, lineEntry...]
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_document_get_highlight_slice(sl_analyzer_handle_t analyzer_handle, int32_t* visible_range);
+/// Look up the style name registered for @p style_id.
+/// Returned string pointer stays valid for the lifetime of @p engine (until style_id is re-registered).
+/// @param engine Engine handle.
+/// @param style_id Numeric style ID.
+/// @return Null-terminated style name, or NULL if @p engine is invalid.
+SL_API const char* sl_engine_style_name(sl_engine_t engine, int32_t style_id);
 
-/// Perform indent guide analysis on a managed document
-/// @param analyzer_handle Document analyzer handle
-/// @return Analysis result, tightly packed in byte order. Structure:
-/// @code
-/// result[0] = slice start line
-/// result[1] = number of line states
-/// result[2] = number of indent guide lines
-/// Followed by guide line entries:
-/// [column, start_line, end_line, flags, branch_count, branch_line_0, branch_column_0, ...]
-/// flags:
-///   bit0: continuesBefore
-///   bit1: continuesAfter
-/// Followed by line state entries:
-/// [nesting_level, scope_state, scope_column, indent_level]
-/// where scope_state: 0=START, 1=END, 2=CONTENT
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_document_analyze_indent_guides(sl_analyzer_handle_t analyzer_handle);
+/// Compile and register a syntax definition from JSON text.
+/// @param engine Engine handle.
+/// @param json Null-terminated UTF-8 JSON content.
+/// @param inline_style True to compile inline `styles[]` into the syntax palette.
+/// @param out_error Optional caller-owned error info struct populated on failure (may be NULL).
+/// @return SL_OK on success, or a negative compile error / positive API error code.
+SL_API sl_error_t sl_engine_compile_json(sl_engine_t engine, const char* json, bool inline_style, sl_error_info_t* out_error);
 
-/// Perform indent guide analysis for the requested visible line range on a managed document
-/// @param analyzer_handle Document analyzer handle
-/// @param visible_range Visible line range, array structure: [startLine],[lineCount]
-/// @return Analysis result, format same as sl_document_analyze_indent_guides
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_document_analyze_indent_guides_in_line_range(
-  sl_analyzer_handle_t analyzer_handle, int32_t* visible_range);
+/// Compile and register a syntax definition from a JSON file on disk.
+/// @param engine Engine handle.
+/// @param path Null-terminated file system path.
+/// @param inline_style True to compile inline `styles[]` into the syntax palette.
+/// @param out_error Optional caller-owned error info struct populated on failure (may be NULL).
+/// @return SL_OK on success, or a negative compile error / positive API error code.
+SL_API sl_error_t sl_engine_compile_file(sl_engine_t engine, const char* path, bool inline_style, sl_error_info_t* out_error);
 
-/// Perform bracket pair analysis on a managed document
-/// @param analyzer_handle Document analyzer handle
-/// @return Analysis result, tightly packed in byte order. Structure:
-/// @code
-/// Same format as sl_text_analyze_bracket_pairs:
-/// [flags, bracketTokenStride, lineCount, lineEntry...]
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_document_analyze_bracket_pairs(sl_analyzer_handle_t analyzer_handle);
+/// Copy the static inline style palette of a compiled syntax into a caller buffer.
+/// @param engine Engine handle.
+/// @param syntax_name Null-terminated syntax name.
+/// @param out_styles Caller array receiving styles (may be NULL to query required count).
+/// @param capacity Capacity of @p out_styles in elements.
+/// @param out_count Optional pointer receiving total palette size.
+/// @param out_has_inline Optional pointer receiving whether the syntax has inline styles.
+/// @return SL_OK, SL_ERR_BUFFER_TOO_SMALL, or an error code.
+SL_API sl_error_t sl_engine_get_palette(sl_engine_t engine, const char* syntax_name, sl_style_t* out_styles,
+                                        uint32_t capacity, uint32_t* out_count, bool* out_has_inline);
 
-/// Perform bracket pair analysis for the requested visible line range on a managed document
-/// @param analyzer_handle Document analyzer handle
-/// @param visible_range Visible line range, array structure: [startLine],[lineCount]
-/// @return Analysis result, tightly packed in byte order. Structure:
-/// @code
-/// result[0] = bracket payload flags
-///             bit0: hasStartIndex
-/// result[1] = bracket token field count (stride)
-/// result[2] = slice start line
-/// result[3] = total line count
-/// result[4] = slice line count
-/// Followed by line_count line entries:
-///   line_entry[0] = bracket token count of current line
-///   followed by token_count * stride fields
-/// Bracket token payload is the same as sl_text_analyze_bracket_pairs.
-/// @endcode
-/// Note: the return value must be freed by calling sl_free_buffer after use
-SL_API int32_t* sl_document_analyze_bracket_pairs_in_line_range(
-  sl_analyzer_handle_t analyzer_handle, int32_t* visible_range);
+/// Highlight raw UTF-8 text in one call into a caller-owned sl_highlight_out_t buffer.
+/// @param engine Engine handle.
+/// @param syntax_or_file Null-terminated syntax name (checked first) or file name.
+/// @param text Pointer to UTF-8 text (need not be null-terminated when @p text_len > 0).
+/// @param text_len Length of @p text in bytes.
+/// @param column_unit Column encoding for emitted tokens.
+/// @param out Caller-owned highlight output buffers.
+/// @return SL_OK, SL_ERR_BUFFER_TOO_SMALL, SL_ERR_SYNTAX_NOT_FOUND, or an error code.
+SL_API sl_error_t sl_engine_highlight_text(sl_engine_t engine, const char* syntax_or_file, const char* text,
+                                           size_t text_len, sl_column_unit_t column_unit, sl_highlight_out_t* out);
 
-/// Destroy a document analyzer handle
-/// @param analyzer_handle Analyzer handle returned by sl_engine_load_document
-/// @return Error code, returns @see {SL_OK} on success
-SL_API sl_error_t sl_free_document_analyzer(sl_analyzer_handle_t analyzer_handle);
+/// Analyze a single UTF-8 line starting from @p start_state into a caller-owned sl_token_t array.
+/// @param engine Engine handle.
+/// @param syntax_or_file Null-terminated syntax name (checked first) or file name.
+/// @param line_text Pointer to UTF-8 line text (excluding line endings; may be NULL when @p line_len == 0).
+/// @param line_len Length of @p line_text in bytes.
+/// @param start_state Lexical state ID at line start (0 for default state).
+/// @param column_unit Column encoding for emitted tokens.
+/// @param out_tokens Caller-owned token array (may be NULL when probing required count).
+/// @param tokens_capacity Capacity of @p out_tokens in elements.
+/// @param out_tokens_count Required output pointer receiving written or required token count.
+/// @param out_end_state Optional output pointer receiving lexical state ID at line end.
+/// @param out_truncated Optional output pointer receiving whether line highlighting was truncated.
+/// @return SL_OK, SL_ERR_BUFFER_TOO_SMALL, SL_ERR_SYNTAX_NOT_FOUND, or an error code.
+SL_API sl_error_t sl_engine_analyze_line(sl_engine_t engine, const char* syntax_or_file, const char* line_text,
+                                         size_t line_len, uint32_t start_state, sl_column_unit_t column_unit,
+                                         sl_token_t* out_tokens, uint32_t tokens_capacity, uint32_t* out_tokens_count,
+                                         uint32_t* out_end_state, bool* out_truncated);
 
-/// Free the memory of analysis results. All analysis functions returning int32_t*
-/// (such as sl_text_analyze, sl_document_analyze, sl_document_analyze_incremental,
-/// sl_document_analyze_incremental_in_line_range, sl_document_get_highlight_slice) must be freed via this function
-/// @param result Highlight analysis result
-SL_API void sl_free_buffer(int32_t* result);
+/// Compute indent guides for raw UTF-8 text in one call into a caller-owned int32 buffer.
+/// @param engine Engine handle.
+/// @param syntax_or_file Null-terminated syntax name (checked first) or file name.
+/// @param text Pointer to UTF-8 text (may be NULL when @p text_len == 0).
+/// @param text_len Length of @p text in bytes.
+/// @param tab_size Visual tab width in columns (<= 0 defaults to 4).
+/// @param out_buf Caller-owned int32 buffer (see sl_int_buffer_t for binary layout).
+/// @return SL_OK, SL_ERR_BUFFER_TOO_SMALL, SL_ERR_SYNTAX_NOT_FOUND, or an error code.
+SL_API sl_error_t sl_engine_analyze_indent_guides(sl_engine_t engine, const char* syntax_or_file, const char* text,
+                                                  size_t text_len, int32_t tab_size, sl_int_buffer_t* out_buf);
+
+/// Compute bracket pairs for raw UTF-8 text in one call into a caller-owned int32 buffer.
+/// @param engine Engine handle.
+/// @param syntax_or_file Null-terminated syntax name (checked first) or file name.
+/// @param text Pointer to UTF-8 text (may be NULL when @p text_len == 0).
+/// @param text_len Length of @p text in bytes.
+/// @param column_unit Column encoding for bracket coordinates.
+/// @param out_buf Caller-owned int32 buffer (see sl_int_buffer_t for binary layout).
+/// @return SL_OK, SL_ERR_BUFFER_TOO_SMALL, SL_ERR_SYNTAX_NOT_FOUND, or an error code.
+SL_API sl_error_t sl_engine_analyze_bracket_pairs(sl_engine_t engine, const char* syntax_or_file, const char* text,
+                                                  size_t text_len, sl_column_unit_t column_unit,
+                                                  sl_int_buffer_t* out_buf);
+
+/// Create an incremental analyzer by routing @p file_name and binding an external LineSource callback table.
+/// @param engine Engine handle.
+/// @param file_name Null-terminated file path or base name.
+/// @param source Host line source callbacks (copied by value; `user_data` must outlive the analyzer).
+/// @param config Optional analyzer config (NULL uses defaults).
+/// @return Opaque analyzer handle, or NULL on invalid input or unmatched syntax.
+SL_API sl_analyzer_t sl_analyzer_create(sl_engine_t engine, const char* file_name, const sl_line_source_t* source,
+                                        const sl_analyzer_config_t* config);
+
+/// Create an incremental analyzer using an explicit syntax name and external LineSource callback table.
+/// @param engine Engine handle.
+/// @param syntax_name Null-terminated compiled syntax name.
+/// @param source Host line source callbacks (copied by value; `user_data` must outlive the analyzer).
+/// @param config Optional analyzer config (NULL uses defaults).
+/// @return Opaque analyzer handle, or NULL on invalid input or missing syntax.
+SL_API sl_analyzer_t sl_analyzer_create_by_syntax(sl_engine_t engine, const char* syntax_name,
+                                                  const sl_line_source_t* source, const sl_analyzer_config_t* config);
+
+/// Create an incremental analyzer bound directly to a built-in sl_document_t.
+/// @param engine Engine handle.
+/// @param syntax_or_file Optional syntax name or file name (NULL routes via the document's URI).
+/// @param document Built-in document handle (shared ownership retained by the analyzer).
+/// @param config Optional analyzer config (NULL uses defaults).
+/// @return Opaque analyzer handle, or NULL on invalid input or unmatched syntax.
+SL_API sl_analyzer_t sl_analyzer_create_for_document(sl_engine_t engine, const char* syntax_or_file,
+                                                     sl_document_t document, const sl_analyzer_config_t* config);
+
+/// Destroy an analyzer instance (safe to pass NULL).
+/// @param analyzer Analyzer handle to destroy.
+SL_API void sl_analyzer_destroy(sl_analyzer_t analyzer);
+
+/// Apply a batch of line edits after the host has updated its line source.
+/// @param analyzer Analyzer handle.
+/// @param edits Array of line edit descriptors.
+/// @param count Number of elements in @p edits.
+/// @param local_budget Optional budget for short local convergence checking (NULL uses default `{16, 0, 150}`).
+/// @param out_result Optional output struct receiving convergence and dirty range (may be NULL).
+/// @return SL_OK or an error code.
+SL_API sl_error_t sl_analyzer_apply_edits(sl_analyzer_t analyzer, const sl_line_edit_t* edits, size_t count,
+                                          const sl_budget_t* local_budget, sl_edit_result_t* out_result);
+
+/// Incrementally advance the exact lexical frontier through @p target_line within @p budget.
+/// @param analyzer Analyzer handle.
+/// @param target_line Zero-based inclusive target line index.
+/// @param budget Optional budget and cancellation constraints (NULL = unlimited).
+/// @param out_result Optional progress summary output (may be NULL).
+/// @return SL_OK or an error code.
+SL_API sl_error_t sl_analyzer_advance_highlight(sl_analyzer_t analyzer, uint32_t target_line,
+                                                const sl_budget_t* budget, sl_advance_result_t* out_result);
+
+/// Incrementally advance the structural Dyck B-Tree through @p target_line within @p budget.
+/// @param analyzer Analyzer handle.
+/// @param target_line Zero-based inclusive target line index.
+/// @param budget Optional budget and cancellation constraints (NULL = unlimited).
+/// @param out_result Optional progress summary output (may be NULL).
+/// @return SL_OK or an error code.
+SL_API sl_error_t sl_analyzer_advance_structure(sl_analyzer_t analyzer, uint32_t target_line,
+                                                const sl_budget_t* budget, sl_advance_result_t* out_result);
+
+/// Query highlight tokens for `[start_line, start_line + line_count)` into caller-owned buffers.
+/// @param analyzer Analyzer handle.
+/// @param start_line Zero-based starting line of the viewport.
+/// @param line_count Number of lines to highlight.
+/// @param options Optional query options (NULL defaults to UTF-8 bytes, approximate mode, unlimited budget).
+/// @param out Caller-owned highlight output buffers.
+/// @return SL_OK, SL_ERR_BUFFER_TOO_SMALL, or an error code.
+SL_API sl_error_t sl_analyzer_query_highlight(sl_analyzer_t analyzer, uint32_t start_line, uint32_t line_count,
+                                              const sl_highlight_options_t* options, sl_highlight_out_t* out);
+
+/// Query indent guides for `[start_line, start_line + line_count)` into a caller-owned int32 buffer.
+/// @param analyzer Analyzer handle.
+/// @param start_line Zero-based starting line.
+/// @param line_count Number of lines in the slice.
+/// @param budget Optional budget and cancellation constraints (NULL = unlimited).
+/// @param out_buf Caller-owned int32 buffer (see sl_int_buffer_t for binary layout).
+/// @return SL_OK, SL_ERR_BUFFER_TOO_SMALL, or an error code.
+SL_API sl_error_t sl_analyzer_query_indent_guides(sl_analyzer_t analyzer, uint32_t start_line, uint32_t line_count,
+                                                  const sl_budget_t* budget, sl_int_buffer_t* out_buf);
+
+/// Query bracket pairs for `[start_line, start_line + line_count)` into a caller-owned int32 buffer.
+/// @param analyzer Analyzer handle.
+/// @param start_line Zero-based starting line.
+/// @param line_count Number of lines in the slice.
+/// @param column_unit Column encoding for bracket coordinates.
+/// @param budget Optional budget and cancellation constraints (NULL = unlimited).
+/// @param out_buf Caller-owned int32 buffer (see sl_int_buffer_t for binary layout).
+/// @return SL_OK, SL_ERR_BUFFER_TOO_SMALL, or an error code.
+SL_API sl_error_t sl_analyzer_query_bracket_pairs(sl_analyzer_t analyzer, uint32_t start_line, uint32_t line_count,
+                                                  sl_column_unit_t column_unit, const sl_budget_t* budget,
+                                                  sl_int_buffer_t* out_buf);
+
+/// Find the matching partner for the bracket at `(line, col)` in O(log N).
+/// @param analyzer Analyzer handle.
+/// @param line Zero-based line index.
+/// @param col Zero-based column in @p column_unit.
+/// @param column_unit Column encoding of @p col and @p out_match.
+/// @param budget Optional budget and cancellation constraints (NULL = unlimited).
+/// @param out_match Optional output struct receiving self and partner bracket coordinates.
+/// @return True if `(line, col)` sits on a matched bracket; false otherwise.
+SL_API bool sl_analyzer_find_matching_bracket(sl_analyzer_t analyzer, uint32_t line, uint32_t col,
+                                              sl_column_unit_t column_unit, const sl_budget_t* budget,
+                                              sl_bracket_match_t* out_match);
+
+/// Query the current exact lexical state frontier (exclusive line index).
+/// @param analyzer Analyzer handle.
+/// @return Exclusive exact lexical frontier line, or 0 if @p analyzer is NULL.
+SL_API uint32_t sl_analyzer_highlight_frontier(sl_analyzer_t analyzer);
+
+/// Query the current structural Dyck B-Tree frontier (exclusive line index).
+/// @param analyzer Analyzer handle.
+/// @return Exclusive structural frontier line, or 0 if @p analyzer is NULL.
+SL_API uint32_t sl_analyzer_structure_frontier(sl_analyzer_t analyzer);
+
+/// Create a built-in chunked document.
+/// @param uri Optional null-terminated URI or file name used for syntax routing (may be NULL).
+/// @param text Optional pointer to initial UTF-8 content (may be NULL when @p text_len == 0).
+/// @param text_len Length of @p text in bytes.
+/// @return Opaque document handle, or NULL on allocation failure.
+SL_API sl_document_t sl_document_create(const char* uri, const char* text, size_t text_len);
+
+/// Replace the full text of a built-in document.
+/// @param doc Document handle.
+/// @param text Pointer to UTF-8 text (may be NULL when @p text_len == 0).
+/// @param text_len Length of @p text in bytes.
+/// @return SL_OK or an error code.
+SL_API sl_error_t sl_document_set_text(sl_document_t doc, const char* text, size_t text_len);
+
+/// Query the total number of lines in a built-in document.
+/// @param doc Document handle.
+/// @return Line count, or 0 if @p doc is NULL.
+SL_API uint32_t sl_document_line_count(sl_document_t doc);
+
+/// Return the URI or file name of a built-in document (valid for the lifetime of @p doc).
+/// @param doc Document handle.
+/// @return Null-terminated UTF-8 URI string, or NULL if @p doc is NULL.
+SL_API const char* sl_document_get_uri(sl_document_t doc);
+
+/// Copy the full UTF-8 text of a built-in document into a caller-owned byte buffer.
+/// @param doc Document handle.
+/// @param out_buf Caller buffer receiving raw UTF-8 bytes without a null terminator (may be NULL to probe size).
+/// @param capacity Capacity of @p out_buf in bytes.
+/// @param out_len Required output pointer receiving the full UTF-8 byte length.
+/// @return SL_OK, SL_ERR_BUFFER_TOO_SMALL, or an error code.
+SL_API sl_error_t sl_document_get_text(sl_document_t doc, char* out_buf, size_t capacity, size_t* out_len);
+
+/// Copy a single line's UTF-8 text (excluding line endings) into a caller-owned byte buffer.
+/// @param doc Document handle.
+/// @param line Zero-based line index.
+/// @param out_buf Caller buffer receiving raw UTF-8 bytes without a null terminator (may be NULL to probe size).
+/// @param capacity Capacity of @p out_buf in bytes.
+/// @param out_len Required output pointer receiving the line's UTF-8 byte length.
+/// @return SL_OK, SL_ERR_BUFFER_TOO_SMALL, or an error code.
+SL_API sl_error_t sl_document_get_line(sl_document_t doc, uint32_t line, char* out_buf, size_t capacity,
+                                       size_t* out_len);
+
+/// Patch a range of a built-in document and optionally receive the resulting sl_line_edit_t.
+/// @param doc Document handle.
+/// @param range Half-open text range to replace.
+/// @param new_text Replacement UTF-8 text (may be NULL when @p new_text_len == 0).
+/// @param new_text_len Length of @p new_text in bytes.
+/// @param column_unit Column encoding of @p range.
+/// @param out_edit Optional output struct receiving the resulting LineEdit for sl_analyzer_apply_edits.
+/// @return SL_OK or an error code.
+SL_API sl_error_t sl_document_patch(sl_document_t doc, sl_range_t range, const char* new_text, size_t new_text_len,
+                                    sl_column_unit_t column_unit, sl_line_edit_t* out_edit);
+
+/// Destroy a built-in document handle (safe to pass NULL).
+/// @param doc Document handle to destroy.
+SL_API void sl_document_destroy(sl_document_t doc);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif //SWEETLINE_C_API_H
+#endif // SWEETLINE_C_SWEETLINE_H

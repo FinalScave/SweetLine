@@ -7,6 +7,30 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": ["for", "in", "if", "else", "endif", "endfor"],
+    "builtin": ["true", "false", "null"]
+  },
+  "delimited": [
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "class"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -37,12 +61,7 @@
     ],
     "expressionCoreRules": [
       {
-        "pattern": "\\b(?:for|in|if|else|endif|endfor)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false|null)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "builtin"]
       },
       {
         "pattern": "([A-Za-z_][A-Za-z0-9_-]*)(\\.)([A-Za-z_][A-Za-z0-9_-]*)(\\.)([A-Za-z_][A-Za-z0-9_-]*)",
@@ -96,13 +115,10 @@
         "include": "lineCommentRule"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockComment"
+        "useDelimited": "blockComment"
       },
       {
-        "pattern": "\\b(?:true|false|null)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "pattern": "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\\b",
@@ -128,8 +144,7 @@
         "state": "blockComment"
       },
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "class"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "\\b[A-Za-z_][A-Za-z0-9_-]*\\b",
@@ -229,13 +244,16 @@
         "pattern": "${any}",
         "style": "comment"
       }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
+      }
     ]
   },
   "scopeRules": {
     "skips": [
       { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
       { "kind": "string", "start": "`", "end": "`", "multiLine": true }
     ],

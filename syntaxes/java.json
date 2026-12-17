@@ -9,6 +9,79 @@
     "any": "[\\S\\s]",
     "primitiveType": "void|boolean|byte|char|short|int|long|float|double"
   },
+  "keywords": {
+    "keyword": [
+      "public", "private", "protected", "static", "final", "abstract",
+      "synchronized", "transient", "native", "volatile", "strictfp",
+      "sealed", "permits", "default",
+      "extends", "implements", "new", "this", "super", "instanceof",
+      "throw", "throws", "switch", "case", "if", "else", "for", "while",
+      "do", "break", "continue", "return", "try", "catch", "finally",
+      "assert", "yield", "var"
+    ],
+    "primitiveKeyword": {
+      "style": "keyword",
+      "words": ["void", "boolean", "byte", "char", "short", "int", "long", "float", "double"]
+    },
+    "classHeaderKeyword": {
+      "style": "keyword",
+      "words": ["extends", "implements", "permits"]
+    },
+    "genericKeyword": {
+      "style": "keyword",
+      "words": ["extends", "super"]
+    },
+    "builtin": ["true", "false", "null"]
+  },
+  "delimited": [
+    {
+      "name": "textBlock",
+      "kind": "string",
+      "start": "\"\"\"",
+      "end": "\"\"\"",
+      "escape": "\\",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "stringInner",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "stringInner"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -52,16 +125,11 @@
         "styles": [1, "keyword", 2, "variable", 3, "punctuation"]
       },
       {
-        "pattern": "\\b(public|private|protected|static|final|abstract|synchronized|transient|native|volatile|strictfp|sealed|non-sealed|permits|default)\\b",
-        "styles": [1, "keyword"]
+        "pattern": "\\bnon-sealed\\b",
+        "style": "keyword"
       },
       {
-        "pattern": "\\b(extends|implements|new|this|super|instanceof|throw|throws|switch|case|if|else|for|while|do|break|continue|return|try|catch|finally|assert|yield|var)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(true|false|null)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["keyword", "builtin"]
       },
       {
         "pattern": "(@${identifier})${whiteSpace}*(\\()",
@@ -106,8 +174,7 @@
         "styles": [1, "keyword", 2, "punctuation", 3, "variable", 4, "punctuation"]
       },
       {
-        "pattern": "\\b(${primitiveType})\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "primitiveKeyword"
       },
       {
         "pattern": "\\b(${identifier})${whiteSpace}*(<)([^()]*)(>)((?:\\[\\])*)${whiteSpace}+(${identifier})${whiteSpace}*(\\()",
@@ -136,18 +203,7 @@
         "styles": [1, "method", 2, "punctuation"]
       },
       {
-        "pattern": "\"\"\"",
-        "style": "string",
-        "state": "textBlock"
-      },
-      {
-        "pattern": "\"",
-        "style": "string",
-        "state": "doubleString"
-      },
-      {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
+        "useDelimited": ["textBlock", "doubleString", "singleString"]
       },
       {
         "pattern": "\\b0[xX][0-9a-fA-F_]+[lL]?\\b",
@@ -167,14 +223,7 @@
         "state": "docComment"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
-      },
-      {
-        "pattern": "//",
-        "style": "comment",
-        "state": "lineComment"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "->|::",
@@ -192,8 +241,7 @@
         "subStates": [2, "genericType"]
       },
       {
-        "pattern": "\\b(extends|implements|permits)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "classHeaderKeyword"
       },
       {
         "pattern": "(${identifier})${whiteSpace}*(<)([^()]*)(>)",
@@ -255,8 +303,7 @@
     ],
     "genericType": [
       {
-        "pattern": "\\b(extends|super)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "genericKeyword"
       },
       {
         "pattern": "\\?",
@@ -299,17 +346,10 @@
         "styles": [1, "class", 2, "punctuation", 3, "variable"]
       },
       {
-        "pattern": "\"",
-        "style": "string",
-        "state": "doubleString"
+        "useDelimited": ["doubleString", "singleString"]
       },
       {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
-      },
-      {
-        "pattern": "\\b(true|false|null)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "builtin"
       },
       {
         "pattern": "\\b(?:[0-9][0-9_]*\\.?[0-9_]*(?:[eE][+-]?[0-9_]+)?[fFdDlL]?)\\b",
@@ -328,55 +368,18 @@
         "style": "punctuation"
       }
     ],
-    "textBlock": [
-      {
-        "pattern": "\"\"\"",
-        "style": "string",
-        "state": "default"
-      },
+    "stringInner": [
       {
         "include": "urlRule"
       },
       {
         "pattern": "\\\\.",
         "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ],
-    "doubleString": [
-      {
-        "pattern": "\"",
-        "style": "string",
-        "state": "default"
-      },
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      },
-      {
-        "onLineEndState": "default"
-      }
-    ],
-    "lineComment": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "default"
       }
     ],
     "docComment": [
@@ -424,30 +427,9 @@
         "pattern": "${any}",
         "style": "comment"
       }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
     ]
   },
   "scopeRules": {
-    "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
-      { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
-      { "kind": "string", "start": "`", "end": "`", "multiLine": true }
-    ],
     "rules": [
       { "kind": "delimiter", "start": "{", "end": "}", "branches": ["case"] }
     ]

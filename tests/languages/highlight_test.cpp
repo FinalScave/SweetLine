@@ -1,5 +1,6 @@
+#include <filesystem>
 #include <catch2/catch_amalgamated.hpp>
-#include "sweetline/highlight.h"
+#include "sweetline/sweetline.h"
 #include "sweetline/util.h"
 #include "../test_helpers.h"
 
@@ -55,44 +56,40 @@ namespace {
 }
 
 TEST_CASE("Kotlin declaration keywords stay keyword style") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kKotlinSyntaxPath));
-  SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerBySyntaxName("kotlin");
-  REQUIRE(analyzer != nullptr);
-
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kKotlinSyntaxPath));
   const U8String code = "enum class Color\n"
                         "abstract class Type<T>\n"
                         "interface Service\n"
                         "abstract interface class Weird<T>\n";
-  SharedPtr<DocumentHighlight> highlight = analyzer->analyzeText(code);
-  REQUIRE(highlight != nullptr);
-  REQUIRE(highlight->lines.size() >= 4);
+  HighlightResult highlight = engine->highlightText("kotlin", code);
+  REQUIRE(highlight.lines.size() >= 4);
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kClass = 5;
 
-  CHECK(styleAtColumn(highlight->lines[0], 0) == kKeyword);   // enum
-  CHECK(styleAtColumn(highlight->lines[0], 5) == kKeyword);   // class
-  CHECK(styleAtColumn(highlight->lines[0], 11) == kClass);    // Color
+  CHECK(styleAtColumn(highlight, 0, 0) == kKeyword);   // enum
+  CHECK(styleAtColumn(highlight, 0, 5) == kKeyword);   // class
+  CHECK(styleAtColumn(highlight, 0, 11) == kClass);    // Color
 
-  CHECK(styleAtColumn(highlight->lines[1], 0) == kKeyword);   // abstract
-  CHECK(styleAtColumn(highlight->lines[1], 9) == kKeyword);   // class
-  CHECK(styleAtColumn(highlight->lines[1], 15) == kClass);    // Type
+  CHECK(styleAtColumn(highlight, 1, 0) == kKeyword);   // abstract
+  CHECK(styleAtColumn(highlight, 1, 9) == kKeyword);   // class
+  CHECK(styleAtColumn(highlight, 1, 15) == kClass);    // Type
 
-  CHECK(styleAtColumn(highlight->lines[2], 0) == kKeyword);   // interface
-  CHECK(styleAtColumn(highlight->lines[2], 10) == kClass);    // Service
+  CHECK(styleAtColumn(highlight, 2, 0) == kKeyword);   // interface
+  CHECK(styleAtColumn(highlight, 2, 10) == kClass);    // Service
 
-  CHECK(styleAtColumn(highlight->lines[3], 0) == kKeyword);   // abstract
-  CHECK(styleAtColumn(highlight->lines[3], 9) == kKeyword);   // interface
-  CHECK(styleAtColumn(highlight->lines[3], 19) == kKeyword);  // class
-  CHECK(styleAtColumn(highlight->lines[3], 25) == kClass);    // Weird
+  CHECK(styleAtColumn(highlight, 3, 0) == kKeyword);   // abstract
+  CHECK(styleAtColumn(highlight, 3, 9) == kKeyword);   // interface
+  CHECK(styleAtColumn(highlight, 3, 19) == kKeyword);  // class
+  CHECK(styleAtColumn(highlight, 3, 25) == kClass);    // Weird
 }
 
 TEST_CASE("CSS family keeps selectors, properties, variables, and URLs distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kCssSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kScssSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kLessSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kCssSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kScssSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kLessSyntaxPath));
 
   constexpr int32_t kClass = 5;
   constexpr int32_t kMethod = 6;
@@ -102,109 +99,91 @@ TEST_CASE("CSS family keeps selectors, properties, variables, and URLs distinct"
   constexpr int32_t kSelector = 15;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> css = engine->createAnalyzerBySyntaxName("css");
-  REQUIRE(css != nullptr);
-  SharedPtr<DocumentHighlight> cssHighlight = css->analyzeText(
+  HighlightResult cssHighlight = engine->highlightText("css", 
     ".card:hover {\n"
     "  content: \"https://example.com\";\n"
     "}\n");
-  REQUIRE(cssHighlight != nullptr);
-  CHECK(styleAtColumn(cssHighlight->lines[0], 1) == kClass);
-  CHECK(styleAtColumn(cssHighlight->lines[0], 6) == kSelector);
-  CHECK(styleAtColumn(cssHighlight->lines[1], 2) == kProperty);
-  CHECK(styleAtColumn(cssHighlight->lines[1], 12) == kUrl);
+  CHECK(styleAtColumn(cssHighlight, 0, 1) == kClass);
+  CHECK(styleAtColumn(cssHighlight, 0, 6) == kSelector);
+  CHECK(styleAtColumn(cssHighlight, 1, 2) == kProperty);
+  CHECK(styleAtColumn(cssHighlight, 1, 12) == kUrl);
 
-  SharedPtr<TextAnalyzer> scss = engine->createAnalyzerBySyntaxName("scss");
-  REQUIRE(scss != nullptr);
-  SharedPtr<DocumentHighlight> scssHighlight = scss->analyzeText(
+  HighlightResult scssHighlight = engine->highlightText("scss", 
     "$accent-color: #fff;\n"
     "@mixin badge($radius) {\n"
     "  border-radius: $radius;\n"
     "  content: \"See #{$accent-color}\";\n"
     "}\n");
-  REQUIRE(scssHighlight != nullptr);
-  CHECK(styleAtColumn(scssHighlight->lines[0], 0) == kVariable);
-  CHECK(styleAtColumn(scssHighlight->lines[1], 0) == 1);
-  CHECK(styleAtColumn(scssHighlight->lines[1], 7) == kMethod);
-  CHECK(styleAtColumn(scssHighlight->lines[2], 2) == kProperty);
-  CHECK(styleAtColumn(scssHighlight->lines[2], 17) == kVariable);
-  CHECK(styleAtColumn(scssHighlight->lines[3], 18) == kAnnotation);
+  CHECK(styleAtColumn(scssHighlight, 0, 0) == kVariable);
+  CHECK(styleAtColumn(scssHighlight, 1, 0) == 1);
+  CHECK(styleAtColumn(scssHighlight, 1, 7) == kMethod);
+  CHECK(styleAtColumn(scssHighlight, 2, 2) == kProperty);
+  CHECK(styleAtColumn(scssHighlight, 2, 17) == kVariable);
+  CHECK(styleAtColumn(scssHighlight, 3, 18) == kAnnotation);
 
-  SharedPtr<TextAnalyzer> less = engine->createAnalyzerBySyntaxName("less");
-  REQUIRE(less != nullptr);
-  SharedPtr<DocumentHighlight> lessHighlight = less->analyzeText(
+  HighlightResult lessHighlight = engine->highlightText("less", 
     "@brand-color: #409eff;\n"
     ".button(@radius) {\n"
     "  color: @brand-color;\n"
     "  content: \"https://cdn.example.com\";\n"
     "}\n");
-  REQUIRE(lessHighlight != nullptr);
-  CHECK(styleAtColumn(lessHighlight->lines[0], 0) == kVariable);
-  CHECK(styleAtColumn(lessHighlight->lines[1], 1) == kMethod);
-  CHECK(styleAtColumn(lessHighlight->lines[1], 9) == kVariable);
-  CHECK(styleAtColumn(lessHighlight->lines[2], 2) == kProperty);
-  CHECK(styleAtColumn(lessHighlight->lines[2], 9) == kVariable);
-  CHECK(styleAtColumn(lessHighlight->lines[3], 12) == kUrl);
+  CHECK(styleAtColumn(lessHighlight, 0, 0) == kVariable);
+  CHECK(styleAtColumn(lessHighlight, 1, 1) == kMethod);
+  CHECK(styleAtColumn(lessHighlight, 1, 9) == kVariable);
+  CHECK(styleAtColumn(lessHighlight, 2, 2) == kProperty);
+  CHECK(styleAtColumn(lessHighlight, 2, 9) == kVariable);
+  CHECK(styleAtColumn(lessHighlight, 3, 12) == kUrl);
 }
 
 TEST_CASE("JSON, JSONC, and JSON5 keep keys, values, numbers, comments, and builtins distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kJsonSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kJsoncSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kJson5SyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kJsonSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kJsoncSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kJson5SyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kNumber = 3;
   constexpr int32_t kBuiltin = 10;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> json = engine->createAnalyzerBySyntaxName("json");
-  REQUIRE(json != nullptr);
-  SharedPtr<DocumentHighlight> jsonHighlight = json->analyzeText(
+  HighlightResult jsonHighlight = engine->highlightText("json", 
     "{\n"
     "  \"enabled\": true,\n"
     "  \"fallback\": null\n"
     "}\n");
-  REQUIRE(jsonHighlight != nullptr);
-  CHECK(styleAtColumn(jsonHighlight->lines[1], 3) == kKeyword);
-  CHECK(styleAtColumn(jsonHighlight->lines[1], 13) == kKeyword);
-  CHECK(styleAtColumn(jsonHighlight->lines[2], 14) == kKeyword);
+  CHECK(styleAtColumn(jsonHighlight, 1, 3) == kKeyword);
+  CHECK(styleAtColumn(jsonHighlight, 1, 13) == kKeyword);
+  CHECK(styleAtColumn(jsonHighlight, 2, 14) == kKeyword);
 
-  SharedPtr<TextAnalyzer> jsonc = engine->createAnalyzerBySyntaxName("jsonc");
-  REQUIRE(jsonc != nullptr);
-  SharedPtr<DocumentHighlight> jsoncHighlight = jsonc->analyzeText(
+  HighlightResult jsoncHighlight = engine->highlightText("jsonc", 
     "{\n"
     "  \"site\": \"https://example.com\",\n"
     "  \"enabled\": true,\n"
     "  // mirror https://mirror.example.com\n"
     "}\n");
-  REQUIRE(jsoncHighlight != nullptr);
-  CHECK(styleAtColumn(jsoncHighlight->lines[1], 3) == kKeyword);
-  CHECK(styleAtColumn(jsoncHighlight->lines[1], 11) == kUrl);
-  CHECK(styleAtColumn(jsoncHighlight->lines[2], 13) == kKeyword);
-  CHECK(styleAtColumn(jsoncHighlight->lines[3], 12) == kUrl);
+  CHECK(styleAtColumn(jsoncHighlight, 1, 3) == kKeyword);
+  CHECK(styleAtColumn(jsoncHighlight, 1, 11) == kUrl);
+  CHECK(styleAtColumn(jsoncHighlight, 2, 13) == kKeyword);
+  CHECK(styleAtColumn(jsoncHighlight, 3, 12) == kUrl);
 
-  SharedPtr<TextAnalyzer> json5 = engine->createAnalyzerBySyntaxName("json5");
-  REQUIRE(json5 != nullptr);
-  SharedPtr<DocumentHighlight> json5Highlight = json5->analyzeText(
+  HighlightResult json5Highlight = engine->highlightText("json5", 
     "{\n"
     "  theme: 'midnight',\n"
     "  special: Infinity,\n"
     "  ratio: .75\n"
     "}\n");
-  REQUIRE(json5Highlight != nullptr);
-  CHECK(styleAtColumn(json5Highlight->lines[1], 2) == kKeyword);
-  CHECK(styleAtColumn(json5Highlight->lines[2], 11) == kBuiltin);
-  CHECK(styleAtColumn(json5Highlight->lines[3], 9) == kNumber);
+  CHECK(styleAtColumn(json5Highlight, 1, 2) == kKeyword);
+  CHECK(styleAtColumn(json5Highlight, 2, 11) == kBuiltin);
+  CHECK(styleAtColumn(json5Highlight, 3, 9) == kNumber);
 }
 
 TEST_CASE("Config syntaxes keep commands, keys, variables, and URLs distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kCmakeSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kDockerfileSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kMakefileSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kPropertiesSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kEnvSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kCmakeSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kDockerfileSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kMakefileSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kPropertiesSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kEnvSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kClass = 5;
@@ -214,67 +193,52 @@ TEST_CASE("Config syntaxes keep commands, keys, variables, and URLs distinct") {
   constexpr int32_t kUrl = 16;
   constexpr int32_t kSelector = 15;
 
-  SharedPtr<TextAnalyzer> cmake = engine->createAnalyzerBySyntaxName("cmake");
-  REQUIRE(cmake != nullptr);
-  SharedPtr<DocumentHighlight> cmakeHighlight = cmake->analyzeText(
+  HighlightResult cmakeHighlight = engine->highlightText("cmake", 
     "set(APP_DOCS_URL \"https://example.com\")\n"
     "if(DEFINED APP_DOCS_URL)\n");
-  REQUIRE(cmakeHighlight != nullptr);
-  CHECK(styleAtColumn(cmakeHighlight->lines[0], 0) == kMethod);
-  CHECK(styleAtColumn(cmakeHighlight->lines[0], 4) == kVariable);
-  CHECK(styleAtColumn(cmakeHighlight->lines[0], 18) == kUrl);
-  CHECK(styleAtColumn(cmakeHighlight->lines[1], 0) == kKeyword);
+  CHECK(styleAtColumn(cmakeHighlight, 0, 0) == kMethod);
+  CHECK(styleAtColumn(cmakeHighlight, 0, 4) == kVariable);
+  CHECK(styleAtColumn(cmakeHighlight, 0, 18) == kUrl);
+  CHECK(styleAtColumn(cmakeHighlight, 1, 0) == kKeyword);
 
-  SharedPtr<TextAnalyzer> dockerfile = engine->createAnalyzerBySyntaxName("dockerfile");
-  REQUIRE(dockerfile != nullptr);
-  SharedPtr<DocumentHighlight> dockerHighlight = dockerfile->analyzeText(
+  HighlightResult dockerHighlight = engine->highlightText("dockerfile", 
     "FROM alpine:3.20 AS base\n"
     "ENV APP_HOME=/opt/app\n"
     "ADD https://example.com/config.json ./config.json\n");
-  REQUIRE(dockerHighlight != nullptr);
-  CHECK(styleAtColumn(dockerHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(dockerHighlight->lines[0], 20) == kClass);
-  CHECK(styleAtColumn(dockerHighlight->lines[1], 4) == kVariable);
-  CHECK(styleAtColumn(dockerHighlight->lines[2], 4) == kUrl);
+  CHECK(styleAtColumn(dockerHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(dockerHighlight, 0, 20) == kClass);
+  CHECK(styleAtColumn(dockerHighlight, 1, 4) == kVariable);
+  CHECK(styleAtColumn(dockerHighlight, 2, 4) == kUrl);
 
-  SharedPtr<TextAnalyzer> makefile = engine->createAnalyzerBySyntaxName("makefile");
-  REQUIRE(makefile != nullptr);
-  SharedPtr<DocumentHighlight> makeHighlight = makefile->analyzeText(
+  HighlightResult makeHighlight = engine->highlightText("makefile", 
     "APP := app\n"
     "build/$(APP): src/main.cpp\n"
     "\t@echo \"https://example.com\"\n");
-  REQUIRE(makeHighlight != nullptr);
-  CHECK(styleAtColumn(makeHighlight->lines[0], 0) == kVariable);
-  CHECK(styleAtColumn(makeHighlight->lines[1], 0) == kSelector);
-  CHECK(styleAtColumn(makeHighlight->lines[2], 2) == kMethod);
-  CHECK(styleAtColumn(makeHighlight->lines[2], 8) == kUrl);
+  CHECK(styleAtColumn(makeHighlight, 0, 0) == kVariable);
+  CHECK(styleAtColumn(makeHighlight, 1, 0) == kSelector);
+  CHECK(styleAtColumn(makeHighlight, 2, 2) == kMethod);
+  CHECK(styleAtColumn(makeHighlight, 2, 8) == kUrl);
 
-  SharedPtr<TextAnalyzer> properties = engine->createAnalyzerBySyntaxName("properties");
-  REQUIRE(properties != nullptr);
-  SharedPtr<DocumentHighlight> propertiesHighlight = properties->analyzeText(
+  HighlightResult propertiesHighlight = engine->highlightText("properties", 
     "app.docs=https://example.com\n"
     "app.message=Welcome ${app.docs}\n");
-  REQUIRE(propertiesHighlight != nullptr);
-  CHECK(styleAtColumn(propertiesHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(propertiesHighlight->lines[0], 9) == kUrl);
-  CHECK(styleAtColumn(propertiesHighlight->lines[1], 22) == kVariable);
+  CHECK(styleAtColumn(propertiesHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(propertiesHighlight, 0, 9) == kUrl);
+  CHECK(styleAtColumn(propertiesHighlight, 1, 22) == kVariable);
 
-  SharedPtr<TextAnalyzer> env = engine->createAnalyzerBySyntaxName("env");
-  REQUIRE(env != nullptr);
-  SharedPtr<DocumentHighlight> envHighlight = env->analyzeText(
+  HighlightResult envHighlight = engine->highlightText("env", 
     "export API_URL=\"https://api.example.com\"\n"
     "DEBUG=true # https://example.com/debug\n");
-  REQUIRE(envHighlight != nullptr);
-  CHECK(styleAtColumn(envHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(envHighlight->lines[0], 7) == kVariable);
-  CHECK(styleAtColumn(envHighlight->lines[0], 16) == kUrl);
-  CHECK(styleAtColumn(envHighlight->lines[1], 6) == kBuiltin);
-  CHECK(styleAtColumn(envHighlight->lines[1], 13) == kUrl);
+  CHECK(styleAtColumn(envHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(envHighlight, 0, 7) == kVariable);
+  CHECK(styleAtColumn(envHighlight, 0, 16) == kUrl);
+  CHECK(styleAtColumn(envHighlight, 1, 6) == kBuiltin);
+  CHECK(styleAtColumn(envHighlight, 1, 13) == kUrl);
 }
 
 TEST_CASE("Protobuf keeps options, field metadata, rpc signatures, and URLs distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kProtobufSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kProtobufSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kClass = 5;
@@ -284,9 +248,7 @@ TEST_CASE("Protobuf keeps options, field metadata, rpc signatures, and URLs dist
   constexpr int32_t kProperty = 13;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> protobuf = engine->createAnalyzerBySyntaxName("protobuf");
-  REQUIRE(protobuf != nullptr);
-  SharedPtr<DocumentHighlight> highlight = protobuf->analyzeText(
+  HighlightResult highlight = engine->highlightText("protobuf", 
     "option go_package = \"https://example.com/proto\";\n"
     "message User {\n"
     "  string name = 1 [deprecated = true];\n"
@@ -295,22 +257,21 @@ TEST_CASE("Protobuf keeps options, field metadata, rpc signatures, and URLs dist
     "  rpc GetUser (GetUserRequest) returns (stream User);\n"
     "}\n"
     "// docs https://example.com/proto\n");
-  REQUIRE(highlight != nullptr);
 
-  CHECK(styleAtColumn(highlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[0], 7) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[0], 21) == kUrl);
-  CHECK(styleAtColumn(highlight->lines[2], 9) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[2], 19) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[2], 32) == kBuiltin);
-  CHECK(styleAtColumn(highlight->lines[5], 6) == kMethod);
-  CHECK(styleAtColumn(highlight->lines[5], 47) == kClass);
-  CHECK(styleAtColumn(highlight->lines[7], 8) == kUrl);
+  CHECK(styleAtColumn(highlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(highlight, 0, 7) == kProperty);
+  CHECK(styleAtColumn(highlight, 0, 21) == kUrl);
+  CHECK(styleAtColumn(highlight, 2, 9) == kVariable);
+  CHECK(styleAtColumn(highlight, 2, 19) == kProperty);
+  CHECK(styleAtColumn(highlight, 2, 32) == kBuiltin);
+  CHECK(styleAtColumn(highlight, 5, 6) == kMethod);
+  CHECK(styleAtColumn(highlight, 5, 47) == kClass);
+  CHECK(styleAtColumn(highlight, 7, 8) == kUrl);
 }
 
 TEST_CASE("GraphQL keeps operation metadata, directives, variables, and URLs distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kGraphqlSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kGraphqlSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kClass = 5;
@@ -320,29 +281,26 @@ TEST_CASE("GraphQL keeps operation metadata, directives, variables, and URLs dis
   constexpr int32_t kBuiltin = 10;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> graphql = engine->createAnalyzerBySyntaxName("graphql");
-  REQUIRE(graphql != nullptr);
-  SharedPtr<DocumentHighlight> highlight = graphql->analyzeText(
+  HighlightResult highlight = engine->highlightText("graphql", 
     "\"\"\"Docs https://example.com/graphql\"\"\"\n"
     "query GetUser($id: ID!) {\n"
     "  user(id: $id) @include(if: true)\n"
     "}\n");
-  REQUIRE(highlight != nullptr);
 
-  CHECK(styleAtColumn(highlight->lines[0], 8) == kUrl);
-  CHECK(styleAtColumn(highlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[1], 6) == kClass);
-  CHECK(styleAtColumn(highlight->lines[1], 15) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[2], 2) == kMethod);
-  CHECK(styleAtColumn(highlight->lines[2], 12) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[2], 17) == kAnnotation);
-  CHECK(styleAtColumn(highlight->lines[2], 29) == kBuiltin);
+  CHECK(styleAtColumn(highlight, 0, 8) == kUrl);
+  CHECK(styleAtColumn(highlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(highlight, 1, 6) == kClass);
+  CHECK(styleAtColumn(highlight, 1, 15) == kVariable);
+  CHECK(styleAtColumn(highlight, 2, 2) == kMethod);
+  CHECK(styleAtColumn(highlight, 2, 12) == kVariable);
+  CHECK(styleAtColumn(highlight, 2, 17) == kAnnotation);
+  CHECK(styleAtColumn(highlight, 2, 29) == kBuiltin);
 }
 
 TEST_CASE("Infra syntaxes keep block heads, properties, traversals, and URLs distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kHclSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kTerraformSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kHclSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kTerraformSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kClass = 5;
@@ -351,43 +309,37 @@ TEST_CASE("Infra syntaxes keep block heads, properties, traversals, and URLs dis
   constexpr int32_t kProperty = 13;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> hcl = engine->createAnalyzerBySyntaxName("hcl");
-  REQUIRE(hcl != nullptr);
-  SharedPtr<DocumentHighlight> hclHighlight = hcl->analyzeText(
+  HighlightResult hclHighlight = engine->highlightText("hcl", 
     "service \"api\" \"primary\" {\n"
     "  endpoint = \"https://api.example.com\"\n"
     "  command  = format(\"%s-%s\", local.service_name, \"v1\")\n"
     "}\n");
-  REQUIRE(hclHighlight != nullptr);
-  CHECK(styleAtColumn(hclHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(hclHighlight->lines[0], 9) == kClass);
-  CHECK(styleAtColumn(hclHighlight->lines[1], 2) == kProperty);
-  CHECK(styleAtColumn(hclHighlight->lines[1], 14) == kUrl);
-  CHECK(styleAtColumn(hclHighlight->lines[2], 13) == kBuiltin);
+  CHECK(styleAtColumn(hclHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(hclHighlight, 0, 9) == kClass);
+  CHECK(styleAtColumn(hclHighlight, 1, 2) == kProperty);
+  CHECK(styleAtColumn(hclHighlight, 1, 14) == kUrl);
+  CHECK(styleAtColumn(hclHighlight, 2, 13) == kBuiltin);
 
-  SharedPtr<TextAnalyzer> terraform = engine->createAnalyzerBySyntaxName("terraform");
-  REQUIRE(terraform != nullptr);
-  SharedPtr<DocumentHighlight> terraformHighlight = terraform->analyzeText(
+  HighlightResult terraformHighlight = engine->highlightText("terraform", 
     "resource \"aws_s3_bucket\" \"logs\" {\n"
     "  bucket = local.name\n"
     "}\n");
-  REQUIRE(terraformHighlight != nullptr);
-  CHECK(styleAtColumn(terraformHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(terraformHighlight->lines[0], 10) == kClass);
-  CHECK(styleAtColumn(terraformHighlight->lines[1], 2) == kProperty);
+  CHECK(styleAtColumn(terraformHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(terraformHighlight, 0, 10) == kClass);
+  CHECK(styleAtColumn(terraformHighlight, 1, 2) == kProperty);
 }
 
 TEST_CASE("Markup component syntaxes keep directives, bindings, scripts, styles, and URLs distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kJavascriptSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kJsxSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kTypescriptSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kTsxSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kCssSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kScssSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kLessSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kVueSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kSvelteSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kJavascriptSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kJsxSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kTypescriptSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kTsxSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kCssSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kScssSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kLessSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kVueSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kSvelteSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kClass = 5;
@@ -395,9 +347,7 @@ TEST_CASE("Markup component syntaxes keep directives, bindings, scripts, styles,
   constexpr int32_t kProperty = 13;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> vue = engine->createAnalyzerBySyntaxName("vue");
-  REQUIRE(vue != nullptr);
-  SharedPtr<DocumentHighlight> vueHighlight = vue->analyzeText(
+  HighlightResult vueHighlight = engine->highlightText("vue", 
     "<DemoCard :href=\"profileUrl\" title=\"https://example.com\">\n"
     "  {{ total }}\n"
     "</DemoCard>\n"
@@ -407,19 +357,16 @@ TEST_CASE("Markup component syntaxes keep directives, bindings, scripts, styles,
     "<style scoped lang=\"scss\">\n"
     ".card { content: \"https://example.com\"; }\n"
     "</style>\n");
-  REQUIRE(vueHighlight != nullptr);
-  CHECK(styleAtColumn(vueHighlight->lines[0], 1) == kClass);
-  CHECK(styleAtColumn(vueHighlight->lines[0], 10) == kAnnotation);
-  CHECK(styleAtColumn(vueHighlight->lines[0], 29) == kProperty);
-  CHECK(styleAtColumn(vueHighlight->lines[0], 36) == kUrl);
-  CHECK(styleAtColumn(vueHighlight->lines[1], 5) == kAnnotation);
-  CHECK(styleAtColumn(vueHighlight->lines[4], 0) == kKeyword);
-  CHECK(styleAtColumn(vueHighlight->lines[7], 8) == kProperty);
-  CHECK(styleAtColumn(vueHighlight->lines[7], 18) == kUrl);
+  CHECK(styleAtColumn(vueHighlight, 0, 1) == kClass);
+  CHECK(styleAtColumn(vueHighlight, 0, 10) == kAnnotation);
+  CHECK(styleAtColumn(vueHighlight, 0, 29) == kProperty);
+  CHECK(styleAtColumn(vueHighlight, 0, 36) == kUrl);
+  CHECK(styleAtColumn(vueHighlight, 1, 5) == kAnnotation);
+  CHECK(styleAtColumn(vueHighlight, 4, 0) == kKeyword);
+  CHECK(styleAtColumn(vueHighlight, 7, 8) == kProperty);
+  CHECK(styleAtColumn(vueHighlight, 7, 18) == kUrl);
 
-  SharedPtr<TextAnalyzer> svelte = engine->createAnalyzerBySyntaxName("svelte");
-  REQUIRE(svelte != nullptr);
-  SharedPtr<DocumentHighlight> svelteHighlight = svelte->analyzeText(
+  HighlightResult svelteHighlight = engine->highlightText("svelte", 
     "<!-- docs https://example.com -->\n"
     "<button on:click={increment} title=\"https://example.com\" class:active={count > 0}>\n"
     "  Count {count}\n"
@@ -427,21 +374,20 @@ TEST_CASE("Markup component syntaxes keep directives, bindings, scripts, styles,
     "<script lang=\"ts\">\n"
     "const count = 1;\n"
     "</script>\n");
-  REQUIRE(svelteHighlight != nullptr);
-  CHECK(styleAtColumn(svelteHighlight->lines[0], 10) == kUrl);
-  CHECK(styleAtColumn(svelteHighlight->lines[1], 8) == kAnnotation);
-  CHECK(styleAtColumn(svelteHighlight->lines[1], 29) == kProperty);
-  CHECK(styleAtColumn(svelteHighlight->lines[1], 36) == kUrl);
-  CHECK(styleAtColumn(svelteHighlight->lines[1], 57) == kAnnotation);
-  CHECK(styleAtColumn(svelteHighlight->lines[2], 10) == kAnnotation);
-  CHECK(styleAtColumn(svelteHighlight->lines[5], 0) == kKeyword);
+  CHECK(styleAtColumn(svelteHighlight, 0, 10) == kUrl);
+  CHECK(styleAtColumn(svelteHighlight, 1, 8) == kAnnotation);
+  CHECK(styleAtColumn(svelteHighlight, 1, 29) == kProperty);
+  CHECK(styleAtColumn(svelteHighlight, 1, 36) == kUrl);
+  CHECK(styleAtColumn(svelteHighlight, 1, 57) == kAnnotation);
+  CHECK(styleAtColumn(svelteHighlight, 2, 10) == kAnnotation);
+  CHECK(styleAtColumn(svelteHighlight, 5, 0) == kKeyword);
 }
 
 TEST_CASE("Ops syntaxes keep directives, globs, patch metadata, and URLs distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kNginxSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kGitignoreSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kDiffSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kNginxSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kGitignoreSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kDiffSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kComment = 4;
@@ -450,52 +396,41 @@ TEST_CASE("Ops syntaxes keep directives, globs, patch metadata, and URLs distinc
   constexpr int32_t kSelector = 15;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> nginx = engine->createAnalyzerBySyntaxName("nginx");
-  REQUIRE(nginx != nullptr);
-  SharedPtr<DocumentHighlight> nginxHighlight = nginx->analyzeText(
+  HighlightResult nginxHighlight = engine->highlightText("nginx", 
     "location ~* ^/assets/ {\n"
     "  proxy_pass https://api.example.com;\n"
     "}\n");
-  REQUIRE(nginxHighlight != nullptr);
-  CHECK(styleAtColumn(nginxHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(nginxHighlight->lines[0], 9) == kAnnotation);
-  CHECK(styleAtColumn(nginxHighlight->lines[1], 2) == kKeyword);
-  CHECK(styleAtColumn(nginxHighlight->lines[1], 13) == kUrl);
+  CHECK(styleAtColumn(nginxHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(nginxHighlight, 0, 9) == kAnnotation);
+  CHECK(styleAtColumn(nginxHighlight, 1, 2) == kKeyword);
+  CHECK(styleAtColumn(nginxHighlight, 1, 13) == kUrl);
 
-  SharedPtr<TextAnalyzer> gitignore = engine->createAnalyzerBySyntaxName("gitignore");
-  REQUIRE(gitignore != nullptr);
-  SharedPtr<DocumentHighlight> gitignoreHighlight = gitignore->analyzeText(
+  HighlightResult gitignoreHighlight = engine->highlightText("gitignore", 
     "!/dist/keep.txt\n"
     "**/node_modules/\n");
-  REQUIRE(gitignoreHighlight != nullptr);
-  CHECK(styleAtColumn(gitignoreHighlight->lines[0], 0) == kAnnotation);
-  CHECK(styleAtColumn(gitignoreHighlight->lines[0], 2) == kSelector);
-  CHECK(styleAtColumn(gitignoreHighlight->lines[1], 0) == kBuiltin);
-  CHECK(styleAtColumn(gitignoreHighlight->lines[1], 3) == kSelector);
+  CHECK(styleAtColumn(gitignoreHighlight, 0, 0) == kAnnotation);
+  CHECK(styleAtColumn(gitignoreHighlight, 0, 2) == kSelector);
+  CHECK(styleAtColumn(gitignoreHighlight, 1, 0) == kBuiltin);
+  CHECK(styleAtColumn(gitignoreHighlight, 1, 3) == kSelector);
 
-  SharedPtr<TextAnalyzer> diff = engine->createAnalyzerBySyntaxName("diff");
-  REQUIRE(diff != nullptr);
-  SharedPtr<DocumentHighlight> diffHighlight = diff->analyzeText(
+  HighlightResult diffHighlight = engine->highlightText("diff", 
     "@@ -1,1 +1,2 @@ title\n"
     "+https://example.com\n"
     "-removed\n");
-  REQUIRE(diffHighlight != nullptr);
-  CHECK(styleAtColumn(diffHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(diffHighlight->lines[1], 1) == kUrl);
-  CHECK(styleAtColumn(diffHighlight->lines[2], 1) == kComment);
+  CHECK(styleAtColumn(diffHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(diffHighlight, 1, 1) == kUrl);
+  CHECK(styleAtColumn(diffHighlight, 2, 1) == kComment);
 }
 
 TEST_CASE("Ruby keeps operator defs, regexes, heredocs, and URLs distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kRubySyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kRubySyntaxPath));
 
   constexpr int32_t kMethod = 6;
   constexpr int32_t kAnnotation = 9;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> ruby = engine->createAnalyzerBySyntaxName("ruby");
-  REQUIRE(ruby != nullptr);
-  SharedPtr<DocumentHighlight> highlight = ruby->analyzeText(
+  HighlightResult highlight = engine->highlightText("ruby", 
     "class Demo\n"
     "  def []=(key, value)\n"
     "  end\n"
@@ -508,20 +443,19 @@ TEST_CASE("Ruby keeps operator defs, regexes, heredocs, and URLs distinct") {
     "TEXT\n"
     "  end\n"
     "end\n");
-  REQUIRE(highlight != nullptr);
 
-  CHECK(styleAtColumn(highlight->lines[1], 6) == kMethod);
-  CHECK(styleAtColumn(highlight->lines[5], 4) == 2);
-  CHECK(styleAtColumn(highlight->lines[6], 4) == kAnnotation);
-  CHECK(styleAtColumn(highlight->lines[8], 0) == kUrl);
+  CHECK(styleAtColumn(highlight, 1, 6) == kMethod);
+  CHECK(styleAtColumn(highlight, 5, 4) == 2);
+  CHECK(styleAtColumn(highlight, 6, 4) == kAnnotation);
+  CHECK(styleAtColumn(highlight, 8, 0) == kUrl);
 }
 
 TEST_CASE("Grammar syntaxes keep comments, loops, descriptors, and interpolation distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kAbnfSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kBrainfuckSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kJasmSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kNixSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kAbnfSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kBrainfuckSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kJasmSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kNixSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kComment = 4;
@@ -532,60 +466,48 @@ TEST_CASE("Grammar syntaxes keep comments, loops, descriptors, and interpolation
   constexpr int32_t kProperty = 13;
   constexpr int32_t kString = 2;
 
-  SharedPtr<TextAnalyzer> abnf = engine->createAnalyzerBySyntaxName("abnf");
-  REQUIRE(abnf != nullptr);
-  SharedPtr<DocumentHighlight> abnfHighlight = abnf->analyzeText(
+  HighlightResult abnfHighlight = engine->highlightText("abnf", 
     "rule = [item ; note\n"
     " ] / %x41-5A\n");
-  REQUIRE(abnfHighlight != nullptr);
-  CHECK(styleAtColumn(abnfHighlight->lines[0], 0) == kVariable);
-  CHECK(styleAtColumn(abnfHighlight->lines[0], 7) == kPunctuation);
-  CHECK(styleAtColumn(abnfHighlight->lines[0], 13) == kComment);
-  CHECK(styleAtColumn(abnfHighlight->lines[1], 1) == kPunctuation);
-  CHECK(styleAtColumn(abnfHighlight->lines[1], 3) == kPunctuation);
-  CHECK(styleAtColumn(abnfHighlight->lines[1], 5) == 3);
+  CHECK(styleAtColumn(abnfHighlight, 0, 0) == kVariable);
+  CHECK(styleAtColumn(abnfHighlight, 0, 7) == kPunctuation);
+  CHECK(styleAtColumn(abnfHighlight, 0, 13) == kComment);
+  CHECK(styleAtColumn(abnfHighlight, 1, 1) == kPunctuation);
+  CHECK(styleAtColumn(abnfHighlight, 1, 3) == kPunctuation);
+  CHECK(styleAtColumn(abnfHighlight, 1, 5) == 3);
 
-  SharedPtr<TextAnalyzer> brainfuck = engine->createAnalyzerBySyntaxName("brainfuck");
-  REQUIRE(brainfuck != nullptr);
-  SharedPtr<DocumentHighlight> brainfuckHighlight = brainfuck->analyzeText("]+[->+<] note\n");
-  REQUIRE(brainfuckHighlight != nullptr);
-  CHECK(styleAtColumn(brainfuckHighlight->lines[0], 0) == kPunctuation);
-  CHECK(styleAtColumn(brainfuckHighlight->lines[0], 1) == kKeyword);
-  CHECK(styleAtColumn(brainfuckHighlight->lines[0], 2) == kPunctuation);
-  CHECK(styleAtColumn(brainfuckHighlight->lines[0], 7) == kPunctuation);
-  CHECK(styleAtColumn(brainfuckHighlight->lines[0], 9) == kComment);
+  HighlightResult brainfuckHighlight = engine->highlightText("brainfuck", "]+[->+<] note\n");
+  CHECK(styleAtColumn(brainfuckHighlight, 0, 0) == kPunctuation);
+  CHECK(styleAtColumn(brainfuckHighlight, 0, 1) == kKeyword);
+  CHECK(styleAtColumn(brainfuckHighlight, 0, 2) == kPunctuation);
+  CHECK(styleAtColumn(brainfuckHighlight, 0, 7) == kPunctuation);
+  CHECK(styleAtColumn(brainfuckHighlight, 0, 9) == kComment);
 
-  SharedPtr<TextAnalyzer> jasm = engine->createAnalyzerBySyntaxName("jasm");
-  REQUIRE(jasm != nullptr);
-  SharedPtr<DocumentHighlight> jasmHighlight = jasm->analyzeText(
+  HighlightResult jasmHighlight = engine->highlightText("jasm", 
     "Method \"main\":\"()V\" public static {\n"
     "@interface com/example/MyAnno {\n");
-  REQUIRE(jasmHighlight != nullptr);
-  CHECK(styleAtColumn(jasmHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(jasmHighlight->lines[0], 8) == kMethod);
-  CHECK(styleAtColumn(jasmHighlight->lines[0], 20) == kKeyword);
-  CHECK(styleAtColumn(jasmHighlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(jasmHighlight->lines[1], 11) == 5);
+  CHECK(styleAtColumn(jasmHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(jasmHighlight, 0, 8) == kMethod);
+  CHECK(styleAtColumn(jasmHighlight, 0, 20) == kKeyword);
+  CHECK(styleAtColumn(jasmHighlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(jasmHighlight, 1, 11) == 5);
 
-  SharedPtr<TextAnalyzer> nix = engine->createAnalyzerBySyntaxName("nix");
-  REQUIRE(nix != nullptr);
-  SharedPtr<DocumentHighlight> nixHighlight = nix->analyzeText(
+  HighlightResult nixHighlight = engine->highlightText("nix", 
     "config = import <nixpkgs> // { value = \"${name}\"; };\n"
     "size = builtins.length list;\n");
-  REQUIRE(nixHighlight != nullptr);
-  CHECK(styleAtColumn(nixHighlight->lines[0], 0) == kProperty);
-  CHECK(styleAtColumn(nixHighlight->lines[0], 9) == kKeyword);
-  CHECK(styleAtColumn(nixHighlight->lines[0], 16) == kString);
-  CHECK(styleAtColumn(nixHighlight->lines[0], 26) == kPunctuation);
-  CHECK(styleAtColumn(nixHighlight->lines[0], 42) == kVariable);
-  CHECK(styleAtColumn(nixHighlight->lines[1], 7) == kBuiltin);
-  CHECK(styleAtColumn(nixHighlight->lines[1], 16) == kMethod);
+  CHECK(styleAtColumn(nixHighlight, 0, 0) == kProperty);
+  CHECK(styleAtColumn(nixHighlight, 0, 9) == kKeyword);
+  CHECK(styleAtColumn(nixHighlight, 0, 16) == kString);
+  CHECK(styleAtColumn(nixHighlight, 0, 26) == kPunctuation);
+  CHECK(styleAtColumn(nixHighlight, 0, 42) == kVariable);
+  CHECK(styleAtColumn(nixHighlight, 1, 7) == kBuiltin);
+  CHECK(styleAtColumn(nixHighlight, 1, 16) == kMethod);
 }
 
 TEST_CASE("Shader syntaxes keep directives, resources, and semantics distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kGlslSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kHlslSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kGlslSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kHlslSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kComment = 4;
@@ -595,51 +517,45 @@ TEST_CASE("Shader syntaxes keep directives, resources, and semantics distinct") 
   constexpr int32_t kPreprocessor = 11;
   constexpr int32_t kAnnotation = 9;
 
-  SharedPtr<TextAnalyzer> glsl = engine->createAnalyzerBySyntaxName("glsl");
-  REQUIRE(glsl != nullptr);
-  SharedPtr<DocumentHighlight> glslHighlight = glsl->analyzeText(
+  HighlightResult glslHighlight = engine->highlightText("glsl", 
     "#version 450 core\n"
     "layout(location = 0) out vec4 FragColor;\n"
     "uniform samplerCubeArrayShadow shadowMap;\n"
     "gl_Position = vec4(1.0);\n"
     "// hello\n"
     "struct Light { vec3 pos; };\n");
-  REQUIRE(glslHighlight != nullptr);
-  CHECK(styleAtColumn(glslHighlight->lines[0], 0) == kPreprocessor);
-  CHECK(styleAtColumn(glslHighlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(glslHighlight->lines[1], 25) == kBuiltin);
-  CHECK(styleAtColumn(glslHighlight->lines[2], 8) == kBuiltin);
-  CHECK(styleAtColumn(glslHighlight->lines[3], 0) == kVariable);
-  CHECK(styleAtColumn(glslHighlight->lines[3], 14) == kBuiltin);
-  CHECK(styleAtColumn(glslHighlight->lines[4], 0) == kComment);
-  CHECK(styleAtColumn(glslHighlight->lines[5], 0) == kKeyword);
-  CHECK(styleAtColumn(glslHighlight->lines[5], 7) == kClass);
+  CHECK(styleAtColumn(glslHighlight, 0, 0) == kPreprocessor);
+  CHECK(styleAtColumn(glslHighlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(glslHighlight, 1, 25) == kBuiltin);
+  CHECK(styleAtColumn(glslHighlight, 2, 8) == kBuiltin);
+  CHECK(styleAtColumn(glslHighlight, 3, 0) == kVariable);
+  CHECK(styleAtColumn(glslHighlight, 3, 14) == kBuiltin);
+  CHECK(styleAtColumn(glslHighlight, 4, 0) == kComment);
+  CHECK(styleAtColumn(glslHighlight, 5, 0) == kKeyword);
+  CHECK(styleAtColumn(glslHighlight, 5, 7) == kClass);
 
-  SharedPtr<TextAnalyzer> hlsl = engine->createAnalyzerBySyntaxName("hlsl");
-  REQUIRE(hlsl != nullptr);
-  SharedPtr<DocumentHighlight> hlslHighlight = hlsl->analyzeText(
+  HighlightResult hlslHighlight = engine->highlightText("hlsl", 
     "#include \"common.hlsl\"\n"
     "Texture2DMS tex : register(t0);\n"
     "float4 color : SV_TARGET;\n"
     "// hello\n"
     "struct Light { float3 pos : POSITION; };\n");
-  REQUIRE(hlslHighlight != nullptr);
-  CHECK(styleAtColumn(hlslHighlight->lines[0], 0) == kPreprocessor);
-  CHECK(styleAtColumn(hlslHighlight->lines[1], 0) == kBuiltin);
-  CHECK(styleAtColumn(hlslHighlight->lines[1], 18) == kKeyword);
-  CHECK(styleAtColumn(hlslHighlight->lines[1], 27) == kAnnotation);
-  CHECK(styleAtColumn(hlslHighlight->lines[2], 0) == kBuiltin);
-  CHECK(styleAtColumn(hlslHighlight->lines[2], 15) == kAnnotation);
-  CHECK(styleAtColumn(hlslHighlight->lines[3], 0) == kComment);
-  CHECK(styleAtColumn(hlslHighlight->lines[4], 0) == kKeyword);
-  CHECK(styleAtColumn(hlslHighlight->lines[4], 7) == kClass);
+  CHECK(styleAtColumn(hlslHighlight, 0, 0) == kPreprocessor);
+  CHECK(styleAtColumn(hlslHighlight, 1, 0) == kBuiltin);
+  CHECK(styleAtColumn(hlslHighlight, 1, 18) == kKeyword);
+  CHECK(styleAtColumn(hlslHighlight, 1, 27) == kAnnotation);
+  CHECK(styleAtColumn(hlslHighlight, 2, 0) == kBuiltin);
+  CHECK(styleAtColumn(hlslHighlight, 2, 15) == kAnnotation);
+  CHECK(styleAtColumn(hlslHighlight, 3, 0) == kComment);
+  CHECK(styleAtColumn(hlslHighlight, 4, 0) == kKeyword);
+  CHECK(styleAtColumn(hlslHighlight, 4, 7) == kClass);
 }
 
 TEST_CASE("Assembly dialect syntaxes keep directives, labels, and registers distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kAsmAttSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kAsmAarch64SyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kAsmIntelSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kAsmAttSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kAsmAarch64SyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kAsmIntelSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kComment = 4;
@@ -649,80 +565,68 @@ TEST_CASE("Assembly dialect syntaxes keep directives, labels, and registers dist
   constexpr int32_t kMacro = 12;
   constexpr int32_t kAnnotation = 9;
 
-  SharedPtr<TextAnalyzer> att = engine->createAnalyzerBySyntaxName("asm-att");
-  REQUIRE(att != nullptr);
-  SharedPtr<DocumentHighlight> attHighlight = att->analyzeText(
+  HighlightResult attHighlight = engine->highlightText("asm-att", 
     ".globl _start\n"
     ".Ltmp0:\n"
     "  vmovaps %zmm16, %zmm17\n"
     "  leaq label(%rip), %rax\n");
-  REQUIRE(attHighlight != nullptr);
-  CHECK(styleAtColumn(attHighlight->lines[0], 1) == kPreprocessor);
-  CHECK(styleAtColumn(attHighlight->lines[1], 0) == kMethod);
-  CHECK(styleAtColumn(attHighlight->lines[2], 11) == kBuiltin);
-  CHECK(styleAtColumn(attHighlight->lines[3], 2) == kKeyword);
+  CHECK(styleAtColumn(attHighlight, 0, 1) == kPreprocessor);
+  CHECK(styleAtColumn(attHighlight, 1, 0) == kMethod);
+  CHECK(styleAtColumn(attHighlight, 2, 11) == kBuiltin);
+  CHECK(styleAtColumn(attHighlight, 3, 2) == kKeyword);
 
-  SharedPtr<TextAnalyzer> aarch64 = engine->createAnalyzerBySyntaxName("asm-aarch64");
-  REQUIRE(aarch64 != nullptr);
-  SharedPtr<DocumentHighlight> aarch64Highlight = aarch64->analyzeText(
+  HighlightResult aarch64Highlight = engine->highlightText("asm-aarch64", 
     "@ just comment\n"
     "#ifdef DEBUG\n"
     ".globl _start\n"
     "_start:\n"
     "  adrp x0, _msg@PAGE\n"
     "#endif\n");
-  REQUIRE(aarch64Highlight != nullptr);
-  CHECK(styleAtColumn(aarch64Highlight->lines[0], 0) == kComment);
-  CHECK(styleAtColumn(aarch64Highlight->lines[1], 0) == kPreprocessor);
-  CHECK(styleAtColumn(aarch64Highlight->lines[2], 1) == kPreprocessor);
-  CHECK(styleAtColumn(aarch64Highlight->lines[3], 0) == kMethod);
-  CHECK(styleAtColumn(aarch64Highlight->lines[4], 7) == kBuiltin);
-  CHECK(styleAtColumn(aarch64Highlight->lines[4], 16) == kAnnotation);
+  CHECK(styleAtColumn(aarch64Highlight, 0, 0) == kComment);
+  CHECK(styleAtColumn(aarch64Highlight, 1, 0) == kPreprocessor);
+  CHECK(styleAtColumn(aarch64Highlight, 2, 1) == kPreprocessor);
+  CHECK(styleAtColumn(aarch64Highlight, 3, 0) == kMethod);
+  CHECK(styleAtColumn(aarch64Highlight, 4, 7) == kBuiltin);
+  CHECK(styleAtColumn(aarch64Highlight, 4, 16) == kAnnotation);
 
-  SharedPtr<TextAnalyzer> intel = engine->createAnalyzerBySyntaxName("asm-intel");
-  REQUIRE(intel != nullptr);
-  SharedPtr<DocumentHighlight> intelHighlight = intel->analyzeText(
+  HighlightResult intelHighlight = engine->highlightText("asm-intel", 
     "%define SIZE 4\n"
     "section .data\n"
     "loop.start:\n"
     "  mov zmm31, [rbp+16] ; comment\n");
-  REQUIRE(intelHighlight != nullptr);
-  CHECK(styleAtColumn(intelHighlight->lines[0], 1) == kMacro);
-  CHECK(styleAtColumn(intelHighlight->lines[1], 0) == kPreprocessor);
-  CHECK(styleAtColumn(intelHighlight->lines[2], 0) == kMethod);
-  CHECK(styleAtColumn(intelHighlight->lines[3], 6) == kBuiltin);
-  CHECK(styleAtColumn(intelHighlight->lines[3], 14) == kBuiltin);
-  CHECK(styleAtColumn(intelHighlight->lines[3], 18) == 3);
-  CHECK(styleAtColumn(intelHighlight->lines[3], 23) == kComment);
+  CHECK(styleAtColumn(intelHighlight, 0, 1) == kMacro);
+  CHECK(styleAtColumn(intelHighlight, 1, 0) == kPreprocessor);
+  CHECK(styleAtColumn(intelHighlight, 2, 0) == kMethod);
+  CHECK(styleAtColumn(intelHighlight, 3, 6) == kBuiltin);
+  CHECK(styleAtColumn(intelHighlight, 3, 14) == kBuiltin);
+  CHECK(styleAtColumn(intelHighlight, 3, 18) == 3);
+  CHECK(styleAtColumn(intelHighlight, 3, 23) == kComment);
 }
 
 TEST_CASE("DTS keeps hash-prefixed and boolean properties distinct from node names") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kDtsSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kDtsSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kProperty = 13;
 
-  SharedPtr<TextAnalyzer> dts = engine->createAnalyzerBySyntaxName("dts");
-  REQUIRE(dts != nullptr);
-  SharedPtr<DocumentHighlight> highlight = dts->analyzeText(
+  HighlightResult highlight = engine->highlightText("dts", 
     "/dts-v1/;\n"
     "/ {\n"
     "  #address-cells = <2>;\n"
     "  status;\n"
     "  /delete-property/ #size-cells;\n"
     "};\n");
-  REQUIRE(highlight != nullptr);
-  CHECK(styleAtColumn(highlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[2], 2) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[3], 2) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[4], 20) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[4], 31) == 8);
+  CHECK(styleAtColumn(highlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(highlight, 2, 2) == kProperty);
+  CHECK(styleAtColumn(highlight, 3, 2) == kProperty);
+  CHECK(styleAtColumn(highlight, 4, 20) == kProperty);
+  CHECK(styleAtColumn(highlight, 4, 31) == 8);
 }
 
 TEST_CASE("Smali keeps directives, descriptors, and member references distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kSmaliSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kSmaliSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kMethod = 6;
@@ -730,34 +634,31 @@ TEST_CASE("Smali keeps directives, descriptors, and member references distinct")
   constexpr int32_t kClass = 5;
   constexpr int32_t kProperty = 13;
 
-  SharedPtr<TextAnalyzer> smali = engine->createAnalyzerBySyntaxName("smali");
-  REQUIRE(smali != nullptr);
-  SharedPtr<DocumentHighlight> highlight = smali->analyzeText(
+  HighlightResult highlight = engine->highlightText("smali", 
     ".field private counter:I\n"
     ".method public constructor <init>()V\n"
     ".end method\n"
     "iget-object v0, p0, Lfoo/bar/Baz;->field-name:Ljava/lang/String;\n"
     "Lcom/example/Foo;->counter:I\n"
     "Lcom/example/Foo;->name()V\n");
-  REQUIRE(highlight != nullptr);
-  CHECK(styleAtColumn(highlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[0], 15) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[0], 23) == kBuiltin);
-  CHECK(styleAtColumn(highlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[1], 8) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[1], 27) == kMethod);
-  CHECK(styleAtColumn(highlight->lines[1], 35) == kBuiltin);
-  CHECK(styleAtColumn(highlight->lines[3], 0) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[3], 35) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[3], 46) == kClass);
-  CHECK(styleAtColumn(highlight->lines[4], 0) == kClass);
-  CHECK(styleAtColumn(highlight->lines[4], 19) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[5], 19) == kMethod);
+  CHECK(styleAtColumn(highlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(highlight, 0, 15) == kProperty);
+  CHECK(styleAtColumn(highlight, 0, 23) == kBuiltin);
+  CHECK(styleAtColumn(highlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(highlight, 1, 8) == kKeyword);
+  CHECK(styleAtColumn(highlight, 1, 27) == kMethod);
+  CHECK(styleAtColumn(highlight, 1, 35) == kBuiltin);
+  CHECK(styleAtColumn(highlight, 3, 0) == kKeyword);
+  CHECK(styleAtColumn(highlight, 3, 35) == kProperty);
+  CHECK(styleAtColumn(highlight, 3, 46) == kClass);
+  CHECK(styleAtColumn(highlight, 4, 0) == kClass);
+  CHECK(styleAtColumn(highlight, 4, 19) == kProperty);
+  CHECK(styleAtColumn(highlight, 5, 19) == kMethod);
 }
 
 TEST_CASE("Zig keeps control keywords, line strings, and member access distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kZigSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kZigSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kNumber = 3;
@@ -768,52 +669,46 @@ TEST_CASE("Zig keeps control keywords, line strings, and member access distinct"
   constexpr int32_t kMethod = 6;
   constexpr int32_t kString = 2;
 
-  SharedPtr<TextAnalyzer> zig = engine->createAnalyzerBySyntaxName("zig");
-  REQUIRE(zig != nullptr);
-  SharedPtr<DocumentHighlight> highlight = zig->analyzeText(
+  HighlightResult highlight = engine->highlightText("zig", 
     "defer _ = 1;\n"
     "const Point = struct { x: i32 };\n"
     "const p = Point{ .x = 1 };\n"
     "const rgb = Color.red.toRgb();\n"
     "const value = 1.25;\n"
     "\\\\line string\n");
-  REQUIRE(highlight != nullptr);
-  CHECK(styleAtColumn(highlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[0], 6) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[1], 6) == kClass);
-  CHECK(styleAtColumn(highlight->lines[1], 14) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[2], 10) == kClass);
-  CHECK(styleAtColumn(highlight->lines[2], 18) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[3], 12) == kClass);
-  CHECK(styleAtColumn(highlight->lines[3], 18) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[3], 22) == kMethod);
-  CHECK(styleAtColumn(highlight->lines[4], 12) == kPunctuation);
-  CHECK(styleAtColumn(highlight->lines[4], 14) == kNumber);
-  CHECK(styleAtColumn(highlight->lines[5], 0) == kString);
+  CHECK(styleAtColumn(highlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(highlight, 0, 6) == kVariable);
+  CHECK(styleAtColumn(highlight, 1, 6) == kClass);
+  CHECK(styleAtColumn(highlight, 1, 14) == kKeyword);
+  CHECK(styleAtColumn(highlight, 2, 10) == kClass);
+  CHECK(styleAtColumn(highlight, 2, 18) == kProperty);
+  CHECK(styleAtColumn(highlight, 3, 12) == kClass);
+  CHECK(styleAtColumn(highlight, 3, 18) == kProperty);
+  CHECK(styleAtColumn(highlight, 3, 22) == kMethod);
+  CHECK(styleAtColumn(highlight, 4, 12) == kPunctuation);
+  CHECK(styleAtColumn(highlight, 4, 14) == kNumber);
+  CHECK(styleAtColumn(highlight, 5, 0) == kString);
 }
 
 TEST_CASE("Batch comments only trigger for line-leading comment forms") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kBatchSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kBatchSyntaxPath));
 
   constexpr int32_t kComment = 4;
 
-  SharedPtr<TextAnalyzer> batch = engine->createAnalyzerBySyntaxName("batch");
-  REQUIRE(batch != nullptr);
-  SharedPtr<DocumentHighlight> highlight = batch->analyzeText(
+  HighlightResult highlight = engine->highlightText("batch", 
     "echo rem\n"
     "set VALUE=prefix::suffix\n"
     "REM real comment\n");
-  REQUIRE(highlight != nullptr);
-  CHECK(styleAtColumn(highlight->lines[0], 5) != kComment);
-  CHECK(styleAtColumn(highlight->lines[1], 16) != kComment);
-  CHECK(styleAtColumn(highlight->lines[2], 0) == kComment);
+  CHECK(styleAtColumn(highlight, 0, 5) != kComment);
+  CHECK(styleAtColumn(highlight, 1, 16) != kComment);
+  CHECK(styleAtColumn(highlight, 2, 0) == kComment);
 }
 
 TEST_CASE("R and Julia keep package calls, macros, builtins, and URLs distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/r.json"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/julia.json"));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/r.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/julia.json"));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kString = 2;
@@ -823,127 +718,118 @@ TEST_CASE("R and Julia keep package calls, macros, builtins, and URLs distinct")
   constexpr int32_t kMacro = 12;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> r = engine->createAnalyzerBySyntaxName("r");
-  REQUIRE(r != nullptr);
-  SharedPtr<DocumentHighlight> rHighlight = r->analyzeText(
+  HighlightResult rHighlight = engine->highlightText("r", 
     "stats::median(values)\n"
     "value <- function(x, y = 1) x + y\n"
     "flag <- TRUE\n"
     "text <- \"https://example.com/r\"\n");
-  REQUIRE(rHighlight != nullptr);
-  CHECK(styleAtColumn(rHighlight->lines[0], 0) == kClass);
-  CHECK(styleAtColumn(rHighlight->lines[0], 7) == kMethod);
-  CHECK(styleAtColumn(rHighlight->lines[1], 0) == kMethod);
-  CHECK(styleAtColumn(rHighlight->lines[1], 9) == kKeyword);
-  CHECK(styleAtColumn(rHighlight->lines[3], 9) == kUrl);
+  CHECK(styleAtColumn(rHighlight, 0, 0) == kClass);
+  CHECK(styleAtColumn(rHighlight, 0, 7) == kMethod);
+  CHECK(styleAtColumn(rHighlight, 1, 0) == kMethod);
+  CHECK(styleAtColumn(rHighlight, 1, 9) == kKeyword);
+  CHECK(styleAtColumn(rHighlight, 3, 9) == kUrl);
 
-  SharedPtr<TextAnalyzer> julia = engine->createAnalyzerBySyntaxName("julia");
-  REQUIRE(julia != nullptr);
-  SharedPtr<DocumentHighlight> juliaHighlight = julia->analyzeText(
+  HighlightResult juliaHighlight = engine->highlightText("julia", 
     "@show value\n"
     "struct Point{T<:Real}\n"
     "cmd = `echo $value`\n"
     "text = \"https://example.com/julia\"\n");
-  REQUIRE(juliaHighlight != nullptr);
-  CHECK(styleAtColumn(juliaHighlight->lines[0], 1) == kMacro);
-  CHECK(styleAtColumn(juliaHighlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(juliaHighlight->lines[1], 7) == kClass);
-  CHECK(styleAtColumn(juliaHighlight->lines[2], 6) == kString);
-  CHECK(styleAtColumn(juliaHighlight->lines[3], 8) == kUrl);
+  CHECK(styleAtColumn(juliaHighlight, 0, 1) == kMacro);
+  CHECK(styleAtColumn(juliaHighlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(juliaHighlight, 1, 7) == kClass);
+  CHECK(styleAtColumn(juliaHighlight, 2, 6) == kString);
+  CHECK(styleAtColumn(juliaHighlight, 3, 8) == kUrl);
 }
 
 TEST_CASE("Julia keeps local bindings, typed defaults, where generics, and strings styled") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kString = 2;
   constexpr int32_t kClass = 5;
   constexpr int32_t kVariable = 7;
   constexpr int32_t kPunctuation = 8;
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/julia.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/julia.json"));
 
   U8String code_txt = FileUtil::readString(TESTS_DIR"/files/example.jl");
   REQUIRE_FALSE(code_txt.empty());
 
   SharedPtr<Document> document = makeSharedPtr<Document>("example.jl", code_txt);
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<DocumentHighlight> highlight = analyzer->analyze();
-  REQUIRE(highlight != nullptr);
-  REQUIRE(highlight->lines.size() >= 143);
+  HighlightResult highlight = analyzer->analyze();
+  REQUIRE(highlight.lines.size() >= 143);
 
-  CHECK(styleAtColumn(highlight->lines[20], 8) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[20], 14) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[20], 20) == kPunctuation);
-  CHECK(styleAtColumn(highlight->lines[46], 46) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[46], 71) == kPunctuation);
-  CHECK(styleAtColumn(highlight->lines[46], 73) == kString);
-  CHECK(styleAtColumn(highlight->lines[54], 50) == kPunctuation);
-  CHECK(styleAtColumn(highlight->lines[54], 71) == kPunctuation);
-  CHECK(styleAtColumn(highlight->lines[64], 44) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[64], 51) == kClass);
-  CHECK(styleAtColumn(highlight->lines[72], 14) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[101], 12) == kString);
-  CHECK(styleAtColumn(highlight->lines[105], 16) == kString);
-  CHECK(styleAtColumn(highlight->lines[112], 68) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[112], 75) == kClass);
-  CHECK(styleAtColumn(highlight->lines[142], 4) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[142], 8) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[142], 14) == kPunctuation);
+  CHECK(styleAtColumn(highlight, 20, 8) == kKeyword);
+  CHECK(styleAtColumn(highlight, 20, 14) == kVariable);
+  CHECK(styleAtColumn(highlight, 20, 20) == kPunctuation);
+  CHECK(styleAtColumn(highlight, 46, 46) == kVariable);
+  CHECK(styleAtColumn(highlight, 46, 71) == kPunctuation);
+  CHECK(styleAtColumn(highlight, 46, 73) == kString);
+  CHECK(styleAtColumn(highlight, 54, 50) == kPunctuation);
+  CHECK(styleAtColumn(highlight, 54, 71) == kPunctuation);
+  CHECK(styleAtColumn(highlight, 64, 44) == kKeyword);
+  CHECK(styleAtColumn(highlight, 64, 51) == kClass);
+  CHECK(styleAtColumn(highlight, 72, 14) == kKeyword);
+  CHECK(styleAtColumn(highlight, 101, 12) == kString);
+  CHECK(styleAtColumn(highlight, 105, 16) == kString);
+  CHECK(styleAtColumn(highlight, 112, 68) == kKeyword);
+  CHECK(styleAtColumn(highlight, 112, 75) == kClass);
+  CHECK(styleAtColumn(highlight, 142, 4) == kKeyword);
+  CHECK(styleAtColumn(highlight, 142, 8) == kVariable);
+  CHECK(styleAtColumn(highlight, 142, 14) == kPunctuation);
 }
 
 TEST_CASE("R and Perl sample calls keep method names, punctuation, and sigils distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kMethod = 6;
   constexpr int32_t kVariable = 7;
   constexpr int32_t kPunctuation = 8;
   constexpr int32_t kBuiltin = 10;
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/r.json"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/perl.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/r.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/perl.json"));
 
   U8String rCode = FileUtil::readString(TESTS_DIR"/files/example.r");
   REQUIRE_FALSE(rCode.empty());
   SharedPtr<Document> rDocument = makeSharedPtr<Document>("example.r", rCode);
-  SharedPtr<DocumentAnalyzer> rAnalyzer = engine->loadDocument(rDocument);
+  UniquePtr<DocumentAnalyzer> rAnalyzer = engine->createDocumentAnalyzer(rDocument);
   REQUIRE(rAnalyzer != nullptr);
-  SharedPtr<DocumentHighlight> rHighlight = rAnalyzer->analyze();
-  REQUIRE(rHighlight != nullptr);
-  CHECK(styleAtColumn(rHighlight->lines[128], 16) == kMethod);
-  CHECK(styleAtColumn(rHighlight->lines[128], 32) == kPunctuation);
-  CHECK(styleAtColumn(rHighlight->lines[149], 15) == kBuiltin);
-  CHECK(styleAtColumn(rHighlight->lines[149], 21) == kPunctuation);
-  CHECK(styleAtColumn(rHighlight->lines[149], 49) == kKeyword);
-  CHECK(styleAtColumn(rHighlight->lines[149], 57) == kPunctuation);
-  CHECK(styleAtColumn(rHighlight->lines[160], 11) == kBuiltin);
-  CHECK(styleAtColumn(rHighlight->lines[160], 17) == kPunctuation);
-  CHECK(styleAtColumn(rHighlight->lines[164], 24) == kMethod);
-  CHECK(styleAtColumn(rHighlight->lines[164], 29) == kPunctuation);
+  HighlightResult rHighlight = rAnalyzer->analyze();
+  CHECK(styleAtColumn(rHighlight, 128, 16) == kMethod);
+  CHECK(styleAtColumn(rHighlight, 128, 32) == kPunctuation);
+  CHECK(styleAtColumn(rHighlight, 149, 15) == kBuiltin);
+  CHECK(styleAtColumn(rHighlight, 149, 21) == kPunctuation);
+  CHECK(styleAtColumn(rHighlight, 149, 49) == kKeyword);
+  CHECK(styleAtColumn(rHighlight, 149, 57) == kPunctuation);
+  CHECK(styleAtColumn(rHighlight, 160, 11) == kBuiltin);
+  CHECK(styleAtColumn(rHighlight, 160, 17) == kPunctuation);
+  CHECK(styleAtColumn(rHighlight, 164, 24) == kMethod);
+  CHECK(styleAtColumn(rHighlight, 164, 29) == kPunctuation);
 
   U8String perlCode = FileUtil::readString(TESTS_DIR"/files/example.pl");
   REQUIRE_FALSE(perlCode.empty());
   SharedPtr<Document> perlDocument = makeSharedPtr<Document>("example.pl", perlCode);
-  SharedPtr<DocumentAnalyzer> perlAnalyzer = engine->loadDocument(perlDocument);
+  UniquePtr<DocumentAnalyzer> perlAnalyzer = engine->createDocumentAnalyzer(perlDocument);
   REQUIRE(perlAnalyzer != nullptr);
-  SharedPtr<DocumentHighlight> perlHighlight = perlAnalyzer->analyze();
-  REQUIRE(perlHighlight != nullptr);
-  CHECK(styleAtColumn(perlHighlight->lines[84], 11) == kVariable);
-  CHECK(styleAtColumn(perlHighlight->lines[84], 24) == kVariable);
-  CHECK(styleAtColumn(perlHighlight->lines[84], 33) == kPunctuation);
-  CHECK(styleAtColumn(perlHighlight->lines[175], 16) == kMethod);
-  CHECK(styleAtColumn(perlHighlight->lines[175], 30) == kPunctuation);
-  CHECK(styleAtColumn(perlHighlight->lines[176], 18) == kMethod);
-  CHECK(styleAtColumn(perlHighlight->lines[176], 29) == kPunctuation);
-  CHECK(styleAtColumn(perlHighlight->lines[176], 30) == kBuiltin);
-  CHECK(styleAtColumn(perlHighlight->lines[176], 36) == kPunctuation);
+  HighlightResult perlHighlight = perlAnalyzer->analyze();
+  CHECK(styleAtColumn(perlHighlight, 84, 11) == kVariable);
+  CHECK(styleAtColumn(perlHighlight, 84, 24) == kVariable);
+  CHECK(styleAtColumn(perlHighlight, 84, 33) == kPunctuation);
+  CHECK(styleAtColumn(perlHighlight, 175, 16) == kMethod);
+  CHECK(styleAtColumn(perlHighlight, 175, 30) == kPunctuation);
+  CHECK(styleAtColumn(perlHighlight, 176, 18) == kMethod);
+  CHECK(styleAtColumn(perlHighlight, 176, 29) == kPunctuation);
+  CHECK(styleAtColumn(perlHighlight, 176, 30) == kBuiltin);
+  CHECK(styleAtColumn(perlHighlight, 176, 36) == kPunctuation);
 }
 
 TEST_CASE("Perl and Erlang keep sigils, directives, records, and regexes distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/perl.json"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/erlang.json"));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/perl.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/erlang.json"));
 
   constexpr int32_t kComment = 4;
   constexpr int32_t kClass = 5;
@@ -953,43 +839,37 @@ TEST_CASE("Perl and Erlang keep sigils, directives, records, and regexes distinc
   constexpr int32_t kAnnotation = 9;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> perl = engine->createAnalyzerBySyntaxName("perl");
-  REQUIRE(perl != nullptr);
-  SharedPtr<DocumentHighlight> perlHighlight = perl->analyzeText(
+  HighlightResult perlHighlight = engine->highlightText("perl", 
     "sub render {\n"
     "    my $name = \"https://example.com/perl\";\n"
     "    $name =~ qr{^\\\\w+$};\n"
     "}\n");
-  REQUIRE(perlHighlight != nullptr);
-  CHECK(styleAtColumn(perlHighlight->lines[0], 4) == kMethod);
-  CHECK(styleAtColumn(perlHighlight->lines[1], 7) == kVariable);
-  CHECK(styleAtColumn(perlHighlight->lines[1], 17) == kUrl);
-  CHECK(styleAtColumn(perlHighlight->lines[2], 4) == kVariable);
-  CHECK(styleAtColumn(perlHighlight->lines[2], 13) == kAnnotation);
+  CHECK(styleAtColumn(perlHighlight, 0, 4) == kMethod);
+  CHECK(styleAtColumn(perlHighlight, 1, 7) == kVariable);
+  CHECK(styleAtColumn(perlHighlight, 1, 17) == kUrl);
+  CHECK(styleAtColumn(perlHighlight, 2, 4) == kVariable);
+  CHECK(styleAtColumn(perlHighlight, 2, 13) == kAnnotation);
 
-  SharedPtr<TextAnalyzer> erlang = engine->createAnalyzerBySyntaxName("erlang");
-  REQUIRE(erlang != nullptr);
-  SharedPtr<DocumentHighlight> erlangHighlight = erlang->analyzeText(
+  HighlightResult erlangHighlight = engine->highlightText("erlang", 
     "-module(demo).\n"
     "-record(person, {name, age = 0}).\n"
     "render(#person{name = <<\"Ada\">>}) ->\n"
     "    io:format(\"https://example.com/erl~n\"),\n"
     "    ok.\n");
-  REQUIRE(erlangHighlight != nullptr);
-  CHECK(styleAtColumn(erlangHighlight->lines[0], 1) == kPreprocessor);
-  CHECK(styleAtColumn(erlangHighlight->lines[1], 8) == kClass);
-  CHECK(styleAtColumn(erlangHighlight->lines[2], 0) == kMethod);
-  CHECK(styleAtColumn(erlangHighlight->lines[2], 8) == kClass);
-  CHECK(styleAtColumn(erlangHighlight->lines[3], 4) == kClass);
-  CHECK(styleAtColumn(erlangHighlight->lines[3], 15) == kUrl);
+  CHECK(styleAtColumn(erlangHighlight, 0, 1) == kPreprocessor);
+  CHECK(styleAtColumn(erlangHighlight, 1, 8) == kClass);
+  CHECK(styleAtColumn(erlangHighlight, 2, 0) == kMethod);
+  CHECK(styleAtColumn(erlangHighlight, 2, 8) == kClass);
+  CHECK(styleAtColumn(erlangHighlight, 3, 4) == kClass);
+  CHECK(styleAtColumn(erlangHighlight, 3, 15) == kUrl);
 }
 
 TEST_CASE("Starlark, Bazel, and Gradle DSLs keep block heads and calls distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/starlark.json"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/bazel.json"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/gradle.json"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/gradle-kts.json"));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/starlark.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/bazel.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/gradle.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/gradle-kts.json"));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kString = 2;
@@ -997,48 +877,37 @@ TEST_CASE("Starlark, Bazel, and Gradle DSLs keep block heads and calls distinct"
   constexpr int32_t kMethod = 6;
   constexpr int32_t kProperty = 13;
 
-  SharedPtr<TextAnalyzer> starlark = engine->createAnalyzerBySyntaxName("starlark");
-  REQUIRE(starlark != nullptr);
-  SharedPtr<DocumentHighlight> starlarkHighlight = starlark->analyzeText(
+  HighlightResult starlarkHighlight = engine->highlightText("starlark", 
     "load(\"//tools:defs.bzl\", \"demo_rule\")\n"
     "def build_demo(name):\n"
     "    return struct(enabled = True)\n");
-  REQUIRE(starlarkHighlight != nullptr);
-  CHECK(styleAtColumn(starlarkHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(starlarkHighlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(starlarkHighlight->lines[1], 4) == kMethod);
-  CHECK(styleAtColumn(starlarkHighlight->lines[2], 28) == kBuiltin);
+  CHECK(styleAtColumn(starlarkHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(starlarkHighlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(starlarkHighlight, 1, 4) == kMethod);
+  CHECK(styleAtColumn(starlarkHighlight, 2, 28) == kBuiltin);
 
-  SharedPtr<TextAnalyzer> bazel = engine->createAnalyzerBySyntaxName("bazel");
-  REQUIRE(bazel != nullptr);
-  SharedPtr<DocumentHighlight> bazelHighlight = bazel->analyzeText(
+  HighlightResult bazelHighlight = engine->highlightText("bazel", 
     "cc_binary(\n"
     "    name = \"demo\",\n"
     "    deps = [\":core\"],\n"
     ")\n");
-  REQUIRE(bazelHighlight != nullptr);
-  CHECK(styleAtColumn(bazelHighlight->lines[0], 0) == kMethod);
-  CHECK(styleAtColumn(bazelHighlight->lines[1], 4) == kProperty);
-  CHECK(styleAtColumn(bazelHighlight->lines[2], 12) == kString);
+  CHECK(styleAtColumn(bazelHighlight, 0, 0) == kMethod);
+  CHECK(styleAtColumn(bazelHighlight, 1, 4) == kProperty);
+  CHECK(styleAtColumn(bazelHighlight, 2, 12) == kString);
 
-  SharedPtr<TextAnalyzer> gradle = engine->createAnalyzerBySyntaxName("gradle");
-  REQUIRE(gradle != nullptr);
-  SharedPtr<DocumentHighlight> gradleHighlight = gradle->analyzeText(
+  HighlightResult gradleHighlight = engine->highlightText("gradle", 
     "plugins {\n"
     "    id 'java'\n"
     "}\n"
     "dependencies {\n"
     "    implementation 'com.google.guava:guava:1.0'\n"
     "}\n");
-  REQUIRE(gradleHighlight != nullptr);
-  CHECK(styleAtColumn(gradleHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(gradleHighlight->lines[1], 4) == kKeyword);
-  CHECK(styleAtColumn(gradleHighlight->lines[3], 0) == kKeyword);
-  CHECK(styleAtColumn(gradleHighlight->lines[4], 4) == kKeyword);
+  CHECK(styleAtColumn(gradleHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(gradleHighlight, 1, 4) == kKeyword);
+  CHECK(styleAtColumn(gradleHighlight, 3, 0) == kKeyword);
+  CHECK(styleAtColumn(gradleHighlight, 4, 4) == kKeyword);
 
-  SharedPtr<TextAnalyzer> gradleKts = engine->createAnalyzerBySyntaxName("gradle-kts");
-  REQUIRE(gradleKts != nullptr);
-  SharedPtr<DocumentHighlight> gradleKtsHighlight = gradleKts->analyzeText(
+  HighlightResult gradleKtsHighlight = engine->highlightText("gradle-kts", 
     "plugins {\n"
     "    kotlin(\"jvm\") version \"2.0.21\"\n"
     "}\n"
@@ -1047,17 +916,16 @@ TEST_CASE("Starlark, Bazel, and Gradle DSLs keep block heads and calls distinct"
     "        println(\"https://example.com\")\n"
     "    }\n"
     "}\n");
-  REQUIRE(gradleKtsHighlight != nullptr);
-  CHECK(styleAtColumn(gradleKtsHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(gradleKtsHighlight->lines[1], 4) == kMethod);
-  CHECK(styleAtColumn(gradleKtsHighlight->lines[3], 6) == kMethod);
-  CHECK(styleAtColumn(gradleKtsHighlight->lines[5], 8) == kMethod);
+  CHECK(styleAtColumn(gradleKtsHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(gradleKtsHighlight, 1, 4) == kMethod);
+  CHECK(styleAtColumn(gradleKtsHighlight, 3, 6) == kMethod);
+  CHECK(styleAtColumn(gradleKtsHighlight, 5, 8) == kMethod);
 }
 
 TEST_CASE("QSharp and RISC-V keep declarations, interpolation, directives, and relocations distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/qsharp.json"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/asm-riscv.json"));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/qsharp.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/asm-riscv.json"));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kClass = 5;
@@ -1067,9 +935,7 @@ TEST_CASE("QSharp and RISC-V keep declarations, interpolation, directives, and r
   constexpr int32_t kPreprocessor = 11;
   constexpr int32_t kAnnotation = 9;
 
-  SharedPtr<TextAnalyzer> qsharp = engine->createAnalyzerBySyntaxName("qsharp");
-  REQUIRE(qsharp != nullptr);
-  SharedPtr<DocumentHighlight> qsharpHighlight = qsharp->analyzeText(
+  HighlightResult qsharpHighlight = engine->highlightText("qsharp", 
     "newtype Angle = Double;\n"
     "newtype Pair = (Int, Int);\n"
     "function Clamp(value : Int) : Int {\n"
@@ -1080,88 +946,83 @@ TEST_CASE("QSharp and RISC-V keep declarations, interpolation, directives, and r
     "operation Main() : Unit is Adj + Ctl {\n"
     "    Message($\"value={1}\");\n"
     "}\n");
-  REQUIRE(qsharpHighlight != nullptr);
-  CHECK(styleAtColumn(qsharpHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(qsharpHighlight->lines[0], 8) == kClass);
-  CHECK(styleAtColumn(qsharpHighlight->lines[0], 16) == kClass);
-  CHECK(styleAtColumn(qsharpHighlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(qsharpHighlight->lines[1], 8) == kClass);
-  CHECK(styleAtColumn(qsharpHighlight->lines[1], 17) == kClass);
-  CHECK(styleAtColumn(qsharpHighlight->lines[2], 0) == kKeyword);
-  CHECK(styleAtColumn(qsharpHighlight->lines[2], 9) == kMethod);
-  CHECK(styleAtColumn(qsharpHighlight->lines[2], 15) == kVariable);
-  CHECK(styleAtColumn(qsharpHighlight->lines[2], 23) == kClass);
-  CHECK(styleAtColumn(qsharpHighlight->lines[2], 30) == kClass);
-  CHECK(styleAtColumn(qsharpHighlight->lines[3], 4) == kKeyword);
-  CHECK(styleAtColumn(qsharpHighlight->lines[3], 8) == kVariable);
-  CHECK(styleAtColumn(qsharpHighlight->lines[4], 4) == kKeyword);
-  CHECK(styleAtColumn(qsharpHighlight->lines[4], 9) == kVariable);
-  CHECK(styleAtColumn(qsharpHighlight->lines[4], 16) == kVariable);
-  CHECK(styleAtColumn(qsharpHighlight->lines[5], 4) == kMethod);
-  CHECK(styleAtColumn(qsharpHighlight->lines[5], 20) == kAnnotation);
-  CHECK(styleAtColumn(qsharpHighlight->lines[7], 0) == kKeyword);
-  CHECK(styleAtColumn(qsharpHighlight->lines[7], 10) == kMethod);
-  CHECK(styleAtColumn(qsharpHighlight->lines[7], 19) == kClass);
-  CHECK(styleAtColumn(qsharpHighlight->lines[8], 4) == kMethod);
-  CHECK(styleAtColumn(qsharpHighlight->lines[8], 20) == kAnnotation);
+  CHECK(styleAtColumn(qsharpHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(qsharpHighlight, 0, 8) == kClass);
+  CHECK(styleAtColumn(qsharpHighlight, 0, 16) == kClass);
+  CHECK(styleAtColumn(qsharpHighlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(qsharpHighlight, 1, 8) == kClass);
+  CHECK(styleAtColumn(qsharpHighlight, 1, 17) == kClass);
+  CHECK(styleAtColumn(qsharpHighlight, 2, 0) == kKeyword);
+  CHECK(styleAtColumn(qsharpHighlight, 2, 9) == kMethod);
+  CHECK(styleAtColumn(qsharpHighlight, 2, 15) == kVariable);
+  CHECK(styleAtColumn(qsharpHighlight, 2, 23) == kClass);
+  CHECK(styleAtColumn(qsharpHighlight, 2, 30) == kClass);
+  CHECK(styleAtColumn(qsharpHighlight, 3, 4) == kKeyword);
+  CHECK(styleAtColumn(qsharpHighlight, 3, 8) == kVariable);
+  CHECK(styleAtColumn(qsharpHighlight, 4, 4) == kKeyword);
+  CHECK(styleAtColumn(qsharpHighlight, 4, 9) == kVariable);
+  CHECK(styleAtColumn(qsharpHighlight, 4, 16) == kVariable);
+  CHECK(styleAtColumn(qsharpHighlight, 5, 4) == kMethod);
+  CHECK(styleAtColumn(qsharpHighlight, 5, 20) == kAnnotation);
+  CHECK(styleAtColumn(qsharpHighlight, 7, 0) == kKeyword);
+  CHECK(styleAtColumn(qsharpHighlight, 7, 10) == kMethod);
+  CHECK(styleAtColumn(qsharpHighlight, 7, 19) == kClass);
+  CHECK(styleAtColumn(qsharpHighlight, 8, 4) == kMethod);
+  CHECK(styleAtColumn(qsharpHighlight, 8, 20) == kAnnotation);
 
-  SharedPtr<TextAnalyzer> riscv = engine->createAnalyzerBySyntaxName("asm-riscv");
-  REQUIRE(riscv != nullptr);
-  SharedPtr<DocumentHighlight> riscvHighlight = riscv->analyzeText(
+  HighlightResult riscvHighlight = engine->highlightText("asm-riscv", 
     ".globl _start\n"
     "_start:\n"
     "    auipc t0, %hi(message)\n"
     "    addi t0, t0, %lo(message)\n");
-  REQUIRE(riscvHighlight != nullptr);
-  CHECK(styleAtColumn(riscvHighlight->lines[0], 1) == kPreprocessor);
-  CHECK(styleAtColumn(riscvHighlight->lines[1], 0) == kMethod);
-  CHECK(styleAtColumn(riscvHighlight->lines[2], 10) == kBuiltin);
-  CHECK(styleAtColumn(riscvHighlight->lines[2], 14) == kAnnotation);
-  CHECK(styleAtColumn(riscvHighlight->lines[3], 19) == kAnnotation);
+  CHECK(styleAtColumn(riscvHighlight, 0, 1) == kPreprocessor);
+  CHECK(styleAtColumn(riscvHighlight, 1, 0) == kMethod);
+  CHECK(styleAtColumn(riscvHighlight, 2, 10) == kBuiltin);
+  CHECK(styleAtColumn(riscvHighlight, 2, 14) == kAnnotation);
+  CHECK(styleAtColumn(riscvHighlight, 3, 19) == kAnnotation);
 }
 
 TEST_CASE("Elixir keeps multiline strings and directive module names styled") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kString = 2;
   constexpr int32_t kClass = 5;
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/elixir.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/elixir.json"));
 
   U8String code_txt = FileUtil::readString(TESTS_DIR"/files/example.ex");
   REQUIRE_FALSE(code_txt.empty());
 
   SharedPtr<Document> document = makeSharedPtr<Document>("example.ex", code_txt);
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<DocumentHighlight> highlight = analyzer->analyze();
-  REQUIRE(highlight != nullptr);
-  REQUIRE(highlight->lines.size() >= 163);
+  HighlightResult highlight = analyzer->analyze();
+  REQUIRE(highlight.lines.size() >= 163);
 
-  CHECK(styleAtColumn(highlight->lines[1], 13) == kString);
-  CHECK(styleAtColumn(highlight->lines[1], 15) == kString);
-  CHECK(styleAtColumn(highlight->lines[2], 2) == kString);
-  CHECK(styleAtColumn(highlight->lines[6], 2) == kString);
-  CHECK(styleAtColumn(highlight->lines[6], 4) == kString);
-  CHECK(styleAtColumn(highlight->lines[8], 2) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[8], 8) == kClass);
-  CHECK(styleAtColumn(highlight->lines[8], 18) == kClass);
-  CHECK(styleAtColumn(highlight->lines[9], 2) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[9], 9) == kClass);
-  CHECK(styleAtColumn(highlight->lines[10], 2) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[10], 10) == kClass);
-  CHECK(styleAtColumn(highlight->lines[12], 13) == kClass);
-  CHECK(styleAtColumn(highlight->lines[97], 16) == kClass);
-  CHECK(styleAtColumn(highlight->lines[100], 11) == kClass);
-  CHECK(styleAtColumn(highlight->lines[159], 6) == kString);
-  CHECK(styleAtColumn(highlight->lines[160], 6) == kString);
-  CHECK(styleAtColumn(highlight->lines[162], 6) == kString);
-  CHECK(styleAtColumn(highlight->lines[162], 8) == kString);
+  CHECK(styleAtColumn(highlight, 1, 13) == kString);
+  CHECK(styleAtColumn(highlight, 1, 15) == kString);
+  CHECK(styleAtColumn(highlight, 2, 2) == kString);
+  CHECK(styleAtColumn(highlight, 6, 2) == kString);
+  CHECK(styleAtColumn(highlight, 6, 4) == kString);
+  CHECK(styleAtColumn(highlight, 8, 2) == kKeyword);
+  CHECK(styleAtColumn(highlight, 8, 8) == kClass);
+  CHECK(styleAtColumn(highlight, 8, 18) == kClass);
+  CHECK(styleAtColumn(highlight, 9, 2) == kKeyword);
+  CHECK(styleAtColumn(highlight, 9, 9) == kClass);
+  CHECK(styleAtColumn(highlight, 10, 2) == kKeyword);
+  CHECK(styleAtColumn(highlight, 10, 10) == kClass);
+  CHECK(styleAtColumn(highlight, 12, 13) == kClass);
+  CHECK(styleAtColumn(highlight, 97, 16) == kClass);
+  CHECK(styleAtColumn(highlight, 100, 11) == kClass);
+  CHECK(styleAtColumn(highlight, 159, 6) == kString);
+  CHECK(styleAtColumn(highlight, 160, 6) == kString);
+  CHECK(styleAtColumn(highlight, 162, 6) == kString);
+  CHECK(styleAtColumn(highlight, 162, 8) == kString);
 }
 
 TEST_CASE("Haskell, Meson, and Just keep declarations, builtins, and exact-name DSLs distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kString = 2;
   constexpr int32_t kClass = 5;
@@ -1171,58 +1032,52 @@ TEST_CASE("Haskell, Meson, and Just keep declarations, builtins, and exact-name 
   constexpr int32_t kBuiltin = 10;
   constexpr int32_t kAnnotation = 9;
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/haskell.json"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/meson.json"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/just.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/haskell.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/meson.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/just.json"));
 
-  SharedPtr<TextAnalyzer> haskell = engine->createAnalyzerBySyntaxName("haskell");
-  REQUIRE(haskell != nullptr);
-  SharedPtr<DocumentHighlight> haskellHighlight = haskell->analyzeText(
+  HighlightResult haskellHighlight = engine->highlightText("haskell", 
     "{-# LANGUAGE OverloadedStrings #-}\n"
     "module Example.Syntax where\n"
     "import qualified Data.Text as Text\n"
     "infixl 6 <+>\n"
     "renderTask task = show (TaskId 1)\n");
-  REQUIRE(haskellHighlight != nullptr);
-  CHECK(styleAtColumn(haskellHighlight->lines[0], 0) == kAnnotation);
-  CHECK(styleAtColumn(haskellHighlight->lines[0], 4) == kKeyword);
-  CHECK(styleAtColumn(haskellHighlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(haskellHighlight->lines[1], 7) == kClass);
-  CHECK(styleAtColumn(haskellHighlight->lines[1], 22) == kKeyword);
-  CHECK(styleAtColumn(haskellHighlight->lines[2], 0) == kKeyword);
-  CHECK(styleAtColumn(haskellHighlight->lines[2], 7) == kKeyword);
-  CHECK(styleAtColumn(haskellHighlight->lines[2], 17) == kClass);
-  CHECK(styleAtColumn(haskellHighlight->lines[2], 27) == kKeyword);
-  CHECK(styleAtColumn(haskellHighlight->lines[2], 30) == kClass);
-  CHECK(styleAtColumn(haskellHighlight->lines[3], 0) == kKeyword);
-  CHECK(styleAtColumn(haskellHighlight->lines[3], 7) == 3);
-  CHECK(styleAtColumn(haskellHighlight->lines[3], 9) == kMethod);
-  CHECK(styleAtColumn(haskellHighlight->lines[4], 0) == kMethod);
-  CHECK(styleAtColumn(haskellHighlight->lines[4], 11) == kVariable);
-  CHECK(styleAtColumn(haskellHighlight->lines[4], 18) == kBuiltin);
-  CHECK(styleAtColumn(haskellHighlight->lines[4], 24) == kClass);
+  CHECK(styleAtColumn(haskellHighlight, 0, 0) == kAnnotation);
+  CHECK(styleAtColumn(haskellHighlight, 0, 4) == kKeyword);
+  CHECK(styleAtColumn(haskellHighlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(haskellHighlight, 1, 7) == kClass);
+  CHECK(styleAtColumn(haskellHighlight, 1, 22) == kKeyword);
+  CHECK(styleAtColumn(haskellHighlight, 2, 0) == kKeyword);
+  CHECK(styleAtColumn(haskellHighlight, 2, 7) == kKeyword);
+  CHECK(styleAtColumn(haskellHighlight, 2, 17) == kClass);
+  CHECK(styleAtColumn(haskellHighlight, 2, 27) == kKeyword);
+  CHECK(styleAtColumn(haskellHighlight, 2, 30) == kClass);
+  CHECK(styleAtColumn(haskellHighlight, 3, 0) == kKeyword);
+  CHECK(styleAtColumn(haskellHighlight, 3, 7) == 3);
+  CHECK(styleAtColumn(haskellHighlight, 3, 9) == kMethod);
+  CHECK(styleAtColumn(haskellHighlight, 4, 0) == kMethod);
+  CHECK(styleAtColumn(haskellHighlight, 4, 11) == kVariable);
+  CHECK(styleAtColumn(haskellHighlight, 4, 18) == kBuiltin);
+  CHECK(styleAtColumn(haskellHighlight, 4, 24) == kClass);
 
-  SharedPtr<TextAnalyzer> meson = engine->createAnalyzerBySyntaxName("meson");
-  REQUIRE(meson != nullptr);
-  SharedPtr<DocumentHighlight> mesonHighlight = meson->analyzeText(
+  HighlightResult mesonHighlight = engine->highlightText("meson", 
     "project('demo', 'c')\n"
     "project_name = meson.project_name()\n"
     "if true\n"
     "  configure_file(input : 'a', output : 'b')\n"
     "endif\n");
-  REQUIRE(mesonHighlight != nullptr);
-  CHECK(styleAtColumn(mesonHighlight->lines[0], 0) == kBuiltin);
-  CHECK(styleAtColumn(mesonHighlight->lines[0], 7) == kPunctuation);
-  CHECK(styleAtColumn(mesonHighlight->lines[1], 0) == kVariable);
-  CHECK(styleAtColumn(mesonHighlight->lines[1], 13) == kPunctuation);
-  CHECK(styleAtColumn(mesonHighlight->lines[1], 15) == kBuiltin);
-  CHECK(styleAtColumn(mesonHighlight->lines[1], 21) == kMethod);
-  CHECK(styleAtColumn(mesonHighlight->lines[2], 0) == kKeyword);
-  CHECK(styleAtColumn(mesonHighlight->lines[2], 3) == kBuiltin);
-  CHECK(styleAtColumn(mesonHighlight->lines[3], 2) == kBuiltin);
-  CHECK(styleAtColumn(mesonHighlight->lines[3], 17) == 13);
-  CHECK(styleAtColumn(mesonHighlight->lines[3], 30) == 13);
-  CHECK(styleAtColumn(mesonHighlight->lines[4], 0) == kKeyword);
+  CHECK(styleAtColumn(mesonHighlight, 0, 0) == kBuiltin);
+  CHECK(styleAtColumn(mesonHighlight, 0, 7) == kPunctuation);
+  CHECK(styleAtColumn(mesonHighlight, 1, 0) == kVariable);
+  CHECK(styleAtColumn(mesonHighlight, 1, 13) == kPunctuation);
+  CHECK(styleAtColumn(mesonHighlight, 1, 15) == kBuiltin);
+  CHECK(styleAtColumn(mesonHighlight, 1, 21) == kMethod);
+  CHECK(styleAtColumn(mesonHighlight, 2, 0) == kKeyword);
+  CHECK(styleAtColumn(mesonHighlight, 2, 3) == kBuiltin);
+  CHECK(styleAtColumn(mesonHighlight, 3, 2) == kBuiltin);
+  CHECK(styleAtColumn(mesonHighlight, 3, 17) == 13);
+  CHECK(styleAtColumn(mesonHighlight, 3, 30) == 13);
+  CHECK(styleAtColumn(mesonHighlight, 4, 0) == kKeyword);
 
   SharedPtr<Document> justDocument = makeSharedPtr<Document>(
     "Justfile",
@@ -1233,25 +1088,24 @@ TEST_CASE("Haskell, Meson, and Just keep declarations, builtins, and exact-name 
     "[default]\n"
     "default:\n"
     "  just --list\n");
-  SharedPtr<DocumentAnalyzer> justAnalyzer = engine->loadDocument(justDocument);
+  UniquePtr<DocumentAnalyzer> justAnalyzer = engine->createDocumentAnalyzer(justDocument);
   REQUIRE(justAnalyzer != nullptr);
-  SharedPtr<DocumentHighlight> justHighlight = justAnalyzer->analyze();
-  REQUIRE(justHighlight != nullptr);
-  CHECK(styleAtColumn(justHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(justHighlight->lines[0], 4) == 13);
-  CHECK(styleAtColumn(justHighlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(justHighlight->lines[1], 3) == kPunctuation);
-  CHECK(styleAtColumn(justHighlight->lines[2], 0) == kKeyword);
-  CHECK(styleAtColumn(justHighlight->lines[3], 0) == kVariable);
-  CHECK(styleAtColumn(justHighlight->lines[3], 5) == kPunctuation);
-  CHECK(styleAtColumn(justHighlight->lines[3], 8) == kString);
-  CHECK(styleAtColumn(justHighlight->lines[4], 1) == kAnnotation);
-  CHECK(styleAtColumn(justHighlight->lines[5], 0) == kMethod);
-  CHECK(styleAtColumn(justHighlight->lines[6], 2) == kBuiltin);
+  HighlightResult justHighlight = justAnalyzer->analyze();
+  CHECK(styleAtColumn(justHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(justHighlight, 0, 4) == 13);
+  CHECK(styleAtColumn(justHighlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(justHighlight, 1, 3) == kPunctuation);
+  CHECK(styleAtColumn(justHighlight, 2, 0) == kKeyword);
+  CHECK(styleAtColumn(justHighlight, 3, 0) == kVariable);
+  CHECK(styleAtColumn(justHighlight, 3, 5) == kPunctuation);
+  CHECK(styleAtColumn(justHighlight, 3, 8) == kString);
+  CHECK(styleAtColumn(justHighlight, 4, 1) == kAnnotation);
+  CHECK(styleAtColumn(justHighlight, 5, 0) == kMethod);
+  CHECK(styleAtColumn(justHighlight, 6, 2) == kBuiltin);
 }
 
 TEST_CASE("SystemVerilog and Solidity keep preprocessors, declarations, and DSL bodies distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kClass = 5;
   constexpr int32_t kMethod = 6;
@@ -1259,12 +1113,10 @@ TEST_CASE("SystemVerilog and Solidity keep preprocessors, declarations, and DSL 
   constexpr int32_t kBuiltin = 10;
   constexpr int32_t kPreprocessor = 11;
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/systemverilog.json"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/solidity.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/systemverilog.json"));
+  REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/solidity.json"));
 
-  SharedPtr<TextAnalyzer> systemverilog = engine->createAnalyzerBySyntaxName("systemverilog");
-  REQUIRE(systemverilog != nullptr);
-  SharedPtr<DocumentHighlight> systemverilogHighlight = systemverilog->analyzeText(
+  HighlightResult systemverilogHighlight = engine->highlightText("systemverilog", 
     "`timescale 1ns/1ps\n"
     "package demo_pkg;\n"
     "  typedef enum logic [2:0] { OP_ADD = 3'd0 } op_t;\n"
@@ -1272,20 +1124,17 @@ TEST_CASE("SystemVerilog and Solidity keep preprocessors, declarations, and DSL 
     "    $display(\"ok\");\n"
     "  endfunction\n"
     "endpackage\n");
-  REQUIRE(systemverilogHighlight != nullptr);
-  CHECK(styleAtColumn(systemverilogHighlight->lines[0], 1) == kPreprocessor);
-  CHECK(styleAtColumn(systemverilogHighlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(systemverilogHighlight->lines[1], 8) == kClass);
-  CHECK(styleAtColumn(systemverilogHighlight->lines[2], 2) == kKeyword);
-  CHECK(styleAtColumn(systemverilogHighlight->lines[2], 10) == kKeyword);
-  CHECK(styleAtColumn(systemverilogHighlight->lines[2], 15) == kKeyword);
-  CHECK(styleAtColumn(systemverilogHighlight->lines[3], 2) == kKeyword);
-  CHECK(styleAtColumn(systemverilogHighlight->lines[3], 34) == kMethod);
-  CHECK(styleAtColumn(systemverilogHighlight->lines[4], 5) == kBuiltin);
+  CHECK(styleAtColumn(systemverilogHighlight, 0, 1) == kPreprocessor);
+  CHECK(styleAtColumn(systemverilogHighlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(systemverilogHighlight, 1, 8) == kClass);
+  CHECK(styleAtColumn(systemverilogHighlight, 2, 2) == kKeyword);
+  CHECK(styleAtColumn(systemverilogHighlight, 2, 10) == kKeyword);
+  CHECK(styleAtColumn(systemverilogHighlight, 2, 15) == kKeyword);
+  CHECK(styleAtColumn(systemverilogHighlight, 3, 2) == kKeyword);
+  CHECK(styleAtColumn(systemverilogHighlight, 3, 34) == kMethod);
+  CHECK(styleAtColumn(systemverilogHighlight, 4, 5) == kBuiltin);
 
-  SharedPtr<TextAnalyzer> solidity = engine->createAnalyzerBySyntaxName("solidity");
-  REQUIRE(solidity != nullptr);
-  SharedPtr<DocumentHighlight> solidityHighlight = solidity->analyzeText(
+  HighlightResult solidityHighlight = engine->highlightText("solidity", 
     "pragma solidity ^0.8.24;\n"
     "interface IPriceOracle {\n"
     "    function quote(uint256 amount) external view returns (uint256 price);\n"
@@ -1296,30 +1145,29 @@ TEST_CASE("SystemVerilog and Solidity keep preprocessors, declarations, and DSL 
     "        assembly { let x := amount }\n"
     "    }\n"
     "}\n");
-  REQUIRE(solidityHighlight != nullptr);
-  CHECK(styleAtColumn(solidityHighlight->lines[0], 0) == kPreprocessor);
-  CHECK(styleAtColumn(solidityHighlight->lines[0], 7) == kKeyword);
-  CHECK(styleAtColumn(solidityHighlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(solidityHighlight->lines[1], 10) == kClass);
-  CHECK(styleAtColumn(solidityHighlight->lines[2], 4) == kKeyword);
-  CHECK(styleAtColumn(solidityHighlight->lines[2], 13) == kMethod);
-  CHECK(styleAtColumn(solidityHighlight->lines[4], 0) == kKeyword);
-  CHECK(styleAtColumn(solidityHighlight->lines[4], 9) == kClass);
-  CHECK(styleAtColumn(solidityHighlight->lines[4], 25) == kClass);
-  CHECK(styleAtColumn(solidityHighlight->lines[5], 4) == kBuiltin);
-  CHECK(styleAtColumn(solidityHighlight->lines[6], 13) == kMethod);
-  CHECK(styleAtColumn(solidityHighlight->lines[7], 8) == kKeyword);
-  CHECK(styleAtColumn(solidityHighlight->lines[7], 17) == kPunctuation);
+  CHECK(styleAtColumn(solidityHighlight, 0, 0) == kPreprocessor);
+  CHECK(styleAtColumn(solidityHighlight, 0, 7) == kKeyword);
+  CHECK(styleAtColumn(solidityHighlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(solidityHighlight, 1, 10) == kClass);
+  CHECK(styleAtColumn(solidityHighlight, 2, 4) == kKeyword);
+  CHECK(styleAtColumn(solidityHighlight, 2, 13) == kMethod);
+  CHECK(styleAtColumn(solidityHighlight, 4, 0) == kKeyword);
+  CHECK(styleAtColumn(solidityHighlight, 4, 9) == kClass);
+  CHECK(styleAtColumn(solidityHighlight, 4, 25) == kClass);
+  CHECK(styleAtColumn(solidityHighlight, 5, 4) == kBuiltin);
+  CHECK(styleAtColumn(solidityHighlight, 6, 13) == kMethod);
+  CHECK(styleAtColumn(solidityHighlight, 7, 8) == kKeyword);
+  CHECK(styleAtColumn(solidityHighlight, 7, 17) == kPunctuation);
 }
 
 TEST_CASE("New language samples do not emit transparent spans") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const List<U8String> syntax_files = {
     "r.json", "julia.json", "perl.json", "clojure.json", "elixir.json", "erlang.json"
   };
   for (const U8String& syntax_file : syntax_files) {
     CAPTURE(syntax_file);
-    REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/" + syntax_file));
+    REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/" + syntax_file));
   }
 
   const List<U8String> sample_files = {
@@ -1335,21 +1183,20 @@ TEST_CASE("New language samples do not emit transparent spans") {
     U8String code_txt = FileUtil::readString(file_path);
     REQUIRE_FALSE(code_txt.empty());
     U8String file_name = std::filesystem::u8path(file_path).filename().u8string();
-    SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerByFileName(file_name);
-    REQUIRE(analyzer != nullptr);
-    SharedPtr<DocumentHighlight> highlight = analyzer->analyzeText(code_txt);
+    REQUIRE(engine->findSyntaxByFileName(file_name) != nullptr);
+    HighlightResult highlight = engine->highlightText(file_name, code_txt);
     requireNoTransparentSpans(highlight, file_name);
   }
 }
 
 TEST_CASE("Second batch language samples do not emit transparent spans") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const List<U8String> syntax_files = {
     "haskell.json", "systemverilog.json", "solidity.json", "meson.json", "just.json"
   };
   for (const U8String& syntax_file : syntax_files) {
     CAPTURE(syntax_file);
-    REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/" + syntax_file));
+    REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/" + syntax_file));
   }
 
   const List<U8String> sample_files = {
@@ -1364,16 +1211,15 @@ TEST_CASE("Second batch language samples do not emit transparent spans") {
     U8String code_txt = FileUtil::readString(file_path);
     REQUIRE_FALSE(code_txt.empty());
     U8String file_name = std::filesystem::u8path(file_path).filename().u8string();
-    SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerByFileName(file_name);
-    REQUIRE(analyzer != nullptr);
-    SharedPtr<DocumentHighlight> highlight = analyzer->analyzeText(code_txt);
+    REQUIRE(engine->findSyntaxByFileName(file_name) != nullptr);
+    HighlightResult highlight = engine->highlightText(file_name, code_txt);
     requireNoTransparentSpans(highlight, file_name);
   }
 }
 
 TEST_CASE("Cangjie declarations and literals keep core styles") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kCangjieSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kCangjieSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kString = 2;
@@ -1386,9 +1232,7 @@ TEST_CASE("Cangjie declarations and literals keep core styles") {
   constexpr int32_t kBuiltin = 10;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> cangjie = engine->createAnalyzerBySyntaxName("cangjie");
-  REQUIRE(cangjie != nullptr);
-  SharedPtr<DocumentHighlight> highlight = cangjie->analyzeText(
+  HighlightResult highlight = engine->highlightText("cangjie", 
     "package demo.routing\n"
     "public class Router<T> where T <: Notifier {\n"
     "  public func route(ticket: Ticket): Result<User> {\n"
@@ -1399,44 +1243,43 @@ TEST_CASE("Cangjie declarations and literals keep core styles") {
     "  }\n"
     "}\n"
     "main() { println(\"ready\") }\n");
-  REQUIRE(highlight != nullptr);
-  REQUIRE(highlight->lines.size() >= 10);
+  REQUIRE(highlight.lines.size() >= 10);
 
-  CHECK(styleAtColumn(highlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[0], 8) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[1], 7) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[1], 13) == kClass);
-  CHECK(styleAtColumn(highlight->lines[1], 19) == kPunctuation);
-  CHECK(styleAtColumn(highlight->lines[1], 23) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[1], 40) == kClass);
-  CHECK(styleAtColumn(highlight->lines[2], 2) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[2], 9) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[2], 14) == kMethod);
-  CHECK(styleAtColumn(highlight->lines[2], 20) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[2], 28) == kClass);
-  CHECK(styleAtColumn(highlight->lines[2], 37) == kClass);
-  CHECK(styleAtColumn(highlight->lines[2], 44) == kClass);
-  CHECK(styleAtColumn(highlight->lines[3], 4) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[3], 8) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[3], 17) == kClass);
-  CHECK(styleAtColumn(highlight->lines[3], 26) == kNumber);
-  CHECK(styleAtColumn(highlight->lines[4], 16) == kNumber);
-  CHECK(styleAtColumn(highlight->lines[5], 16) == kUrl);
-  CHECK(styleAtColumn(highlight->lines[5], 37) == kAnnotation);
-  CHECK(styleAtColumn(highlight->lines[6], 4) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[6], 10) == kBuiltin);
-  CHECK(styleAtColumn(highlight->lines[6], 17) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[6], 32) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[6], 39) == kClass);
-  CHECK(styleAtColumn(highlight->lines[9], 0) == kMethod);
-  CHECK(styleAtColumn(highlight->lines[9], 9) == kBuiltin);
-  CHECK(styleAtColumn(highlight->lines[9], 17) == kString);
+  CHECK(styleAtColumn(highlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(highlight, 0, 8) == kVariable);
+  CHECK(styleAtColumn(highlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(highlight, 1, 7) == kKeyword);
+  CHECK(styleAtColumn(highlight, 1, 13) == kClass);
+  CHECK(styleAtColumn(highlight, 1, 19) == kPunctuation);
+  CHECK(styleAtColumn(highlight, 1, 23) == kKeyword);
+  CHECK(styleAtColumn(highlight, 1, 40) == kClass);
+  CHECK(styleAtColumn(highlight, 2, 2) == kKeyword);
+  CHECK(styleAtColumn(highlight, 2, 9) == kKeyword);
+  CHECK(styleAtColumn(highlight, 2, 14) == kMethod);
+  CHECK(styleAtColumn(highlight, 2, 20) == kVariable);
+  CHECK(styleAtColumn(highlight, 2, 28) == kClass);
+  CHECK(styleAtColumn(highlight, 2, 37) == kClass);
+  CHECK(styleAtColumn(highlight, 2, 44) == kClass);
+  CHECK(styleAtColumn(highlight, 3, 4) == kKeyword);
+  CHECK(styleAtColumn(highlight, 3, 8) == kVariable);
+  CHECK(styleAtColumn(highlight, 3, 17) == kClass);
+  CHECK(styleAtColumn(highlight, 3, 26) == kNumber);
+  CHECK(styleAtColumn(highlight, 4, 16) == kNumber);
+  CHECK(styleAtColumn(highlight, 5, 16) == kUrl);
+  CHECK(styleAtColumn(highlight, 5, 37) == kAnnotation);
+  CHECK(styleAtColumn(highlight, 6, 4) == kKeyword);
+  CHECK(styleAtColumn(highlight, 6, 10) == kBuiltin);
+  CHECK(styleAtColumn(highlight, 6, 17) == kKeyword);
+  CHECK(styleAtColumn(highlight, 6, 32) == kKeyword);
+  CHECK(styleAtColumn(highlight, 6, 39) == kClass);
+  CHECK(styleAtColumn(highlight, 9, 0) == kMethod);
+  CHECK(styleAtColumn(highlight, 9, 9) == kBuiltin);
+  CHECK(styleAtColumn(highlight, 9, 17) == kString);
 }
 
 TEST_CASE("Cangjie bindings and member access keep semantic styles") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kCangjieSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kCangjieSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kString = 2;
@@ -1446,9 +1289,7 @@ TEST_CASE("Cangjie bindings and member access keep semantic styles") {
   constexpr int32_t kPunctuation = 8;
   constexpr int32_t kProperty = 13;
 
-  SharedPtr<TextAnalyzer> cangjie = engine->createAnalyzerBySyntaxName("cangjie");
-  REQUIRE(cangjie != nullptr);
-  SharedPtr<DocumentHighlight> highlight = cangjie->analyzeText(
+  HighlightResult highlight = engine->highlightText("cangjie", 
     "public class Router {\n"
     "  public init(channel: String, retry: UInt32) {\n"
     "    this.channel = channel\n"
@@ -1465,63 +1306,60 @@ TEST_CASE("Cangjie bindings and member access keep semantic styles") {
     "    }\n"
     "  }\n"
     "}\n");
-  REQUIRE(highlight != nullptr);
-  REQUIRE(highlight->lines.size() >= 16);
+  REQUIRE(highlight.lines.size() >= 16);
 
-  CHECK(styleAtColumn(highlight->lines[1], 2) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[1], 9) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[1], 14) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[1], 23) == kClass);
-  CHECK(styleAtColumn(highlight->lines[1], 31) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[1], 38) == kClass);
+  CHECK(styleAtColumn(highlight, 1, 2) == kKeyword);
+  CHECK(styleAtColumn(highlight, 1, 9) == kKeyword);
+  CHECK(styleAtColumn(highlight, 1, 14) == kVariable);
+  CHECK(styleAtColumn(highlight, 1, 23) == kClass);
+  CHECK(styleAtColumn(highlight, 1, 31) == kVariable);
+  CHECK(styleAtColumn(highlight, 1, 38) == kClass);
 
-  CHECK(styleAtColumn(highlight->lines[2], 4) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[2], 8) == kPunctuation);
-  CHECK(styleAtColumn(highlight->lines[2], 9) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[3], 9) == kProperty);
-  CHECK(styleAtColumn(highlight->lines[3], 16) == kPunctuation);
-  CHECK(styleAtColumn(highlight->lines[3], 17) == kString);
+  CHECK(styleAtColumn(highlight, 2, 4) == kKeyword);
+  CHECK(styleAtColumn(highlight, 2, 8) == kPunctuation);
+  CHECK(styleAtColumn(highlight, 2, 9) == kProperty);
+  CHECK(styleAtColumn(highlight, 3, 9) == kProperty);
+  CHECK(styleAtColumn(highlight, 3, 16) == kPunctuation);
+  CHECK(styleAtColumn(highlight, 3, 17) == kString);
 
-  CHECK(styleAtColumn(highlight->lines[5], 2) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[5], 7) == kMethod);
-  CHECK(styleAtColumn(highlight->lines[5], 13) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[5], 20) == kClass);
-  CHECK(styleAtColumn(highlight->lines[5], 26) == kClass);
-  CHECK(styleAtColumn(highlight->lines[5], 37) == kClass);
+  CHECK(styleAtColumn(highlight, 5, 2) == kKeyword);
+  CHECK(styleAtColumn(highlight, 5, 7) == kMethod);
+  CHECK(styleAtColumn(highlight, 5, 13) == kVariable);
+  CHECK(styleAtColumn(highlight, 5, 20) == kClass);
+  CHECK(styleAtColumn(highlight, 5, 26) == kClass);
+  CHECK(styleAtColumn(highlight, 5, 37) == kClass);
 
-  CHECK(styleAtColumn(highlight->lines[6], 4) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[6], 8) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[6], 13) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[6], 16) == kVariable);
+  CHECK(styleAtColumn(highlight, 6, 4) == kKeyword);
+  CHECK(styleAtColumn(highlight, 6, 8) == kVariable);
+  CHECK(styleAtColumn(highlight, 6, 13) == kKeyword);
+  CHECK(styleAtColumn(highlight, 6, 16) == kVariable);
 
-  CHECK(styleAtColumn(highlight->lines[10], 6) == kMethod);
-  CHECK(styleAtColumn(highlight->lines[11], 6) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[11], 12) == kPunctuation);
-  CHECK(styleAtColumn(highlight->lines[11], 13) == kVariable);
-  CHECK(styleAtColumn(highlight->lines[11], 20) == kClass);
+  CHECK(styleAtColumn(highlight, 10, 6) == kMethod);
+  CHECK(styleAtColumn(highlight, 11, 6) == kKeyword);
+  CHECK(styleAtColumn(highlight, 11, 12) == kPunctuation);
+  CHECK(styleAtColumn(highlight, 11, 13) == kVariable);
+  CHECK(styleAtColumn(highlight, 11, 20) == kClass);
 }
 
 TEST_CASE("Cangjie sample does not emit transparent spans") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kCangjieSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kCangjieSyntaxPath));
 
   U8String code_txt = FileUtil::readString(kCangjieExampleFilePath);
   REQUIRE_FALSE(code_txt.empty());
 
-  SharedPtr<TextAnalyzer> cangjie = engine->createAnalyzerBySyntaxName("cangjie");
-  REQUIRE(cangjie != nullptr);
-  SharedPtr<DocumentHighlight> highlight = cangjie->analyzeText(code_txt);
+  HighlightResult highlight = engine->highlightText("cangjie", code_txt);
   requireNoTransparentSpans(highlight, "example.cj");
 }
 
 TEST_CASE("AI-era syntaxes keep core declarations and template markers styled") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const List<U8String> syntax_files = {
     "moonbit.json", "mojo.json", "bend.json", "baml.json", "lmql.json", "prompty.json"
   };
   for (const U8String& syntax_file : syntax_files) {
     CAPTURE(syntax_file);
-    REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/" + syntax_file));
+    REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/" + syntax_file));
   }
 
   constexpr int32_t kKeyword = 1;
@@ -1536,24 +1374,21 @@ TEST_CASE("AI-era syntaxes keep core declarations and template markers styled") 
   constexpr int32_t kProperty = 13;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> moonbit = engine->createAnalyzerBySyntaxName("moonbit");
-  REQUIRE(moonbit != nullptr);
-  SharedPtr<DocumentHighlight> moonbitHighlight = moonbit->analyzeText(
+  HighlightResult moonbitHighlight = engine->highlightText("moonbit", 
     "pub struct Ticket {\n"
     "  id: String\n"
     "}\n"
     "fn route(ticket: Ticket) -> String {\n"
     "  \"https://example.com/mbt\"\n"
     "}\n");
-  REQUIRE(moonbitHighlight != nullptr);
-  CHECK(styleAtColumn(moonbitHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(moonbitHighlight->lines[0], 4) == kKeyword);
-  CHECK(styleAtColumn(moonbitHighlight->lines[0], 11) == kClass);
-  CHECK(styleAtColumn(moonbitHighlight->lines[3], 0) == kKeyword);
-  CHECK(styleAtColumn(moonbitHighlight->lines[3], 3) == kMethod);
-  CHECK(styleAtColumn(moonbitHighlight->lines[4], 3) == kUrl);
+  CHECK(styleAtColumn(moonbitHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(moonbitHighlight, 0, 4) == kKeyword);
+  CHECK(styleAtColumn(moonbitHighlight, 0, 11) == kClass);
+  CHECK(styleAtColumn(moonbitHighlight, 3, 0) == kKeyword);
+  CHECK(styleAtColumn(moonbitHighlight, 3, 3) == kMethod);
+  CHECK(styleAtColumn(moonbitHighlight, 4, 3) == kUrl);
 
-  SharedPtr<DocumentHighlight> moonbitRecordHighlight = moonbit->analyzeText(
+  HighlightResult moonbitRecordHighlight = engine->highlightText("moonbit", 
     "pub struct Customer {\n"
     "  id: String\n"
     "  tier: Tier\n"
@@ -1565,104 +1400,92 @@ TEST_CASE("AI-era syntaxes keep core declarations and template markers styled") 
     "}\n"
     "pub fn main {\n"
     "}\n");
-  REQUIRE(moonbitRecordHighlight != nullptr);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[0], 4) == kKeyword);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[0], 11) == kClass);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[1], 2) == kProperty);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[1], 6) == kBuiltin);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[2], 2) == kProperty);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[2], 8) == kClass);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[4], 0) == kKeyword);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[4], 6) == -1);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[7], 0) == kKeyword);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[7], 4) == -1);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[7], 6) == kKeyword);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[7], 9) == -1);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[9], 0) == kKeyword);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[9], 4) == kKeyword);
-  CHECK(styleAtColumn(moonbitRecordHighlight->lines[9], 7) == kMethod);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 0, 4) == kKeyword);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 0, 11) == kClass);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 1, 2) == kProperty);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 1, 6) == kBuiltin);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 2, 2) == kProperty);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 2, 8) == kClass);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 4, 0) == kKeyword);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 4, 6) == -1);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 7, 0) == kKeyword);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 7, 4) == -1);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 7, 6) == kKeyword);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 7, 9) == -1);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 9, 0) == kKeyword);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 9, 4) == kKeyword);
+  CHECK(styleAtColumn(moonbitRecordHighlight, 9, 7) == kMethod);
 
-  SharedPtr<TextAnalyzer> mojo = engine->createAnalyzerBySyntaxName("mojo");
-  REQUIRE(mojo != nullptr);
-  SharedPtr<DocumentHighlight> mojoHighlight = mojo->analyzeText(
+  HighlightResult mojoHighlight = engine->highlightText("mojo", 
     "struct Router:\n"
     "    fn score(self, ticket: Ticket) -> Float64:\n"
     "        return 12.0\n");
-  REQUIRE(mojoHighlight != nullptr);
-  CHECK(styleAtColumn(mojoHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(mojoHighlight->lines[0], 7) == kClass);
-  CHECK(styleAtColumn(mojoHighlight->lines[1], 4) == kKeyword);
-  CHECK(styleAtColumn(mojoHighlight->lines[1], 7) == kMethod);
-  CHECK(styleAtColumn(mojoHighlight->lines[1], 27) == kClass);
+  CHECK(styleAtColumn(mojoHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(mojoHighlight, 0, 7) == kClass);
+  CHECK(styleAtColumn(mojoHighlight, 1, 4) == kKeyword);
+  CHECK(styleAtColumn(mojoHighlight, 1, 7) == kMethod);
+  CHECK(styleAtColumn(mojoHighlight, 1, 27) == kClass);
 
-  SharedPtr<TextAnalyzer> bend = engine->createAnalyzerBySyntaxName("bend");
-  REQUIRE(bend != nullptr);
-  SharedPtr<DocumentHighlight> bendHighlight = bend->analyzeText(
+  HighlightResult bendHighlight = engine->highlightText("bend", 
     "def checked route(ticket):\n"
     "  return fork(IO/print(\"https://example.com/bend\"))\n");
-  REQUIRE(bendHighlight != nullptr);
-  CHECK(styleAtColumn(bendHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(bendHighlight->lines[0], 4) == kKeyword);
-  CHECK(styleAtColumn(bendHighlight->lines[0], 12) == kMethod);
-  CHECK(styleAtColumn(bendHighlight->lines[1], 2) == kKeyword);
-  CHECK(styleAtColumn(bendHighlight->lines[1], 9) == kBuiltin);
-  CHECK(styleAtColumn(bendHighlight->lines[1], 24) == kUrl);
+  CHECK(styleAtColumn(bendHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(bendHighlight, 0, 4) == kKeyword);
+  CHECK(styleAtColumn(bendHighlight, 0, 12) == kMethod);
+  CHECK(styleAtColumn(bendHighlight, 1, 2) == kKeyword);
+  CHECK(styleAtColumn(bendHighlight, 1, 9) == kBuiltin);
+  CHECK(styleAtColumn(bendHighlight, 1, 24) == kUrl);
 
-  SharedPtr<DocumentHighlight> bendImportHighlight = bend->analyzeText(
+  HighlightResult bendImportHighlight = engine->highlightText("bend", 
     "import (lib/list/map, lib/list/fold)\n"
     "import ./effects/io as effects_io\n");
-  REQUIRE(bendImportHighlight != nullptr);
-  CHECK(styleAtColumn(bendImportHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(bendImportHighlight->lines[0], 7) == kPunctuation);
-  CHECK(styleAtColumn(bendImportHighlight->lines[0], 8) == kString);
-  CHECK(styleAtColumn(bendImportHighlight->lines[0], 20) == kPunctuation);
-  CHECK(styleAtColumn(bendImportHighlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(bendImportHighlight->lines[1], 7) == kString);
-  CHECK(styleAtColumn(bendImportHighlight->lines[1], 20) == kKeyword);
-  CHECK(styleAtColumn(bendImportHighlight->lines[1], 23) == kVariable);
+  CHECK(styleAtColumn(bendImportHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(bendImportHighlight, 0, 7) == kPunctuation);
+  CHECK(styleAtColumn(bendImportHighlight, 0, 8) == kString);
+  CHECK(styleAtColumn(bendImportHighlight, 0, 20) == kPunctuation);
+  CHECK(styleAtColumn(bendImportHighlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(bendImportHighlight, 1, 7) == kString);
+  CHECK(styleAtColumn(bendImportHighlight, 1, 20) == kKeyword);
+  CHECK(styleAtColumn(bendImportHighlight, 1, 23) == kVariable);
 
-  SharedPtr<DocumentHighlight> bendFunHighlight = bend->analyzeText(
+  HighlightResult bendFunHighlight = engine->highlightText("bend", 
     "MakePair fst snd = Pair { fst: fst, snd: snd }\n"
     "FunLength (Cons head tail) = (+ 1 (FunLength tail))\n"
     "FunMapMaybe (Option/Some value) fn = (Option/Some (fn value))\n");
-  REQUIRE(bendFunHighlight != nullptr);
-  CHECK(styleAtColumn(bendFunHighlight->lines[0], 0) == kMethod);
-  CHECK(styleAtColumn(bendFunHighlight->lines[0], 9) == kVariable);
-  CHECK(styleAtColumn(bendFunHighlight->lines[0], 13) == kVariable);
-  CHECK(styleAtColumn(bendFunHighlight->lines[0], 19) == kClass);
-  CHECK(styleAtColumn(bendFunHighlight->lines[0], 26) == kProperty);
-  CHECK(styleAtColumn(bendFunHighlight->lines[0], 31) == kVariable);
-  CHECK(styleAtColumn(bendFunHighlight->lines[0], 36) == kProperty);
-  CHECK(styleAtColumn(bendFunHighlight->lines[0], 41) == kVariable);
-  CHECK(styleAtColumn(bendFunHighlight->lines[1], 0) == kMethod);
-  CHECK(styleAtColumn(bendFunHighlight->lines[1], 11) == kClass);
-  CHECK(styleAtColumn(bendFunHighlight->lines[1], 16) == kVariable);
-  CHECK(styleAtColumn(bendFunHighlight->lines[1], 21) == kVariable);
-  CHECK(styleAtColumn(bendFunHighlight->lines[1], 45) == kVariable);
-  CHECK(styleAtColumn(bendFunHighlight->lines[2], 0) == kMethod);
-  CHECK(styleAtColumn(bendFunHighlight->lines[2], 13) == kClass);
-  CHECK(styleAtColumn(bendFunHighlight->lines[2], 25) == kVariable);
-  CHECK(styleAtColumn(bendFunHighlight->lines[2], 32) == kVariable);
-  CHECK(styleAtColumn(bendFunHighlight->lines[2], 51) == kVariable);
-  CHECK(styleAtColumn(bendFunHighlight->lines[2], 54) == kVariable);
+  CHECK(styleAtColumn(bendFunHighlight, 0, 0) == kMethod);
+  CHECK(styleAtColumn(bendFunHighlight, 0, 9) == kVariable);
+  CHECK(styleAtColumn(bendFunHighlight, 0, 13) == kVariable);
+  CHECK(styleAtColumn(bendFunHighlight, 0, 19) == kClass);
+  CHECK(styleAtColumn(bendFunHighlight, 0, 26) == kProperty);
+  CHECK(styleAtColumn(bendFunHighlight, 0, 31) == kVariable);
+  CHECK(styleAtColumn(bendFunHighlight, 0, 36) == kProperty);
+  CHECK(styleAtColumn(bendFunHighlight, 0, 41) == kVariable);
+  CHECK(styleAtColumn(bendFunHighlight, 1, 0) == kMethod);
+  CHECK(styleAtColumn(bendFunHighlight, 1, 11) == kClass);
+  CHECK(styleAtColumn(bendFunHighlight, 1, 16) == kVariable);
+  CHECK(styleAtColumn(bendFunHighlight, 1, 21) == kVariable);
+  CHECK(styleAtColumn(bendFunHighlight, 1, 45) == kVariable);
+  CHECK(styleAtColumn(bendFunHighlight, 2, 0) == kMethod);
+  CHECK(styleAtColumn(bendFunHighlight, 2, 13) == kClass);
+  CHECK(styleAtColumn(bendFunHighlight, 2, 25) == kVariable);
+  CHECK(styleAtColumn(bendFunHighlight, 2, 32) == kVariable);
+  CHECK(styleAtColumn(bendFunHighlight, 2, 51) == kVariable);
+  CHECK(styleAtColumn(bendFunHighlight, 2, 54) == kVariable);
 
-  SharedPtr<TextAnalyzer> baml = engine->createAnalyzerBySyntaxName("baml");
-  REQUIRE(baml != nullptr);
-  SharedPtr<DocumentHighlight> bamlHighlight = baml->analyzeText(
+  HighlightResult bamlHighlight = engine->highlightText("baml", 
     "function RouteTicket(ticket: SupportTicket) -> RoutingDecision {\n"
     "  prompt #\"Hello {{ ticket.subject }}\"#\n"
     "}\n");
-  REQUIRE(bamlHighlight != nullptr);
-  CHECK(styleAtColumn(bamlHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(bamlHighlight->lines[0], 9) == kMethod);
-  CHECK(styleAtColumn(bamlHighlight->lines[0], 29) == kClass);
-  CHECK(styleAtColumn(bamlHighlight->lines[1], 2) == kKeyword);
-  CHECK(styleAtColumn(bamlHighlight->lines[1], 17) == kPunctuation);
-  CHECK(styleAtColumn(bamlHighlight->lines[1], 20) == kVariable);
-  CHECK(styleAtColumn(bamlHighlight->lines[1], 27) == kProperty);
+  CHECK(styleAtColumn(bamlHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(bamlHighlight, 0, 9) == kMethod);
+  CHECK(styleAtColumn(bamlHighlight, 0, 29) == kClass);
+  CHECK(styleAtColumn(bamlHighlight, 1, 2) == kKeyword);
+  CHECK(styleAtColumn(bamlHighlight, 1, 17) == kPunctuation);
+  CHECK(styleAtColumn(bamlHighlight, 1, 20) == kVariable);
+  CHECK(styleAtColumn(bamlHighlight, 1, 27) == kProperty);
 
-  SharedPtr<DocumentHighlight> bamlConfigHighlight = baml->analyzeText(
+  HighlightResult bamlConfigHighlight = engine->highlightText("baml", 
     "client<llm> FastOpenAI {\n"
     "  options {\n"
     "    api_key env.OPENAI_API_KEY\n"
@@ -1672,24 +1495,23 @@ TEST_CASE("AI-era syntaxes keep core declarations and template markers styled") 
     "  max_retries 2\n"
     "  strategy \"exponential_backoff\"\n"
     "}\n");
-  REQUIRE(bamlConfigHighlight != nullptr);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[0], 6) == kPunctuation);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[0], 7) == kBuiltin);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[0], 10) == kPunctuation);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[0], 12) == kClass);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[2], 4) == kProperty);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[2], 12) == kBuiltin);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[2], 15) == kPunctuation);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[2], 16) == kProperty);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[5], 0) == kKeyword);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[5], 13) == kClass);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[6], 2) == kProperty);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[6], 14) == kNumber);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[7], 2) == kProperty);
-  CHECK(styleAtColumn(bamlConfigHighlight->lines[7], 11) == kString);
+  CHECK(styleAtColumn(bamlConfigHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(bamlConfigHighlight, 0, 6) == kPunctuation);
+  CHECK(styleAtColumn(bamlConfigHighlight, 0, 7) == kBuiltin);
+  CHECK(styleAtColumn(bamlConfigHighlight, 0, 10) == kPunctuation);
+  CHECK(styleAtColumn(bamlConfigHighlight, 0, 12) == kClass);
+  CHECK(styleAtColumn(bamlConfigHighlight, 2, 4) == kProperty);
+  CHECK(styleAtColumn(bamlConfigHighlight, 2, 12) == kBuiltin);
+  CHECK(styleAtColumn(bamlConfigHighlight, 2, 15) == kPunctuation);
+  CHECK(styleAtColumn(bamlConfigHighlight, 2, 16) == kProperty);
+  CHECK(styleAtColumn(bamlConfigHighlight, 5, 0) == kKeyword);
+  CHECK(styleAtColumn(bamlConfigHighlight, 5, 13) == kClass);
+  CHECK(styleAtColumn(bamlConfigHighlight, 6, 2) == kProperty);
+  CHECK(styleAtColumn(bamlConfigHighlight, 6, 14) == kNumber);
+  CHECK(styleAtColumn(bamlConfigHighlight, 7, 2) == kProperty);
+  CHECK(styleAtColumn(bamlConfigHighlight, 7, 11) == kString);
 
-  SharedPtr<DocumentHighlight> bamlTestHighlight = baml->analyzeText(
+  HighlightResult bamlTestHighlight = engine->highlightText("baml", 
     "test DraftReplySmoke {\n"
     "  functions [DraftReply]\n"
     "  args {\n"
@@ -1702,82 +1524,74 @@ TEST_CASE("AI-era syntaxes keep core declarations and template markers styled") 
     "    }\n"
     "  }\n"
     "}\n");
-  REQUIRE(bamlTestHighlight != nullptr);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[0], 5) == kVariable);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[1], 2) == kProperty);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[2], 2) == kProperty);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[3], 4) == kProperty);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[3], 9) == kVariable);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[4], 4) == kProperty);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[5], 6) == kProperty);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[5], 15) == kVariable);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[6], 6) == kProperty);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[6], 11) == kString);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[7], 6) == kProperty);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[7], 13) == kString);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[8], 6) == kProperty);
-  CHECK(styleAtColumn(bamlTestHighlight->lines[8], 17) == kNumber);
+  CHECK(styleAtColumn(bamlTestHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(bamlTestHighlight, 0, 5) == kVariable);
+  CHECK(styleAtColumn(bamlTestHighlight, 1, 2) == kProperty);
+  CHECK(styleAtColumn(bamlTestHighlight, 2, 2) == kProperty);
+  CHECK(styleAtColumn(bamlTestHighlight, 3, 4) == kProperty);
+  CHECK(styleAtColumn(bamlTestHighlight, 3, 9) == kVariable);
+  CHECK(styleAtColumn(bamlTestHighlight, 4, 4) == kProperty);
+  CHECK(styleAtColumn(bamlTestHighlight, 5, 6) == kProperty);
+  CHECK(styleAtColumn(bamlTestHighlight, 5, 15) == kVariable);
+  CHECK(styleAtColumn(bamlTestHighlight, 6, 6) == kProperty);
+  CHECK(styleAtColumn(bamlTestHighlight, 6, 11) == kString);
+  CHECK(styleAtColumn(bamlTestHighlight, 7, 6) == kProperty);
+  CHECK(styleAtColumn(bamlTestHighlight, 7, 13) == kString);
+  CHECK(styleAtColumn(bamlTestHighlight, 8, 6) == kProperty);
+  CHECK(styleAtColumn(bamlTestHighlight, 8, 17) == kNumber);
 
-  SharedPtr<TextAnalyzer> lmql = engine->createAnalyzerBySyntaxName("lmql");
-  REQUIRE(lmql != nullptr);
-  SharedPtr<DocumentHighlight> lmqlHighlight = lmql->analyzeText(
+  HighlightResult lmqlHighlight = engine->highlightText("lmql", 
     "argmax\n"
     "    \"Tone: [TONE]\" where TONE in [\" calm\"]\n"
     "from\n"
     "    \"openai/gpt-4o-mini\"\n");
-  REQUIRE(lmqlHighlight != nullptr);
-  CHECK(styleAtColumn(lmqlHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(lmqlHighlight->lines[1], 4) == kString);
-  CHECK(styleAtColumn(lmqlHighlight->lines[1], 12) == kVariable);
-  CHECK(styleAtColumn(lmqlHighlight->lines[1], 20) == kKeyword);
-  CHECK(styleAtColumn(lmqlHighlight->lines[2], 0) == kKeyword);
+  CHECK(styleAtColumn(lmqlHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(lmqlHighlight, 1, 4) == kString);
+  CHECK(styleAtColumn(lmqlHighlight, 1, 12) == kVariable);
+  CHECK(styleAtColumn(lmqlHighlight, 1, 20) == kKeyword);
+  CHECK(styleAtColumn(lmqlHighlight, 2, 0) == kKeyword);
 
-  SharedPtr<DocumentHighlight> lmqlPythonHighlight = lmql->analyzeText(
+  HighlightResult lmqlPythonHighlight = engine->highlightText("lmql", 
     "import lmql\n"
     "from typing import Any\n"
     "for a in b:\n"
     "    pass\n"
     "\"Summary: [SUMMARY]\" where len(TOKENS(SUMMARY)) < 30\n");
-  REQUIRE(lmqlPythonHighlight != nullptr);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[0], 0) == kKeyword);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[0], 7) == kVariable);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[1], 5) == kVariable);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[1], 12) == kKeyword);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[1], 19) == kClass);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[2], 0) == kKeyword);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[2], 4) == kVariable);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[2], 6) == kKeyword);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[2], 9) == kVariable);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[4], 11) == kVariable);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[4], 32) == kBuiltin);
-  CHECK(styleAtColumn(lmqlPythonHighlight->lines[4], 39) == kVariable);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 0, 0) == kKeyword);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 0, 7) == kVariable);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 1, 5) == kVariable);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 1, 12) == kKeyword);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 1, 19) == kClass);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 2, 0) == kKeyword);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 2, 4) == kVariable);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 2, 6) == kKeyword);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 2, 9) == kVariable);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 4, 11) == kVariable);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 4, 32) == kBuiltin);
+  CHECK(styleAtColumn(lmqlPythonHighlight, 4, 39) == kVariable);
 
-  SharedPtr<TextAnalyzer> prompty = engine->createAnalyzerBySyntaxName("prompty");
-  REQUIRE(prompty != nullptr);
-  SharedPtr<DocumentHighlight> promptyHighlight = prompty->analyzeText(
+  HighlightResult promptyHighlight = engine->highlightText("prompty", 
     "---\n"
     "name: demo\n"
     "---\n"
     "system:\n"
     "Hello {{ user.name }}\n");
-  REQUIRE(promptyHighlight != nullptr);
-  CHECK(styleAtColumn(promptyHighlight->lines[0], 0) == kPunctuation);
-  CHECK(styleAtColumn(promptyHighlight->lines[1], 0) == kProperty);
-  CHECK(styleAtColumn(promptyHighlight->lines[3], 0) == kKeyword);
-  CHECK(styleAtColumn(promptyHighlight->lines[4], 6) == kPunctuation);
-  CHECK(styleAtColumn(promptyHighlight->lines[4], 9) == kVariable);
+  CHECK(styleAtColumn(promptyHighlight, 0, 0) == kPunctuation);
+  CHECK(styleAtColumn(promptyHighlight, 1, 0) == kProperty);
+  CHECK(styleAtColumn(promptyHighlight, 3, 0) == kKeyword);
+  CHECK(styleAtColumn(promptyHighlight, 4, 6) == kPunctuation);
+  CHECK(styleAtColumn(promptyHighlight, 4, 9) == kVariable);
 }
 
 TEST_CASE("AI-era language samples do not emit transparent spans") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const List<U8String> syntax_files = {
     "moonbit.json", "mojo.json", "bend.json", "baml.json", "lmql.json", "prompty.json"
   };
   for (const U8String& syntax_file : syntax_files) {
     CAPTURE(syntax_file);
-    REQUIRE_NOTHROW(engine->compileSyntaxFromFile(SYNTAX_DIR"/" + syntax_file));
+    REQUIRE_NOTHROW(engine->compileFile(SYNTAX_DIR"/" + syntax_file));
   }
 
   const List<U8String> sample_files = {
@@ -1793,29 +1607,28 @@ TEST_CASE("AI-era language samples do not emit transparent spans") {
     U8String code_txt = FileUtil::readString(file_path);
     REQUIRE_FALSE(code_txt.empty());
     U8String file_name = std::filesystem::u8path(file_path).filename().u8string();
-    SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerByFileName(file_name);
-    REQUIRE(analyzer != nullptr);
-    SharedPtr<DocumentHighlight> highlight = analyzer->analyzeText(code_txt);
+    REQUIRE(engine->findSyntaxByFileName(file_name) != nullptr);
+    HighlightResult highlight = engine->highlightText(file_name, code_txt);
     requireNoTransparentSpans(highlight, file_name);
   }
 }
 
 TEST_CASE("SVG routes cleanly alongside XML") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kXmlSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kSvgSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kXmlSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kSvgSyntaxPath));
 
-  CHECK(engine->createAnalyzerByFileName("icon.svg") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("layout.xml") != nullptr);
+  CHECK(engine->findSyntaxByFileName("icon.svg") != nullptr);
+  CHECK(engine->findSyntaxByFileName("layout.xml") != nullptr);
 }
 
 TEST_CASE("HLSL routes cleanly alongside shell and groovy") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kShellSyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kGroovySyntaxPath));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kHlslSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kShellSyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kGroovySyntaxPath));
+  REQUIRE_NOTHROW(engine->compileFile(kHlslSyntaxPath));
 
-  CHECK(engine->createAnalyzerByFileName("tool.csh") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("build.gsh") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("shader.hlsl") != nullptr);
+  CHECK(engine->findSyntaxByFileName("tool.csh") != nullptr);
+  CHECK(engine->findSyntaxByFileName("build.gsh") != nullptr);
+  CHECK(engine->findSyntaxByFileName("shader.hlsl") != nullptr);
 }

@@ -6,6 +6,42 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "delimited": [
+    {
+      "name": "htmlComment",
+      "kind": "blockComment",
+      "start": "<!--",
+      "end": "-->",
+      "multiLine": true,
+      "style": "comment"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment"
+    }
+  ],
   "states": {
     "default": [
       {
@@ -13,9 +49,7 @@
         "styles": [1, "punctuation", 2, "keyword", 3, "string", 4, "punctuation"]
       },
       {
-        "pattern": "<!--",
-        "style": "comment",
-        "state": "htmlComment"
+        "useDelimited": "htmlComment"
       },
       {
         "pattern": "(<)(script)((?:\\s[^>]*)?)(>)",
@@ -80,17 +114,7 @@
         "state": "default"
       },
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
-      },
-      {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
-      },
-      {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "cssComment"
+        "useDelimited": ["doubleString", "singleString", "blockComment"]
       },
       {
         "pattern": "(#[0-9a-fA-F]{3,8})\\b",
@@ -115,28 +139,6 @@
       {
         "pattern": "${any}",
         "style": "variable"
-      }
-    ],
-    "htmlComment": [
-      {
-        "pattern": "-->",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "cssComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "styleContent"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

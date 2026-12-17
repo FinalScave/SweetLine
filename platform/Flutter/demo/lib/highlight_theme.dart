@@ -31,7 +31,7 @@ class HighlightTheme {
   final Map<int, int> colorMap;
 
   int getColor(int? styleId) {
-    if (styleId == null) {
+    if (styleId == null || styleId == 0) {
       return textColor;
     }
     return colorMap[styleId] ?? textColor;

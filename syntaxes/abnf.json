@@ -6,15 +6,23 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
-  "fragments": {
-    "lineCommentRule": [
-      {
-        "pattern": "(;)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ]
-  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": ";",
+      "style": "comment"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    }
+  ],
   "states": {
     "default": [
       {
@@ -36,9 +44,7 @@
         "subStates": [3, "stringContent"]
       },
       {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "(%)([bsix])([0-9a-fA-F.]+(?:-[0-9a-fA-F.]+)?)",
@@ -73,7 +79,7 @@
         "styles": [1, "punctuation"]
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       }
     ],
     "optionalGroup": [
@@ -97,9 +103,7 @@
         "subStates": [3, "stringContent"]
       },
       {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "(%)([bsix])([0-9a-fA-F.]+(?:-[0-9a-fA-F.]+)?)",
@@ -130,7 +134,7 @@
         "styles": [1, "punctuation"]
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "default"
@@ -140,12 +144,6 @@
       {
         "pattern": "${any}",
         "style": "string"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

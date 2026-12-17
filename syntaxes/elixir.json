@@ -1,7 +1,7 @@
 {
   "name": "elixir",
-  "fileSuffixes": [".ex", ".exs"],
   "fileNames": ["mix.exs"],
+  "fileSuffixes": [".ex", ".exs"],
   "variables": {
     "identifier": "[a-z_][A-Za-z0-9_]*[!?]?",
     "moduleIdentifier": "[A-Z][A-Za-z0-9_]*(?:\\.[A-Z][A-Za-z0-9_]*)*",
@@ -9,18 +9,38 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "defmodule", "defprotocol", "defimpl", "defstruct", "defexception", "defdelegate",
+      "defmacro", "defmacrop", "defp", "defguard", "defguardp", "def", "alias", "import",
+      "require", "use", "quote", "unquote", "unquote_splicing", "case", "cond", "with",
+      "receive", "if", "unless", "for", "try", "rescue", "catch", "after", "do", "end", "fn",
+      "and", "or", "not", "when", "super"
+    ],
+    "builtin": ["true", "false", "nil"],
+    "builtin2": {
+      "style": "builtin",
+      "words": ["__MODULE__", "__DIR__", "__ENV__", "__CALLER__", "__STACKTRACE__"]
+    },
+    "funcParamsKeyword": {
+      "style": "keyword",
+      "words": ["when", "and", "or", "not", "in", "do", "else", "catch", "rescue", "after"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "doubleQuotedStringRule": [
@@ -75,7 +95,7 @@
   "states": {
     "default": [
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "(\\@)(${identifier}(?:\\.${identifier})*)",
@@ -119,16 +139,7 @@
         "styles": [1, "keyword", 2, "class"]
       },
       {
-        "pattern": "\\b(?:defmodule|defprotocol|defimpl|defstruct|defexception|defdelegate|defmacro|defmacrop|defp|defguard|defguardp|def|alias|import|require|use|quote|unquote|unquote_splicing|case|cond|with|receive|if|unless|for|try|rescue|catch|after|do|end|fn|and|or|not|when|super)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false|nil)\\b",
-        "style": "builtin"
-      },
-      {
-        "pattern": "\\b(?:__MODULE__|__DIR__|__ENV__|__CALLER__|__STACKTRACE__)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "builtin", "builtin2"]
       },
       {
         "pattern": "(${moduleIdentifier})(\\.)([a-z_][A-Za-z0-9_]*[!?]?)(\\()",
@@ -208,8 +219,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(?:when|and|or|not|in|do|else|catch|rescue|after)\\b",
-        "style": "keyword"
+        "useKeywords": "funcParamsKeyword"
       },
       {
         "pattern": "(${identifier})${whiteSpace}*(:)${whiteSpace}*(${moduleIdentifier})",
@@ -228,8 +238,7 @@
         "style": "variable"
       },
       {
-        "pattern": "\\b(?:true|false|nil)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "include": "doubleQuotedStringRule"
@@ -382,24 +391,24 @@
         "style": "string"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "#" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" }
     ],
     "rules": [
-      { "kind": "word", "start": "do", "end": "end", "branches": ["else","catch","rescue","after"] },
+      {
+        "kind": "word",
+        "start": "do",
+        "end": "end",
+        "branches": ["else", "catch", "rescue", "after"]
+      },
       { "kind": "word", "start": "fn", "end": "end" }
     ]
   },

@@ -8,25 +8,68 @@
     "any": "[\\S\\s]",
     "builtinType": "bit|logic|byte|shortint|int|integer|longint|time|real|shortreal|string|event|chandle|void|reg|wire|tri|tri0|tri1|wand|wor|supply0|supply1"
   },
+  "keywords": {
+    "keyword": [
+      "always_comb", "always_ff", "always_latch", "always", "initial", "final", "generate",
+      "endgenerate", "begin", "end", "if", "else", "case", "endcase", "for", "foreach", "while",
+      "repeat", "forever", "fork", "join", "join_any", "join_none", "assert", "assume", "cover",
+      "covergroup", "endgroup", "coverpoint", "cross", "bins", "binsof", "iff", "inside", "dist",
+      "property", "sequence", "endproperty", "endsequence", "disable", "return", "wait",
+      "unique", "priority", "unique0", "new", "this", "super", "null", "enum", "struct", "union",
+      "timeunit", "timeprecision"
+    ],
+    "keyword2": {
+      "style": "keyword",
+      "words": [
+        "input", "output", "inout", "ref", "var", "parameter", "localparam", "typedef",
+        "modport", "clocking", "alias", "assign", "force", "release", "signed", "unsigned",
+        "packed", "const", "rand", "randc", "wire", "logic", "bit", "byte", "shortint", "int",
+        "integer", "longint", "time", "real", "shortreal", "string", "event", "chandle", "void"
+      ]
+    },
+    "parenListKeyword": {
+      "style": "keyword",
+      "words": [
+        "parameter", "localparam", "input", "output", "inout", "ref", "var", "type", "signed",
+        "unsigned", "packed", "const"
+      ]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
       }
     ],
     "macroRefRule": [
@@ -97,12 +140,7 @@
         "include": "attributeRule"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockComment"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "\\b(module|interface|program)\\b\\s+(${identifier})\\s*(#)\\s*(\\()",
@@ -147,12 +185,7 @@
         "styles": [1, "keyword", 2, "keyword"]
       },
       {
-        "pattern": "\\b(?:always_comb|always_ff|always_latch|always|initial|final|generate|endgenerate|begin|end|if|else|case|endcase|for|foreach|while|repeat|forever|fork|join|join_any|join_none|assert|assume|cover|covergroup|endgroup|coverpoint|cross|bins|binsof|iff|inside|dist|property|sequence|endproperty|endsequence|disable|return|wait|unique|priority|unique0|new|this|super|null|enum|struct|union|timeunit|timeprecision)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:input|output|inout|ref|var|parameter|localparam|typedef|modport|clocking|alias|assign|force|release|signed|unsigned|packed|const|rand|randc|wire|logic|bit|byte|shortint|int|integer|longint|time|real|shortreal|string|event|chandle|void)\\b",
-        "style": "keyword"
+        "useKeywords": ["keyword", "keyword2"]
       },
       {
         "pattern": "\\b(${identifier})(::)(${identifier})",
@@ -182,9 +215,7 @@
         "include": "integerNumberRule"
       },
       {
-        "pattern": "\"",
-        "style": "string",
-        "state": "string"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "[=+\\-*/%&|^~!<>?:.,;()\\[\\]{}@]",
@@ -206,7 +237,7 @@
         "state": "blockComment"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\"",
@@ -229,8 +260,7 @@
         "include": "integerNumberRule"
       },
       {
-        "pattern": "\\b(?:parameter|localparam|input|output|inout|ref|var|type|signed|unsigned|packed|const)\\b",
-        "style": "keyword"
+        "useKeywords": "parenListKeyword"
       },
       {
         "pattern": "\\b${builtinType}\\b",
@@ -280,7 +310,7 @@
         "state": "blockComment"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "include": "macroRefRule"
@@ -357,7 +387,7 @@
         "include": "integerNumberRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\"",
@@ -383,20 +413,14 @@
         "style": "comment"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" }
     ],
     "rules": [

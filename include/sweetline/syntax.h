@@ -1,146 +1,107 @@
 #ifndef SWEETLINE_SYNTAX_H
 #define SWEETLINE_SYNTAX_H
 
-#include "sweetline/macro.h"
+#include <exception>
+#include "sweetline/types.h"
 
 namespace NS_SWEETLINE {
-  /// Error thrown during syntax rule compilation
+
+  /// Exception thrown when compiling a syntax JSON definition fails.
   class SyntaxCompileError : public std::exception {
   public:
-    /// Missing property
+    /// Required JSON property is missing.
     static constexpr int ERR_JSON_PROPERTY_MISSED = -1;
-    /// Invalid property value
+    /// JSON property has an invalid type or value.
     static constexpr int ERR_JSON_PROPERTY_INVALID = -2;
-    /// Invalid regex pattern
+    /// Regular expression failed to compile.
     static constexpr int ERR_PATTERN_INVALID = -3;
-    /// Invalid state
+    /// State definition or import context is invalid.
     static constexpr int ERR_STATE_INVALID = -4;
-    /// JSON syntax error
+    /// Input text is not valid JSON.
     static constexpr int ERR_JSON_INVALID = -5;
-    /// File not found
+    /// Syntax file path does not exist.
     static constexpr int ERR_FILE_NOT_EXISTS = -6;
-    /// Empty file content
+    /// Syntax file could not be read or is empty.
     static constexpr int ERR_FILE_INVALID = -7;
-    /// Imported syntax rule not found
+    /// Syntax referenced by `importSyntax` has not been compiled in the Engine.
     static constexpr int ERR_IMPORT_SYNTAX_NOT_FOUND = -8;
-    /// Referenced state/subState/onLineEndState not found
+    /// Target state referenced by `state`, `push`, `subState`, or `onLineEndState` does not exist.
     static constexpr int ERR_STATE_REFERENCE_NOT_FOUND = -9;
-    /// Referenced inline style name not found in styles[]
+    /// Inline style name referenced by a token rule is missing from top-level `styles[]`.
     static constexpr int ERR_INLINE_STYLE_REFERENCE_NOT_FOUND = -10;
 
+    /// Construct an error with only an error code.
+    /// @param err_code One of the `ERR_*` error constants.
     explicit SyntaxCompileError(int err_code);
-    explicit SyntaxCompileError(int err_code, const U8String& message);
-    explicit SyntaxCompileError(int err_code, const char* message);
 
+    /// Construct an error with a code and descriptive message.
+    /// @param err_code One of the `ERR_*` error constants.
+    /// @param message Human-readable diagnostic message.
+    SyntaxCompileError(int err_code, const U8String& message);
+
+    /// Construct an error with a code and C-string diagnostic message.
+    /// @param err_code One of the `ERR_*` error constants.
+    /// @param message Null-terminated diagnostic message.
+    SyntaxCompileError(int err_code, const char* message);
+
+    /// @return Null-terminated error category string.
     const char* what() const noexcept override;
+    /// @return Detailed diagnostic message describing the compilation failure.
     const U8String& message() const noexcept;
+    /// @return Numeric `ERR_*` error code.
     int code() const noexcept;
+
   private:
     int m_err_code_;
     U8String m_message_;
   };
 
-  /// Bold style
-  constexpr static int16_t kStyleBold = 1;
-  /// Italic style
-  constexpr static int16_t kStyleItalic = kStyleBold << 1;
-  /// Strikethrough style
-  constexpr static int16_t kStyleStrikeThrough = kStyleItalic << 1;
+  struct SyntaxRule;
+  struct SyntaxAccessor;
 
-  /// Inline style definition embedded in syntax rules
-  struct InlineStyle {
-    /// Foreground color (ARGB)
-    int32_t foreground {0};
-    /// Background color (ARGB)
-    int32_t background {0};
-    /// Whether to display in bold
-    bool is_bold {false};
-    /// Whether to display in italic
-    bool is_italic {false};
-    /// Whether to display with strikethrough
-    bool is_strikethrough {false};
-  };
+  /// Immutable, thread-safe compiled syntax definition produced by Engine.
+  /// Can be shared concurrently across multiple Analyzer instances on different threads.
+  class Syntax {
+  public:
+    ~Syntax();
+    Syntax(const Syntax&) = delete;
+    Syntax& operator=(const Syntax&) = delete;
+    Syntax(Syntax&&) = delete;
+    Syntax& operator=(Syntax&&) = delete;
 
-  /// Mapping between highlight style IDs and names
-  struct StyleMapping {
-    StyleMapping();
+    /// @return Syntax identifier (e.g. `"cpp"`, `"python"`).
+    const U8String& name() const;
 
-    /// Map from style name to ID
-    HashMap<U8String, int32_t> style_name_id_map;
-    /// Map from style ID to name
-    HashMap<int32_t, U8String> style_id_name_map;
+    /// @return Set of exact base file names matched by this syntax (e.g. `"CMakeLists.txt"`).
+    const HashSet<U8String>& fileNames() const;
 
-    void registerStyleName(const U8String& style_name, int32_t style_id);
-    int32_t getStyleId(const U8String& style_name);
-    int32_t getOrCreateStyleId(const U8String& style_name);
-    const U8String& getStyleName(int32_t style_id);
+    /// @return Set of file suffixes matched by this syntax (e.g. `".cpp"`, `".hpp"`).
+    const HashSet<U8String>& fileSuffixes() const;
+
+    /// @return List of regular expression file name patterns matched by this syntax.
+    const List<U8String>& fileNamePatterns() const;
+
+    /// @return Static style palette mapping style IDs to names and optional inline styles.
+    const StylePalette& palette() const;
+
+    /// @return True if this syntax was compiled in inline-style mode.
+    bool hasInlineStyles() const;
+
+    /// @return True if this syntax uses PDA stack transitions (`pushState`, `popState`, or multi-line `delimited`).
+    bool hasPdaTransitions() const;
+
+    /// @return True if the compiled syntax contains the `"default"` entry state.
+    bool hasDefaultState() const;
+
   private:
-    int32_t m_style_id_counter_ {1};
-    static int32_t kDefaultStyleId;
-    static U8String kDefaultStyleName;
+    Syntax(SharedPtr<SyntaxRule> rule, StylePalette palette);
+
+    SharedPtr<SyntaxRule> m_rule_;
+    StylePalette m_palette_;
+
+    friend struct SyntaxAccessor;
   };
 
-  struct StateRule;
-  struct ScopeRule;
-  struct ScopeSkipRule;
-  struct BracketRule;
-  struct SyntaxRuleRuntimeData;
-  class SyntaxRuleCompiler;
-  /// Syntax rule definition
-  struct SyntaxRule {
-    /// Name of the syntax rule
-    U8String name;
-    /// Supported exact file names
-    HashSet<U8String> file_names;
-    /// Supported file suffixes
-    HashSet<U8String> file_suffixes;
-    /// Supported file name regex patterns
-    List<U8String> file_name_patterns;
-    /// Inline styles defined in syntax rules (nullable), style ID -> InlineStyle
-    HashMap<int32_t, InlineStyle> inline_styles;
-    /// Inline style mapping table (inline_style mode)
-    UniquePtr<StyleMapping> style_mapping;
-    /// Variables
-    HashMap<U8String, U8String> variables_map;
-    /// Map from state ID to StateRule
-    HashMap<int32_t, StateRule> state_rules_map;
-    /// Map from state name to ID
-    HashMap<U8String, int32_t> state_id_map;
-    /// Scope rules used by indent guide analysis
-    List<ScopeRule> scope_rules;
-    /// Lexical skip rules used by scope analysis
-    List<ScopeSkipRule> scope_skip_rules;
-    /// Bracket pair rules used by bracket pair analysis
-    List<BracketRule> bracket_rules;
-    /// Lexical skip rules used by bracket pair analysis
-    List<ScopeSkipRule> bracket_skip_rules;
+} // namespace NS_SWEETLINE
 
-    bool containsInlineStyle(int32_t style_id);
-    InlineStyle& getInlineStyle(int32_t style_id);
-
-    int32_t getOrCreateStateId(const U8String& state_name);
-    bool containsRule(int32_t state_id) const;
-    StateRule& getStateRule(int32_t state_id);
-    bool matchesFileNamePattern(const U8String& file_name, size_t index) const;
-
-    SyntaxRule();
-    ~SyntaxRule();
-    SyntaxRule(const SyntaxRule&) = delete;
-    SyntaxRule& operator=(const SyntaxRule&) = delete;
-    SyntaxRule(SyntaxRule&&) = delete;
-    SyntaxRule& operator=(SyntaxRule&&) = delete;
-
-    constexpr static int32_t kDefaultStateId = 0;
-    constexpr static const char* kDefaultStateName = "default";
-#ifdef SWEETLINE_DEBUG
-    void dump() const;
-#endif
-  private:
-    int32_t m_state_id_counter_ {1};
-    UniquePtr<SyntaxRuleRuntimeData> m_runtime_data_;
-
-    friend class SyntaxRuleCompiler;
-  };
-}
-
-#endif //SWEETLINE_SYNTAX_H
+#endif // SWEETLINE_SYNTAX_H

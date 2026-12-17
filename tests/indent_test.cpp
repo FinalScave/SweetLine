@@ -1,5 +1,5 @@
 #include <catch2/catch_amalgamated.hpp>
-#include "sweetline/highlight.h"
+#include "sweetline/sweetline.h"
 #include "test_helpers.h"
 
 using namespace NS_SWEETLINE;
@@ -35,11 +35,10 @@ namespace {
   }
 })";
   }
-
 }
 
 TEST_CASE("ScopeRules ignores markers in string/comment without highlight") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax = R"({
   "name": "toy",
   "fileSuffixes": [".toy"],
@@ -61,15 +60,15 @@ TEST_CASE("ScopeRules ignores markers in string/comment without highlight") {
   }
 })";
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
+  REQUIRE_NOTHROW(engine->compileJson(syntax));
   SharedPtr<Document> document = makeSharedPtr<Document>("example.toy", "{\n  \"}\" // comment {\n}");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
+  REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 1);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 1);
 
-  const IndentGuideLine& guide = result->guide_lines[0];
+  const IndentGuideLine& guide = result.guide_lines[0];
   CHECK(guide.start_line == 0);
   CHECK(guide.end_line == 2);
   CHECK(guide.nesting_level == 0);
@@ -77,7 +76,7 @@ TEST_CASE("ScopeRules ignores markers in string/comment without highlight") {
 }
 
 TEST_CASE("ScopeRules closes innermost block when end token is shared") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax = R"({
   "name": "luaLike",
   "fileSuffixes": [".ll"],
@@ -95,22 +94,19 @@ TEST_CASE("ScopeRules closes innermost block when end token is shared") {
   }
 })";
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
+  REQUIRE_NOTHROW(engine->compileJson(syntax));
   SharedPtr<Document> document = makeSharedPtr<Document>("example.ll", "function\n  then\n  else\n  end\nend");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
+  REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 2);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 2);
 
   const IndentGuideLine* outer = nullptr;
   const IndentGuideLine* inner = nullptr;
-  for (const IndentGuideLine& line : result->guide_lines) {
-    if (line.start_line == 0) {
-      outer = &line;
-    } else if (line.start_line == 1) {
-      inner = &line;
-    }
+  for (const IndentGuideLine& line : result.guide_lines) {
+    if (line.start_line == 0) outer = &line;
+    else if (line.start_line == 1) inner = &line;
   }
   REQUIRE(outer != nullptr);
   REQUIRE(inner != nullptr);
@@ -124,26 +120,20 @@ TEST_CASE("ScopeRules closes innermost block when end token is shared") {
 }
 
 TEST_CASE("ScopeRules keeps nesting level for unclosed blocks at EOF") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeBraceScopeSyntax("brace", ".br");
-
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeBraceScopeSyntax("brace", ".br")));
   SharedPtr<Document> document = makeSharedPtr<Document>("example.br", "{\n  {");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
+  REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 2);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 2);
 
   bool has_level0 = false;
   bool has_level1 = false;
-  for (const IndentGuideLine& line : result->guide_lines) {
-    if (line.nesting_level == 0) {
-      has_level0 = true;
-    }
-    if (line.nesting_level == 1) {
-      has_level1 = true;
-    }
+  for (const IndentGuideLine& line : result.guide_lines) {
+    if (line.nesting_level == 0) has_level0 = true;
+    if (line.nesting_level == 1) has_level1 = true;
     CHECK(line.end_line == 1);
   }
   CHECK(has_level0);
@@ -151,77 +141,66 @@ TEST_CASE("ScopeRules keeps nesting level for unclosed blocks at EOF") {
 }
 
 TEST_CASE("ScopeRules guide column starts at opening line indentation") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeBraceScopeSyntax("braceCol", ".bc");
-
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeBraceScopeSyntax("braceCol", ".bc")));
   SharedPtr<Document> document = makeSharedPtr<Document>("example.bc", "if (ok) {\n    run();");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
+  REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 1);
-  CHECK(result->guide_lines[0].column == 0);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 1);
+  CHECK(result.guide_lines[0].column == 0);
 }
 
 TEST_CASE("ScopeRules guide column uses character indentation for tabs") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeBraceScopeSyntax("braceTabCol", ".btc");
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeBraceScopeSyntax("braceTabCol", ".btc")));
+  SharedPtr<Document> document = makeSharedPtr<Document>("example.btc", "\tif (ok) {\n\t\twork();");
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
+  REQUIRE(analyzer != nullptr);
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
-  SharedPtr<Document> document = makeSharedPtr<Document>(
-    "example.btc", "\tif (ok) {\n\t\twork();");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
-
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 1);
-  CHECK(result->guide_lines[0].column == 1);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 1);
+  CHECK(result.guide_lines[0].column == 1);
 }
 
 TEST_CASE("ScopeRules visible end can move guide left of opening indentation") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeBraceScopeSyntax("braceEndCol", ".bec");
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeBraceScopeSyntax("braceEndCol", ".bec")));
+  SharedPtr<Document> document = makeSharedPtr<Document>("example.bec", "    if (ok) {\n        run();\n}");
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
+  REQUIRE(analyzer != nullptr);
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
-  SharedPtr<Document> document = makeSharedPtr<Document>(
-    "example.bec", "    if (ok) {\n        run();\n}");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
-
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 1);
-  CHECK(result->guide_lines[0].column == 0);
-  CHECK(result->guide_lines[0].end_line == 2);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 1);
+  CHECK(result.guide_lines[0].column == 0);
+  CHECK(result.guide_lines[0].end_line == 2);
 }
 
 TEST_CASE("ScopeRules invisible end does not affect visible guide column") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeBraceScopeSyntax("braceStableCol", ".bsc");
-
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeBraceScopeSyntax("braceStableCol", ".bsc")));
   U8String text = "    if (ok) {\n";
   for (int32_t line = 0; line < 130; ++line) {
     text += "        run();\n";
   }
   text += "}";
   SharedPtr<Document> document = makeSharedPtr<Document>("example.bsc", text);
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
+  REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> shorter = analyzer->analyzeIndentGuidesInLineRange({0, 3});
-  SharedPtr<IndentGuideResult> longer = analyzer->analyzeIndentGuidesInLineRange({0, 4});
-  REQUIRE(shorter != nullptr);
-  REQUIRE(longer != nullptr);
-  REQUIRE(shorter->guide_lines.size() == 1);
-  REQUIRE(longer->guide_lines.size() == 1);
-  CHECK(shorter->guide_lines[0].column == 4);
-  CHECK(longer->guide_lines[0].column == 4);
-  CHECK(shorter->guide_lines[0].continues_after);
-  CHECK(longer->guide_lines[0].continues_after);
+  IndentGuideResult shorter = analyzer->analyzeIndentGuides({0, 3});
+  IndentGuideResult longer = analyzer->analyzeIndentGuides({0, 4});
+  REQUIRE(shorter.guide_lines.size() == 1);
+  REQUIRE(longer.guide_lines.size() == 1);
+  CHECK(shorter.guide_lines[0].column == 4);
+  CHECK(longer.guide_lines[0].column == 4);
+  CHECK(shorter.guide_lines[0].continues_after);
+  CHECK(longer.guide_lines[0].continues_after);
 }
 
 TEST_CASE("Word scope guide column uses opening line indentation") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax = R"({
   "name": "wordColumn",
   "fileSuffixes": [".wc"],
@@ -238,19 +217,18 @@ TEST_CASE("Word scope guide column uses opening line indentation") {
   }
 })";
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
-  SharedPtr<Document> document = makeSharedPtr<Document>(
-    "example.wc", "if ready then\n    work()");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  REQUIRE_NOTHROW(engine->compileJson(syntax));
+  SharedPtr<Document> document = makeSharedPtr<Document>("example.wc", "if ready then\n    work()");
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
+  REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 1);
-  CHECK(result->guide_lines[0].column == 0);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 1);
+  CHECK(result.guide_lines[0].column == 0);
 }
 
 TEST_CASE("ScopeRules indentStart uses parent indent column") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax = R"({
   "name": "indentStartColumn",
   "fileSuffixes": [".isc"],
@@ -268,22 +246,20 @@ TEST_CASE("ScopeRules indentStart uses parent indent column") {
   }
 })";
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
-  SharedPtr<Document> document = makeSharedPtr<Document>(
-    "example.isc", "if ok:\n    run()\nend");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  REQUIRE_NOTHROW(engine->compileJson(syntax));
+  SharedPtr<Document> document = makeSharedPtr<Document>("example.isc", "if ok:\n    run()\nend");
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 1);
-  CHECK(result->guide_lines[0].column == 0);
-  CHECK(result->guide_lines[0].start_line == 0);
-  CHECK(result->guide_lines[0].end_line == 2);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 1);
+  CHECK(result.guide_lines[0].column == 0);
+  CHECK(result.guide_lines[0].start_line == 0);
+  CHECK(result.guide_lines[0].end_line == 2);
 }
 
 TEST_CASE("ScopeRules indentStart word tokens require word boundaries") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax = R"({
   "name": "wordIndentStart",
   "fileSuffixes": [".wis"],
@@ -300,34 +276,29 @@ TEST_CASE("ScopeRules indentStart word tokens require word boundaries") {
   }
 })";
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
-  SharedPtr<Document> document = makeSharedPtr<Document>(
-    "example.wis", "todo\n    ignored\ndo\n    child\nnext");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  REQUIRE_NOTHROW(engine->compileJson(syntax));
+  SharedPtr<Document> document = makeSharedPtr<Document>("example.wis", "todo\n    ignored\ndo\n    child\nnext");
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 1);
-  CHECK(result->guide_lines[0].column == 0);
-  CHECK(result->guide_lines[0].start_line == 2);
-  CHECK(result->guide_lines[0].end_line == 4);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 1);
+  CHECK(result.guide_lines[0].column == 0);
+  CHECK(result.guide_lines[0].start_line == 2);
+  CHECK(result.guide_lines[0].end_line == 4);
 }
 
 TEST_CASE("Indentation fallback anchors guides to previous nonblank line") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeIndentOnlySyntax("indentOnly", ".io");
-
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeIndentOnlySyntax("indentOnly", ".io")));
   SharedPtr<Document> document = makeSharedPtr<Document>("example.io", "event\n    first\n    second\ndone");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 1);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 1);
 
-  const IndentGuideLine& guide = result->guide_lines[0];
+  const IndentGuideLine& guide = result.guide_lines[0];
   CHECK(guide.column == 0);
   CHECK(guide.start_line == 0);
   CHECK(guide.end_line == 3);
@@ -337,49 +308,37 @@ TEST_CASE("Indentation fallback anchors guides to previous nonblank line") {
 }
 
 TEST_CASE("Indentation fallback uses parent indent columns") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeIndentOnlySyntax("indentColumns", ".ic");
-
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
-  SharedPtr<Document> document = makeSharedPtr<Document>(
-    "example.ic", "root\n  child\n      grand\n  sibling\ndone");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeIndentOnlySyntax("indentColumns", ".ic")));
+  SharedPtr<Document> document = makeSharedPtr<Document>("example.ic", "root\n  child\n      grand\n  sibling\ndone");
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 2);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 2);
 
-  const IndentGuideLine* outer = findGuideByColumn(*result, 0);
-  const IndentGuideLine* inner = findGuideByColumn(*result, 2);
+  const IndentGuideLine* outer = findGuideByColumn(result, 0);
+  const IndentGuideLine* inner = findGuideByColumn(result, 2);
   REQUIRE(outer != nullptr);
   REQUIRE(inner != nullptr);
   CHECK(outer->start_line == 0);
   CHECK(outer->end_line == 4);
-  CHECK(outer->start_line + 1 == 1);
-  CHECK(outer->end_line - 1 == 3);
   CHECK(inner->start_line == 1);
   CHECK(inner->end_line == 3);
-  CHECK(inner->start_line + 1 == 2);
-  CHECK(inner->end_line - 1 == 2);
 }
 
 TEST_CASE("Indentation fallback reports parent columns for tabs") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeIndentOnlySyntax("indentTabs", ".it");
-
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
-  SharedPtr<Document> document = makeSharedPtr<Document>(
-    "example.it", "root\n\tchild\n\t\tgrand\n\tchild2\ndone");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeIndentOnlySyntax("indentTabs", ".it")));
+  SharedPtr<Document> document = makeSharedPtr<Document>("example.it", "root\n\tchild\n\t\tgrand\n\tchild2\ndone");
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 2);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 2);
 
-  const IndentGuideLine* outer = findGuideByColumn(*result, 0);
-  const IndentGuideLine* inner = findGuideByColumn(*result, 1);
+  const IndentGuideLine* outer = findGuideByColumn(result, 0);
+  const IndentGuideLine* inner = findGuideByColumn(result, 1);
   REQUIRE(outer != nullptr);
   REQUIRE(inner != nullptr);
   CHECK(outer->start_line == 0);
@@ -389,87 +348,71 @@ TEST_CASE("Indentation fallback reports parent columns for tabs") {
 }
 
 TEST_CASE("Indentation fallback keeps guides through blank lines") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeIndentOnlySyntax("indentBlank", ".ib");
-
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeIndentOnlySyntax("indentBlank", ".ib")));
   SharedPtr<Document> document = makeSharedPtr<Document>("example.ib", "root\n\n    child\n\nnext");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 1);
-  CHECK(result->guide_lines[0].start_line == 0);
-  CHECK(result->guide_lines[0].end_line == 4);
-  CHECK(result->guide_lines[0].start_line + 1 == 1);
-  CHECK(result->guide_lines[0].end_line - 1 == 3);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 1);
+  CHECK(result.guide_lines[0].start_line == 0);
+  CHECK(result.guide_lines[0].end_line == 4);
 }
 
 TEST_CASE("Indentation fallback reports continuation for visible slices") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeIndentOnlySyntax("indentVisible", ".iv");
-
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeIndentOnlySyntax("indentVisible", ".iv")));
   SharedPtr<Document> document = makeSharedPtr<Document>("example.iv", "root\n    child1\n    child2\ndone");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuidesInLineRange({1, 1});
-  REQUIRE(result != nullptr);
-  CHECK(result->start_line == 1);
-  CHECK(result->total_line_count == 4);
-  REQUIRE(result->line_states.size() == 1);
-  REQUIRE(result->guide_lines.size() == 1);
-  CHECK(result->guide_lines[0].column == 0);
-  CHECK(result->guide_lines[0].start_line == 1);
-  CHECK(result->guide_lines[0].end_line == 1);
-  CHECK(result->guide_lines[0].continues_before);
-  CHECK(result->guide_lines[0].continues_after);
+  IndentGuideResult result = analyzer->analyzeIndentGuides({1, 1});
+  CHECK(result.start_line == 1);
+  CHECK(result.total_line_count == 4);
+  REQUIRE(result.line_states.size() == 1);
+  REQUIRE(result.guide_lines.size() == 1);
+  CHECK(result.guide_lines[0].column == 0);
+  CHECK(result.guide_lines[0].start_line == 1);
+  CHECK(result.guide_lines[0].end_line == 1);
+  CHECK(result.guide_lines[0].continues_before);
+  CHECK(result.guide_lines[0].continues_after);
 }
 
-TEST_CASE("TextAnalyzer indent guides are independent from highlight analysis") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeBraceScopeSyntax("braceText", ".bt");
-
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
-  SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerBySyntaxName("braceText");
-  REQUIRE(analyzer != nullptr);
+TEST_CASE("One-shot indent guides are independent from highlight analysis") {
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeBraceScopeSyntax("braceText", ".bt")));
 
   const U8String text = "{\n    x\n}";
-  SharedPtr<IndentGuideResult> before = analyzer->analyzeIndentGuides(text);
-  REQUIRE(before != nullptr);
-  REQUIRE(before->guide_lines.size() == 1);
+  IndentGuideResult before = engine->analyzeIndentGuides("braceText", text);
+  REQUIRE(before.guide_lines.size() == 1);
 
-  REQUIRE(analyzer->analyzeText(text) != nullptr);
+  HighlightResult hl = engine->highlightText("braceText", text);
+  REQUIRE(hl.lines.size() == 3);
 
-  SharedPtr<IndentGuideResult> after = analyzer->analyzeIndentGuides(text);
-  REQUIRE(after != nullptr);
-  CHECK(after->guide_lines == before->guide_lines);
-  CHECK(after->line_states == before->line_states);
-  CHECK(after->guide_lines[0].start_line == 0);
-  CHECK(after->guide_lines[0].end_line == 2);
-  CHECK(after->guide_lines[0].column == 0);
-  CHECK(after->guide_lines[0].scope_rule_id == 0);
+  IndentGuideResult after = engine->analyzeIndentGuides("braceText", text);
+  CHECK(after.guide_lines == before.guide_lines);
+  CHECK(after.line_states == before.line_states);
+  CHECK(after.guide_lines[0].start_line == 0);
+  CHECK(after.guide_lines[0].end_line == 2);
+  CHECK(after.guide_lines[0].column == 0);
+  CHECK(after.guide_lines[0].scope_rule_id == 0);
 }
 
 TEST_CASE("DocumentAnalyzer analyzes visible indent guides without highlight") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  const U8String syntax = makeBraceScopeSyntax("braceVisible", ".bv");
-
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(makeBraceScopeSyntax("braceVisible", ".bv")));
   SharedPtr<Document> document = makeSharedPtr<Document>("example.bv", "{\n  a\n  b\n}");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuidesInLineRange({1, 2});
-  REQUIRE(result != nullptr);
-  CHECK(result->start_line == 1);
-  CHECK(result->total_line_count == 4);
-  REQUIRE(result->line_states.size() == 2);
-  REQUIRE(result->guide_lines.size() == 1);
-  CHECK(result->guide_lines[0].start_line == 1);
-  CHECK(result->guide_lines[0].end_line == 2);
-  CHECK(result->guide_lines[0].continues_before);
-  CHECK(result->guide_lines[0].continues_after);
+  IndentGuideResult result = analyzer->analyzeIndentGuides({1, 2});
+  CHECK(result.start_line == 1);
+  CHECK(result.total_line_count == 4);
+  REQUIRE(result.line_states.size() == 2);
+  REQUIRE(result.guide_lines.size() == 1);
+  CHECK(result.guide_lines[0].start_line == 1);
+  CHECK(result.guide_lines[0].end_line == 2);
+  CHECK(result.guide_lines[0].continues_before);
+  CHECK(result.guide_lines[0].continues_after);
 }

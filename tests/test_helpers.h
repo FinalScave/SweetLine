@@ -1,40 +1,52 @@
 #pragma once
 
 #include <catch2/catch_amalgamated.hpp>
-#include "sweetline/highlight.h"
+#include "sweetline/sweetline.h"
 
 namespace NS_SWEETLINE_TEST {
   using namespace NS_SWEETLINE;
 
-  inline SharedPtr<HighlightEngine> makeTestHighlightEngine(
-    const HighlightConfig& config = HighlightConfig::kDefault) {
-    SharedPtr<HighlightEngine> engine = makeSharedPtr<HighlightEngine>(config);
-    engine->registerStyleName("keyword", 1);
-    engine->registerStyleName("string", 2);
-    engine->registerStyleName("number", 3);
-    engine->registerStyleName("comment", 4);
-    engine->registerStyleName("class", 5);
-    engine->registerStyleName("method", 6);
-    engine->registerStyleName("variable", 7);
-    engine->registerStyleName("punctuation", 8);
-    engine->registerStyleName("annotation", 9);
-    engine->registerStyleName("builtin", 10);
-    engine->registerStyleName("preprocessor", 11);
-    engine->registerStyleName("macro", 12);
-    engine->registerStyleName("property", 13);
-    engine->registerStyleName("lifetime", 14);
-    engine->registerStyleName("selector", 15);
-    engine->registerStyleName("url", 16);
+  inline SharedPtr<Engine> makeTestEngine() {
+    SharedPtr<Engine> engine = makeSharedPtr<Engine>();
+    engine->registerStyle("keyword", 1);
+    engine->registerStyle("string", 2);
+    engine->registerStyle("number", 3);
+    engine->registerStyle("comment", 4);
+    engine->registerStyle("class", 5);
+    engine->registerStyle("method", 6);
+    engine->registerStyle("variable", 7);
+    engine->registerStyle("punctuation", 8);
+    engine->registerStyle("annotation", 9);
+    engine->registerStyle("builtin", 10);
+    engine->registerStyle("preprocessor", 11);
+    engine->registerStyle("macro", 12);
+    engine->registerStyle("property", 13);
+    engine->registerStyle("lifetime", 14);
+    engine->registerStyle("selector", 15);
+    engine->registerStyle("url", 16);
     return engine;
   }
 
-  inline int32_t styleAtColumn(const LineHighlight& line, size_t column) {
-    for (const TokenSpan& span : line.spans) {
-      if (column >= span.range.start.column && column < span.range.end.column) {
-        return span.style_id;
+  inline int32_t styleAtColumn(const HighlightResult& result, size_t line_index, size_t column) {
+    if (line_index >= result.lines.size()) {
+      return -1;
+    }
+    for (const Token& tok : result.tokensOfLine(line_index)) {
+      if (column >= tok.start && column < static_cast<size_t>(tok.start) + tok.length) {
+        return tok.style_id;
       }
     }
     return -1;
+  }
+
+  inline bool lineTokensEqual(const HighlightResult& a, size_t line_a, const HighlightResult& b, size_t line_b) {
+    auto va = a.tokensOfLine(line_a);
+    auto vb = b.tokensOfLine(line_b);
+    if (va.size() != vb.size()) return false;
+    for (size_t i = 0; i < va.size(); ++i) {
+      if (va[i] != vb[i]) return false;
+    }
+    return true;
   }
 
   inline const IndentGuideLine* findGuideByColumn(const IndentGuideResult& result, int32_t column) {
@@ -46,8 +58,8 @@ namespace NS_SWEETLINE_TEST {
     return nullptr;
   }
 
-  inline const IndentGuideLine* findGuideByPosition(
-    const IndentGuideResult& result, int32_t column, int32_t start_line, int32_t end_line) {
+  inline const IndentGuideLine* findGuideByPosition(const IndentGuideResult& result, int32_t column,
+                                                    int32_t start_line, int32_t end_line) {
     for (const IndentGuideLine& guide : result.guide_lines) {
       if (guide.column == column && guide.start_line == start_line && guide.end_line == end_line) {
         return &guide;
@@ -56,13 +68,11 @@ namespace NS_SWEETLINE_TEST {
     return nullptr;
   }
 
-  inline void requireNoTransparentSpans(const SharedPtr<DocumentHighlight>& highlight, const U8String& file_name) {
-    REQUIRE(highlight != nullptr);
-    for (size_t line_index = 0; line_index < highlight->lines.size(); ++line_index) {
-      const LineHighlight& line = highlight->lines[line_index];
-      for (const TokenSpan& span : line.spans) {
-        CAPTURE(file_name, line_index, span.range.start.column, span.range.end.column, span.style_id);
-        REQUIRE(span.style_id > 0);
+  inline void requireNoTransparentSpans(const HighlightResult& highlight, const U8String& file_name) {
+    for (size_t line_index = 0; line_index < highlight.lines.size(); ++line_index) {
+      for (const Token& tok : highlight.tokensOfLine(line_index)) {
+        CAPTURE(file_name, line_index, tok.start, tok.length, tok.style_id);
+        REQUIRE(tok.style_id > 0);
       }
     }
   }

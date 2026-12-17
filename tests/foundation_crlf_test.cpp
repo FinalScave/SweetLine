@@ -1,18 +1,30 @@
 #include <catch2/catch_amalgamated.hpp>
-#include "sweetline/foundation.h"
+#include "sweetline/document.h"
 
 using namespace NS_SWEETLINE;
 
-TEST_CASE("CRLF char indexes map to positions without gaps") {
-  Document document("test.txt", "a\r\nb");
+TEST_CASE("Document preserves CRLF line endings and round-trips cleanly") {
+  Document document("test.txt", "a\r\nb\rc\nd");
 
-  REQUIRE(document.totalChars() == 4);
-  REQUIRE(document.charIndexOfLine(0) == 0);
-  REQUIRE(document.charIndexOfLine(1) == 3);
+  REQUIRE(document.lineCount() == 4);
+  CHECK(document.lineText(0) == "a");
+  CHECK(document.lineEnding(0) == LineEnding::CRLF);
+  CHECK(document.lineTextWithEnding(0) == "a\r\n");
+  CHECK(Document::lineEndingWidth(document.lineEnding(0)) == 2);
 
-  REQUIRE(document.charIndexToPosition(0) == TextPosition{0, 0, 0});
-  REQUIRE(document.charIndexToPosition(1) == TextPosition{0, 1, 1});
-  REQUIRE(document.charIndexToPosition(2) == TextPosition{0, 2, 2});
-  REQUIRE(document.charIndexToPosition(3) == TextPosition{1, 0, 3});
-  REQUIRE_THROWS_AS(document.charIndexToPosition(4), std::out_of_range);
+  CHECK(document.lineText(1) == "b");
+  CHECK(document.lineEnding(1) == LineEnding::CR);
+  CHECK(document.lineTextWithEnding(1) == "b\r");
+  CHECK(Document::lineEndingWidth(document.lineEnding(1)) == 1);
+
+  CHECK(document.lineText(2) == "c");
+  CHECK(document.lineEnding(2) == LineEnding::LF);
+  CHECK(document.lineTextWithEnding(2) == "c\n");
+
+  CHECK(document.lineText(3) == "d");
+  CHECK(document.lineEnding(3) == LineEnding::NONE);
+  CHECK(document.lineTextWithEnding(3) == "d");
+  CHECK(Document::lineEndingWidth(document.lineEnding(3)) == 0);
+
+  CHECK(document.getText() == "a\r\nb\rc\nd");
 }

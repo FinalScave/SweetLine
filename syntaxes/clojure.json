@@ -1,7 +1,7 @@
 {
   "name": "clojure",
-  "fileSuffixes": [".clj", ".cljc", ".cljs", ".edn"],
   "fileNames": ["deps.edn", "bb.edn", "project.clj", "build.boot", "shadow-cljs.edn"],
+  "fileSuffixes": [".clj", ".cljc", ".cljs", ".edn"],
   "variables": {
     "symbolHead": "[A-Za-z*+!_?<>.=/-]",
     "symbolTail": "[A-Za-z0-9*+!_?<>.=/-]",
@@ -11,18 +11,23 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "builtin": ["true", "false", "nil"]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": ";",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(;)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "doubleQuotedStringRule": [
@@ -55,7 +60,7 @@
   "states": {
     "default": [
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "(?:#\\?@?|#\\'|#_)",
@@ -102,8 +107,7 @@
         "style": "keyword"
       },
       {
-        "pattern": "\\b(?:true|false|nil)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "pattern": "\\b##(?:Inf|-Inf|NaN)\\b",
@@ -167,19 +171,14 @@
         "style": "string"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": ";" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" }
     ],
     "rules": [

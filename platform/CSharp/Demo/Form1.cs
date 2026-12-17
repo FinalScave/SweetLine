@@ -11,7 +11,7 @@ public partial class Form1 : Form {
 	private readonly string _examplesDir;
 	private readonly List<string> _exampleFiles;
 	private readonly List<HighlightTheme> _themes;
-	private readonly HighlightEngine _engine;
+	private readonly Engine _engine;
 	private readonly int _compiledSyntaxCount;
 	private readonly long _precompileUs;
 
@@ -28,7 +28,7 @@ public partial class Form1 : Form {
 		_examplesDir = examplesDir;
 		_themes = HighlightTheme.BuiltinThemes();
 		_currentTheme = _themes[0];
-		_engine = new HighlightEngine(new HighlightConfig(ShowIndex: true, InlineStyle: false, TabSize: 4));
+		_engine = new Engine();
 		RegisterStyleNames(_engine);
 		_engine.DefineMacro("WINDOWS");
 		(_compiledSyntaxCount, _precompileUs) = PrecompileCommonSyntaxes(_syntaxesDir, _engine);
@@ -111,8 +111,7 @@ public partial class Form1 : Form {
 		toolbar.Controls.Add(_themeCombo);
 		toolbar.Controls.Add(openButton);
 
-		_editorHost = new Panel
-		{
+		_editorHost = new Panel {
 			Dock = DockStyle.Fill,
 			AutoScroll = true
 		};
@@ -159,7 +158,7 @@ public partial class Form1 : Form {
 
 		using Document doc = new(documentFileName, sourceCode);
 		Stopwatch loadWatch = Stopwatch.StartNew();
-		using DocumentAnalyzer? analyzer = _engine.LoadDocument(doc);
+		using DocumentAnalyzer? analyzer = _engine.CreateDocumentAnalyzer(doc);
 		loadWatch.Stop();
 		if (analyzer is null) {
 			_statusLabel.Text = $"No matching syntax for file: {documentFileName}";
@@ -167,14 +166,14 @@ public partial class Form1 : Form {
 		}
 
 		Stopwatch analyzeWatch = Stopwatch.StartNew();
-		DocumentHighlight highlight = analyzer.Analyze();
+		HighlightResult highlight = analyzer.Analyze();
 		analyzeWatch.Stop();
 		long loadUs = (long)(loadWatch.Elapsed.TotalMilliseconds * 1000);
 		long analyzeUs = (long)(analyzeWatch.Elapsed.TotalMilliseconds * 1000);
 
 		IndentGuideResult guides = analyzer.AnalyzeIndentGuides();
-		BracketPairResult brackets = analyzer.AnalyzeBracketPairs();
-		int lineCount = sourceCode.Replace("\r\n", "\n").Split('\n').Length;
+		BracketResult brackets = analyzer.AnalyzeBracketPairs();
+		uint lineCount = doc.LineCount;
 		_statusLabel.Text = $"Warmup: {_compiledSyntaxCount} files in {_precompileUs}us | Load: {loadUs}us | Analyze: {analyzeUs}us | Lines: {lineCount} | File: {fileName}";
 		_codeView.SetHighlightData(sourceCode, highlight, guides, brackets);
 		_editorHost.AutoScrollPosition = new Point(0, 0);
@@ -203,26 +202,26 @@ public partial class Form1 : Form {
 		}
 	}
 
-	private static void RegisterStyleNames(HighlightEngine engine) {
-		engine.RegisterStyleName("keyword", HighlightTheme.StyleKeyword);
-		engine.RegisterStyleName("string", HighlightTheme.StyleString);
-		engine.RegisterStyleName("number", HighlightTheme.StyleNumber);
-		engine.RegisterStyleName("comment", HighlightTheme.StyleComment);
-		engine.RegisterStyleName("class", HighlightTheme.StyleClass);
-		engine.RegisterStyleName("method", HighlightTheme.StyleMethod);
-		engine.RegisterStyleName("variable", HighlightTheme.StyleVariable);
-		engine.RegisterStyleName("punctuation", HighlightTheme.StylePunctuation);
-		engine.RegisterStyleName("annotation", HighlightTheme.StyleAnnotation);
-		engine.RegisterStyleName("preprocessor", HighlightTheme.StylePreprocessor);
-		engine.RegisterStyleName("macro", HighlightTheme.StyleMacro);
-		engine.RegisterStyleName("lifetime", HighlightTheme.StyleLifetime);
-		engine.RegisterStyleName("selector", HighlightTheme.StyleSelector);
-		engine.RegisterStyleName("builtin", HighlightTheme.StyleBuiltin);
-		engine.RegisterStyleName("url", HighlightTheme.StyleUrl);
-		engine.RegisterStyleName("property", HighlightTheme.StyleProperty);
+	private static void RegisterStyleNames(Engine engine) {
+		engine.RegisterStyle("keyword", HighlightTheme.StyleKeyword);
+		engine.RegisterStyle("string", HighlightTheme.StyleString);
+		engine.RegisterStyle("number", HighlightTheme.StyleNumber);
+		engine.RegisterStyle("comment", HighlightTheme.StyleComment);
+		engine.RegisterStyle("class", HighlightTheme.StyleClass);
+		engine.RegisterStyle("method", HighlightTheme.StyleMethod);
+		engine.RegisterStyle("variable", HighlightTheme.StyleVariable);
+		engine.RegisterStyle("punctuation", HighlightTheme.StylePunctuation);
+		engine.RegisterStyle("annotation", HighlightTheme.StyleAnnotation);
+		engine.RegisterStyle("preprocessor", HighlightTheme.StylePreprocessor);
+		engine.RegisterStyle("macro", HighlightTheme.StyleMacro);
+		engine.RegisterStyle("lifetime", HighlightTheme.StyleLifetime);
+		engine.RegisterStyle("selector", HighlightTheme.StyleSelector);
+		engine.RegisterStyle("builtin", HighlightTheme.StyleBuiltin);
+		engine.RegisterStyle("url", HighlightTheme.StyleUrl);
+		engine.RegisterStyle("property", HighlightTheme.StyleProperty);
 	}
 
-	private static List<string> ListExampleFiles(string examplesDir, string syntaxesDir, HighlightEngine engine) {
+	private static List<string> ListExampleFiles(string examplesDir, string syntaxesDir, Engine engine) {
 		List<string> files = [];
 		if (!Directory.Exists(examplesDir)) {
 			return files;
@@ -230,14 +229,17 @@ public partial class Form1 : Form {
 
 		foreach (string path in Directory.GetFiles(examplesDir)) {
 			string name = Path.GetFileName(path);
-			using TextAnalyzer? analyzer = engine.CreateAnalyzerByFileName(name);
+			using Document probeDoc = new(name);
+			using DocumentAnalyzer? analyzer = engine.CreateDocumentAnalyzer(probeDoc);
 			if (analyzer is not null) {
 				files.Add(name);
 			}
 		}
+
 		string syntaxSamplePath = Path.Combine(syntaxesDir, SyntaxSampleFile);
 		if (File.Exists(syntaxSamplePath)) {
-			using TextAnalyzer? analyzer = engine.CreateAnalyzerByFileName(SyntaxSampleFile);
+			using Document probeDoc = new(SyntaxSampleFile);
+			using DocumentAnalyzer? analyzer = engine.CreateDocumentAnalyzer(probeDoc);
 			if (analyzer is not null) {
 				files.Add(SyntaxSampleFile);
 			}
@@ -252,10 +254,11 @@ public partial class Form1 : Form {
 		if (File.Exists(examplePath)) {
 			return examplePath;
 		}
+
 		return Path.Combine(_syntaxesDir, fileName);
 	}
 
-	private static (int CompiledSyntaxCount, long CompileUs) PrecompileCommonSyntaxes(string syntaxesDir, HighlightEngine engine) {
+	private static (int CompiledSyntaxCount, long CompileUs) PrecompileCommonSyntaxes(string syntaxesDir, Engine engine) {
 		List<string> syntaxPaths = Directory
 			.GetFiles(syntaxesDir, "*.json")
 			.Where(static path => !Path.GetFileName(path).EndsWith("-inlineStyle.json", StringComparison.Ordinal))
@@ -278,7 +281,7 @@ public partial class Form1 : Form {
 
 			foreach (string fileName in pending) {
 				try {
-					engine.CompileSyntaxFromJson(syntaxJsonByFileName[fileName]);
+					engine.CompileJson(syntaxJsonByFileName[fileName]);
 					compiledCount++;
 					progress = true;
 				} catch (SyntaxCompileError ex) when (ex.ErrorCode == SyntaxCompileError.ErrImportSyntaxNotFound) {

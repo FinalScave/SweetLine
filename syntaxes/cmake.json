@@ -7,6 +7,15 @@
     "any": "[\\S\\s]",
     "ident": "[A-Za-z_][A-Za-z0-9_]*"
   },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -47,13 +56,6 @@
         "styles": [1, "string", 3, "string"],
         "subStates": [2, "bracketStringContent"]
       }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
     ]
   },
   "states": {
@@ -67,7 +69,7 @@
         "state": "bracketComment"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "include": "sameLineBracketStringRule"
@@ -115,15 +117,6 @@
       }
     ],
     "commentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "lineCommentContent": [
       {
         "include": "urlRule"
       },
@@ -203,6 +196,11 @@
       },
       {
         "onLineEndState": "doubleString"
+      }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
       }
     ]
   }

@@ -8,18 +8,20 @@
     "any": "[\\S\\s]",
     "keywordForm": "define|define-values|define-syntax-rule|define-syntax|define/contract|define-syntaxes|lambda|case-lambda|let\\*|letrec|let-values|let\\*-values|letrec-values|let-syntax|letrec-syntax|begin|begin0|if|cond|case|and|or|when|unless|module|module\\+|require|provide|struct|class|new|send|quote|quasiquote|unquote|unquote-splicing|match|parameterize|with-handlers|delay|force|set!|for|for/list|for/fold|for\\*/list|for\\*/fold|do|syntax-rules|syntax-case|syntax-parse|define-for-syntax|local|let"
   },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": ";",
+      "style": "comment"
+    }
+  ],
   "fragments": {
-    "hashCommentRule": [
-      {
-        "pattern": ";.*",
-        "style": "comment"
-      }
-    ],
     "blockCommentStartRule": [
       {
         "pattern": "#\\|",
         "style": "comment",
-        "state": "blockComment1"
+        "push": "blockComment"
       }
     ],
     "stringRule": [
@@ -100,7 +102,7 @@
         "include": "blockCommentStartRule"
       },
       {
-        "include": "hashCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "include": "propertyRule"
@@ -142,70 +144,6 @@
         "style": "punctuation"
       }
     ],
-    "blockComment1": [
-      {
-        "pattern": "#\\|",
-        "style": "comment",
-        "state": "blockComment2"
-      },
-      {
-        "pattern": "\\|#",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "blockComment2": [
-      {
-        "pattern": "#\\|",
-        "style": "comment",
-        "state": "blockComment3"
-      },
-      {
-        "pattern": "\\|#",
-        "style": "comment",
-        "state": "blockComment1"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "blockComment3": [
-      {
-        "pattern": "#\\|",
-        "style": "comment",
-        "state": "blockComment4"
-      },
-      {
-        "pattern": "\\|#",
-        "style": "comment",
-        "state": "blockComment2"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "blockComment4": [
-      {
-        "pattern": "#\\|",
-        "style": "comment",
-        "state": "blockComment4"
-      },
-      {
-        "pattern": "\\|#",
-        "style": "comment",
-        "state": "blockComment3"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
     "string": [
       {
         "pattern": "\"",
@@ -219,6 +157,22 @@
       {
         "pattern": "${any}",
         "style": "string"
+      }
+    ],
+    "blockComment": [
+      {
+        "pattern": "#\\|",
+        "style": "comment",
+        "push": "blockComment"
+      },
+      {
+        "pattern": "\\|#",
+        "style": "comment",
+        "pop": true
+      },
+      {
+        "pattern": "${any}",
+        "style": "comment"
       }
     ]
   }

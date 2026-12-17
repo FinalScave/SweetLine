@@ -1,28 +1,23 @@
 package com.qiplat.sweetline;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Single indent guide line (vertical line segment)
+ * Vertical indent guide segment spanning a visible or full line range.
  *
- * @param column       Column of the guide line (character column)
- * @param startLine    Start line number
- * @param endLine      End line number
- * @param continuesBefore Whether the guide continues from before the returned slice
- * @param continuesAfter  Whether the guide continues after the returned slice
- * @param branches     Branch point list (positions of else/case etc.)
+ * @param column          visual column of the guide line
+ * @param startLine       inclusive starting line within the queried range
+ * @param endLine         inclusive ending line within the queried range
+ * @param nestingLevel    nesting level of this guide (0 = outermost)
+ * @param scopeRuleId     matching scope rule ID, or -1 for pure-indentation fallback guides
+ * @param continuesBefore {@code true} if the scope opened before the queried start line
+ * @param continuesAfter  {@code true} if the scope remains open beyond the queried end line
+ * @param branches        visible branch points belonging to this scope
  */
-public record IndentGuideLine(int column, int startLine, int endLine, boolean continuesBefore, boolean continuesAfter,
-                              List<BranchPoint> branches) {
+public record IndentGuideLine(int column, int startLine, int endLine, int nestingLevel, int scopeRuleId,
+                              boolean continuesBefore, boolean continuesAfter, List<BranchPoint> branches) {
 
-    /**
-     * Branch point (e.g. position of else/case)
-     */
-    public record BranchPoint(int line, int column) {
-    }
-
-    public IndentGuideLine(int column, int startLine, int endLine, boolean continuesBefore, boolean continuesAfter) {
-        this(column, startLine, endLine, continuesBefore, continuesAfter, new ArrayList<>());
+    public IndentGuideLine {
+        branches = branches == null ? List.of() : List.copyOf(branches);
     }
 }

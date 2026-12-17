@@ -8,18 +8,66 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "alias", "and", "as", "async", "await", "borrowed", "break", "capturing", "class",
+      "continue", "def", "del", "elif", "else", "except", "finally", "fn", "for", "from",
+      "global", "if", "import", "in", "inout", "is", "lambda", "let", "mut", "nonlocal", "not",
+      "or", "owned", "pass", "raise", "raises", "ref", "return", "self", "struct", "trait",
+      "try", "var", "while", "with", "yield"
+    ],
+    "builtin": ["True", "False", "None"],
+    "builtin2": {
+      "style": "builtin",
+      "words": [
+        "AnyType", "Bool", "DType", "DynamicVector", "Float16", "Float32", "Float64", "Int",
+        "Int8", "Int16", "Int32", "Int64", "List", "Dict", "Optional", "SIMD", "String",
+        "StringLiteral", "Tensor", "Tuple", "UInt8", "UInt16", "UInt32", "UInt64", "Variant",
+        "UnsafePointer", "Pointer", "Slice", "Span", "StaticTuple"
+      ]
+    },
+    "builtin3": {
+      "style": "builtin",
+      "words": [
+        "print", "len", "range", "enumerate", "zip", "map", "filter", "str", "int", "float",
+        "bool", "isinstance", "debug_assert", "assert", "rebind", "origin"
+      ]
+    },
+    "typeHeaderKeyword": {
+      "style": "keyword",
+      "words": ["is", "raises", "where"]
+    },
+    "funcParamsKeyword": {
+      "style": "keyword",
+      "words": ["owned", "borrowed", "inout", "mut", "out", "ref", "self"]
+    },
+    "returnTypeBuiltin": {
+      "style": "builtin",
+      "words": [
+        "AnyType", "Bool", "DType", "Float16", "Float32", "Float64", "Int", "Int8", "Int16",
+        "Int32", "Int64", "List", "Dict", "Optional", "SIMD", "String", "Tensor", "Tuple",
+        "UInt8", "UInt16", "UInt32", "UInt64", "Variant"
+      ]
+    },
+    "genericTypeKeyword": {
+      "style": "keyword",
+      "words": ["where", "is", "raises", "fn", "def", "trait", "struct"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "doubleQuotedStringRule": [
@@ -65,7 +113,7 @@
   "states": {
     "default": [
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\\b(struct|trait)\\b${whiteSpace}+(${typeIdentifier})${whiteSpace}*(\\[)([^\\]]*)(\\])",
@@ -113,20 +161,7 @@
         "styles": [1, "keyword", 2, "variable"]
       },
       {
-        "pattern": "\\b(?:alias|and|as|async|await|borrowed|break|capturing|class|continue|def|del|elif|else|except|finally|fn|for|from|global|if|import|in|inout|is|lambda|let|mut|nonlocal|not|or|owned|pass|raise|raises|ref|return|self|struct|trait|try|var|while|with|yield)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:True|False|None)\\b",
-        "style": "builtin"
-      },
-      {
-        "pattern": "\\b(?:AnyType|Bool|DType|DynamicVector|Float16|Float32|Float64|Int|Int8|Int16|Int32|Int64|List|Dict|Optional|SIMD|String|StringLiteral|Tensor|Tuple|UInt8|UInt16|UInt32|UInt64|Variant|UnsafePointer|Pointer|Slice|Span|StaticTuple)\\b",
-        "style": "builtin"
-      },
-      {
-        "pattern": "\\b(?:print|len|range|enumerate|zip|map|filter|str|int|float|bool|isinstance|debug_assert|assert|rebind|origin)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "builtin", "builtin2", "builtin3"]
       },
       {
         "pattern": "(@)(${qualifiedIdentifier})",
@@ -206,8 +241,7 @@
     ],
     "typeHeader": [
       {
-        "pattern": "\\b(is|raises|where)\\b",
-        "style": "keyword"
+        "useKeywords": "typeHeaderKeyword"
       },
       {
         "include": "genericTypeRefRule"
@@ -245,8 +279,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(?:owned|borrowed|inout|mut|out|ref|self)\\b",
-        "style": "keyword"
+        "useKeywords": "funcParamsKeyword"
       },
       {
         "pattern": "(${identifier})${whiteSpace}*(:)${whiteSpace}*(${typeIdentifier}|${identifier})",
@@ -257,8 +290,7 @@
         "styles": [1, "variable", 2, "punctuation"]
       },
       {
-        "pattern": "\\b(?:True|False|None)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "includes": ["doubleQuotedStringRule", "singleQuotedStringRule"]
@@ -286,8 +318,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(?:AnyType|Bool|DType|Float16|Float32|Float64|Int|Int8|Int16|Int32|Int64|List|Dict|Optional|SIMD|String|Tensor|Tuple|UInt8|UInt16|UInt32|UInt64|Variant)\\b",
-        "style": "builtin"
+        "useKeywords": "returnTypeBuiltin"
       },
       {
         "include": "genericTypeRefRule"
@@ -310,12 +341,7 @@
     ],
     "genericType": [
       {
-        "pattern": "\\b(?:AnyType|Bool|DType|Float16|Float32|Float64|Int|Int8|Int16|Int32|Int64|List|Dict|Optional|SIMD|String|Tensor|Tuple|UInt8|UInt16|UInt32|UInt64|Variant)\\b",
-        "style": "builtin"
-      },
-      {
-        "pattern": "\\b(?:where|is|raises|fn|def|trait|struct)\\b",
-        "style": "keyword"
+        "useKeywords": ["returnTypeBuiltin", "genericTypeKeyword"]
       },
       {
         "pattern": "\\b${typeIdentifier}\\b",
@@ -384,13 +410,9 @@
         "include": "stringAnyCharRule"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

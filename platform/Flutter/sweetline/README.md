@@ -2,26 +2,23 @@
 
 SweetLine Flutter/Dart FFI package.
 
-It wraps the SweetLine native C API and provides a Dart-friendly API for:
+It wraps the SweetLine native C API (`c_sweetline.h`) and provides a Dart-friendly API for:
 
-- full text syntax highlighting
-- single-line analysis
-- managed document incremental analysis
-- visible-range highlight slice retrieval
-- indent guide analysis
-- bracket pair analysis for rainbow bracket rendering and partner lookup
+- one-shot full-text highlighting, single-line analysis, indent guides, and bracket pairs
+- zero-copy external `LineSource` incremental analysis via `Analyzer`
+- budgeted and cancellable lexical/structural frontier advancement (`Budget`, `CancelToken`)
+- built-in chunked `Document` and synchronous `DocumentAnalyzer` facade
+- UTF-16 code unit, UTF-8 code point, and UTF-8 byte column encodings (`ColumnUnit`)
+- O(log N) matching bracket lookup (`findMatchingBracket`)
+- static inline style palettes (`StylePalette`, `Style`)
 
 ## Features
 
-- `HighlightEngine` for syntax compilation and analyzer creation
-- `TextAnalyzer` for full text and single-line analysis
-- `Document` + `DocumentAnalyzer` for incremental updates
-- `DocumentHighlight` / `DocumentHighlightSlice` / `IndentGuideResult` / `BracketPairResult` models
-- bracket token depth and partner range metadata for rainbow bracket rendering
-- optional `showIndex` support
-- optional inline-style output
-- managed-document removal with `HighlightEngine.removeDocument(...)`
-- explicit native resource release with `close()` or `dispose()`
+- `Engine` for macro management, style registration, grammar compilation, style palette lookup, one-shot analysis, and analyzer creation
+- `LineSource` + `Analyzer` for incremental editing (`applyEdit` / `applyEdits`), budgeted frontier advancement (`advanceHighlight` / `advanceStructure`), and reusable-buffer viewport queries
+- `Document` + `DocumentAnalyzer` for managed UTF-8 text patching and UTF-16-default highlighting
+- Compact flat `HighlightResult` (`lines`, `tokens`, `tokensOfLine(...)`) plus `IndentGuideResult`, `BracketResult`, and `BracketMatch`
+- Explicit native resource release with `close()` or `dispose()`
 
 ## Supported platforms
 
@@ -40,262 +37,186 @@ The published package bundles prebuilt native libraries for:
 Web is not supported.
 The Apple native binaries require iOS 14.0 or macOS 11.0 and newer.
 
-## Installation
-
-```yaml
-dependencies:
-  sweetline: ^1.3.2
-```
-
 ## Load syntax rules
 
-SweetLine does not hardcode language grammars in the Dart layer. You need to
-provide syntax JSON yourself, then compile it into the engine.
-
-Built-in syntax rule JSON files can be downloaded from the SweetLine open
-source repository's [`syntaxes/`](https://github.com/FinalScave/SweetLine/tree/master/syntaxes)
-directory. In most cases you only need to copy the language files your app
-actually uses into Flutter assets. After compiling those JSON files, prefer
-`createAnalyzerByFileName(...)` or `loadDocument(...)` with real file names so
-the core can resolve syntax routing automatically. If the syntax is already
-known, `createAnalyzerBySyntaxName(...)` is also available.
-
-In Flutter applications, loading syntax JSON from assets is the most direct
-approach:
-
-```yaml
-flutter:
-  assets:
-    - assets/syntaxes/dart.json
-```
+SweetLine does not hardcode language grammars in the Dart layer. Provide syntax JSON files from the repository's [`syntaxes/`](https://github.com/FinalScave/SweetLine/tree/master/syntaxes) directory and compile them into an `Engine`:
 
 ```dart
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:sweetline/sweetline.dart';
 
-Future<HighlightEngine> createEngine() async {
-  final engine = HighlightEngine(
-    const HighlightConfig(showIndex: true, inlineStyle: false, tabSize: 4),
-  );
+Future<Engine> createEngine() async {
+  final engine = Engine();
+  engine.registerStyle('keyword', 1);
+  engine.registerStyle('string', 2);
 
   final dartSyntax = await rootBundle.loadString('assets/syntaxes/dart.json');
-  engine.compileSyntaxFromJson(dartSyntax);
+  engine.compileJson(dartSyntax);
   return engine;
 }
 ```
 
-You can also call `compileSyntaxFromFile(...)` if you already have a real file
-path on the current platform.
+Use `compileJson(json, inlineStyle: true)` (or `compileFile(path, inlineStyle: true)`) when compiling grammars with embedded `styles[]`, then retrieve the static palette with `engine.getPalette(syntaxName)`.
 
-## Quick start
+## Quick start (one-shot highlighting)
 
 ```dart
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:sweetline/sweetline.dart';
 
-Future<void> main() async {
-  final engine = HighlightEngine(
-    const HighlightConfig(showIndex: true, inlineStyle: false, tabSize: 4),
+void highlightSnippet(Engine engine) {
+  final result = engine.highlightText(
+    'main.dart',
+    'class Foo<T> {\n  final int value;\n}',
   );
 
-  try {
-    final syntaxJson = await rootBundle.loadString('assets/syntaxes/dart.json');
-    engine.compileSyntaxFromJson(syntaxJson);
-
-    final analyzer = engine.createAnalyzerByFileName('main.dart');
-    if (analyzer == null) {
-      throw StateError('no syntax matched main.dart');
+  for (var line = 0; line < result.lines.length; line++) {
+    for (final token in result.tokensOfLine(line)) {
+      print(
+        'line=${result.startLine + line} '
+        'start=${token.start} length=${token.length} styleId=${token.styleId}',
+      );
     }
-
-    try {
-      final result = analyzer.analyzeText('class Foo<T> {\n  final int value;\n}');
-      for (var line = 0; line < result.lines.length; line++) {
-        for (final span in result.lines[line].spans) {
-          print(
-            'line=$line '
-            'column=${span.range.start.column} '
-            'length=${span.range.end.column - span.range.start.column} '
-            'styleId=${span.styleId}',
-          );
-        }
-      }
-    } finally {
-      analyzer.close();
-    }
-  } finally {
-    engine.close();
   }
 }
 ```
 
-## Incremental document analysis
+## Managed document analysis (`DocumentAnalyzer`)
 
-Use `DocumentAnalyzer` when text changes over time and you need incremental
-re-analysis.
+Use `Document` and `DocumentAnalyzer` when you want SweetLine to manage document text and incremental patching with UTF-16 code unit coordinates by default:
 
 ```dart
 import 'package:sweetline/sweetline.dart';
 
-void analyzeDocument(HighlightEngine engine, String source) {
-  const uri = 'main.dart';
-  final document = Document(uri, source);
+void analyzeDocument(Engine engine, String source) {
+  final document = Document('main.dart', source);
   DocumentAnalyzer? analyzer;
 
   try {
-    analyzer = engine.loadDocument(document);
+    analyzer = engine.createDocumentAnalyzer(
+      document,
+      config: const AnalyzerConfig(tabSize: 4),
+    );
     if (analyzer == null) {
-      throw StateError('failed to load document');
+      throw StateError('No matching syntax for main.dart');
     }
 
-    final fullHighlight = analyzer.analyze();
-    final analyzedSlice = analyzer.analyzeLineRange(const LineRange(0, 40));
-
-    final slice = analyzer.analyzeIncrementalInLineRange(
-      TextRange(
-        const TextPosition(1, 0),
-        const TextPosition(1, 0),
-      ),
+    final full = analyzer.analyze();
+    final updated = analyzer.patchAndAnalyzeRange(
+      const TextRange(TextPosition(1, 0), TextPosition(1, 0)),
       '  print(value);\n',
       const LineRange(0, 40),
     );
+    final guides = analyzer.analyzeIndentGuides();
+    final brackets = analyzer.analyzeBracketPairs();
+    final match = analyzer.findMatchingBracket(0, 13);
 
-    print(fullHighlight.lines.length);
-    print(analyzedSlice.lines.length);
-    print(slice.startLine);
-    print(slice.totalLineCount);
+    print('${full.spanCount} -> ${updated.spanCount}, guides=${guides.guideLines.length}');
+    print('brackets=${brackets.lines.length}, match=$match');
   } finally {
     analyzer?.close();
-    engine.removeDocument(uri);
     document.close();
+  }
+}
+```
+
+## External editor buffer (`LineSource` + `Analyzer`)
+
+Implement `LineSource` to bind your own rope or piece-tree buffer directly to `Analyzer`:
+
+```dart
+import 'package:sweetline/sweetline.dart';
+
+class ListLineSource implements LineSource {
+  ListLineSource(this.lines);
+
+  final List<String> lines;
+
+  @override
+  int get lineCount => lines.length;
+
+  @override
+  String? readLine(int line) =>
+      line >= 0 && line < lines.length ? lines[line] : null;
+}
+
+void incrementalViewport(Engine engine, ListLineSource source) {
+  final analyzer = engine.createAnalyzer('main.dart', source);
+  if (analyzer == null) {
+    return;
+  }
+  final cancelToken = CancelToken();
+  try {
+    final progress = analyzer.advanceHighlight(
+      source.lineCount > 0 ? source.lineCount - 1 : 0,
+      budget: Budget(maxLines: 500, cancelToken: cancelToken),
+    );
+    final viewport = analyzer.queryHighlight(
+      0,
+      40,
+      columnUnit: ColumnUnit.utf16CodeUnits,
+      mode: HighlightMode.approximate,
+    );
+    print('status=${progress.status}, frontier=${viewport.exactFrontierLine}');
+  } finally {
+    cancelToken.close();
+    analyzer.close();
   }
 }
 ```
 
 ## API overview
 
-### `HighlightEngine`
+### `Engine`
 
-- `compileSyntaxFromJson(String syntaxJson)`
-- `compileSyntaxFromFile(String path)`
-- `registerStyleName(String styleName, int styleId)`
-- `getStyleName(int styleId)`
-- `defineMacro(String macroName)`
-- `undefineMacro(String macroName)`
-- `createAnalyzerByFileName(String fileName)`
-- `createAnalyzerBySyntaxName(String syntaxName)`
-- `loadDocument(Document document)`
-- `removeDocument(String uri)`
+- `defineMacro(String name)` / `undefineMacro(String name)`
+- `registerStyle(String name, int styleId)` / `getStyleName(int styleId)`
+- `compileJson(String json, {bool inlineStyle = false})` / `compileFile(String path, {bool inlineStyle = false})`
+- `getPalette(String syntaxName)`
+- `highlightText(String syntaxOrFile, String text, {ColumnUnit columnUnit = ColumnUnit.utf16CodeUnits})`
+- `analyzeLine(String syntaxOrFile, String lineText, {int startState = 0, ColumnUnit columnUnit = ColumnUnit.utf16CodeUnits})`
+- `analyzeIndentGuides(String syntaxOrFile, String text, {int tabSize = 4})`
+- `analyzeBracketPairs(String syntaxOrFile, String text, {ColumnUnit columnUnit = ColumnUnit.utf16CodeUnits})`
+- `createAnalyzer(String fileName, LineSource source, {AnalyzerConfig config})`
+- `createAnalyzerBySyntax(String syntaxName, LineSource source, {AnalyzerConfig config})`
+- `createDocumentAnalyzer(Document document, {String? syntaxOrFile, AnalyzerConfig config})`
+- `close()` / `dispose()`
 
-### `TextAnalyzer`
+### `Document`
 
-- `analyzeText(String text)`
-- `analyzeLine(String text, TextLineInfo info)`
-- `analyzeIndentGuides(String text)`
-- `analyzeBracketPairs(String text)`
+- `Document(String uri, [String content = ''])`
+- `uri` / `lineCount`
+- `setText(String content)` / `getText()` / `getLine(int line)`
+- `patch(TextRange range, String newText, {ColumnUnit columnUnit = ColumnUnit.utf16CodeUnits})`
+- `close()` / `dispose()`
+
+### `Analyzer`
+
+- `applyEdit(LineEdit edit, {Budget? localBudget})` / `applyEdits(List<LineEdit> edits, {Budget? localBudget})`
+- `advanceHighlight(int targetLine, {Budget? budget})` / `advanceStructure(int targetLine, {Budget? budget})`
+- `queryHighlight(int startLine, int lineCount, {ColumnUnit columnUnit, HighlightMode mode, Budget? budget})`
+- `queryIndentGuides(int startLine, int lineCount, {Budget? budget})`
+- `queryBracketPairs(int startLine, int lineCount, {ColumnUnit columnUnit, Budget? budget})`
+- `findMatchingBracket(int line, int column, {ColumnUnit columnUnit, Budget? budget})`
+- `highlightFrontier` / `structureFrontier`
+- `close()` / `dispose()`
 
 ### `DocumentAnalyzer`
 
-- `analyze()`
-- `analyzeIncremental(TextRange range, String newText)`
-- `analyzeLineRange(LineRange visibleRange)`
-- `analyzeIncrementalInLineRange(TextRange range, String newText, LineRange visibleRange)`
-- `getHighlightSlice(LineRange visibleRange)`
-- `analyzeIndentGuides()`
-- `analyzeIndentGuidesInLineRange(LineRange visibleRange)`
-- `analyzeBracketPairs()`
-- `analyzeBracketPairsInLineRange(LineRange visibleRange)`
-
-## Result models
-
-### `DocumentHighlight`
-
-Full highlight result:
-
-```dart
-DocumentHighlight.lines -> List<LineHighlight>
-LineHighlight.spans -> List<TokenSpan>
-```
-
-### `DocumentHighlightSlice`
-
-Highlight result for a specified visible line range:
-
-```dart
-DocumentHighlightSlice.startLine
-DocumentHighlightSlice.totalLineCount
-DocumentHighlightSlice.lines
-```
-
-### `IndentGuideResult`
-
-Indent guide analysis result:
-
-```dart
-IndentGuideResult.startLine
-IndentGuideResult.guideLines
-IndentGuideResult.lineStates
-IndentGuideLine.column
-IndentGuideLine.startLine
-IndentGuideLine.endLine
-IndentGuideLine.continuesBefore
-IndentGuideLine.continuesAfter
-IndentGuideLine.branches
-LineScopeState.nestingLevel
-LineScopeState.scopeState
-LineScopeState.scopeColumn
-LineScopeState.indentLevel
-```
-
-### `BracketPairResult`
-
-Bracket pair analysis result for rainbow bracket rendering and partner lookup:
-
-```dart
-BracketPairResult.startLine
-BracketPairResult.totalLineCount
-BracketPairResult.lines
-LineBracketPairs.tokens
-BracketToken.range
-BracketToken.depth
-BracketToken.kind
-BracketToken.matchState
-BracketToken.partnerRange
-```
-
-### `TokenSpan`
-
-Each token span contains:
-
-- `range`
-- `styleId` when `inlineStyle == false`
-- `inlineStyle` when `inlineStyle == true`
-
-### `InlineStyle`
-
-Inline style contains:
-
-- `foreground`
-- `background`
-- `fontAttributes`
-- `isBold`
-- `isItalic`
-- `isStrikethrough`
+- `document` / `core`
+- `analyze({ColumnUnit columnUnit})`
+- `analyzeRange(LineRange range, {ColumnUnit columnUnit, HighlightMode mode, Budget? budget})`
+- `patchAndAnalyze(TextRange range, String newText, {ColumnUnit columnUnit})`
+- `patchAndAnalyzeRange(TextRange range, String newText, LineRange visibleRange, {ColumnUnit columnUnit, HighlightMode mode, Budget? budget})`
+- `analyzeIndentGuides({LineRange? range, Budget? budget})`
+- `analyzeBracketPairs({LineRange? range, ColumnUnit columnUnit, Budget? budget})`
+- `findMatchingBracket(int line, int column, {ColumnUnit columnUnit, Budget? budget})`
+- `close()` / `dispose()`
 
 ## Error handling
 
-- `compileSyntaxFromJson(...)` and `compileSyntaxFromFile(...)` throw `SyntaxCompileError` when syntax compilation fails
-- other native failures throw `SweetLineException`
+- `Engine.compileJson(...)` and `Engine.compileFile(...)` throw `SyntaxCompileError` with native `sl_error_t` codes when syntax compilation fails.
+- Other native errors throw `SweetLineException`.
 
 ## Lifecycle
 
-`HighlightEngine`, `Document`, `TextAnalyzer`, and `DocumentAnalyzer` own native resources. Call `close()` when each object is no longer needed; `dispose()` is an alias.
-
-For managed documents, close the analyzer, call `engine.removeDocument(uri)`, close the document, and finally close the engine.
-
-## Notes
-
-- `showIndex: true` makes `TextPosition.index` available in returned spans
-- `inlineStyle: true` returns inline color/font style instead of `styleId`
-- `analyzeLineRange(...)` analyzes enough lines from the current document state to satisfy the requested visible range
-- `createAnalyzerByFileName(...)` only works after loading syntax rules that declare matching `fileNames`, `fileSuffixes`, or `fileNamePatterns`
-- `createAnalyzerByFileName(...)` should be given a basename such as `main.dart`, `Dockerfile`, or `build.gradle.kts`
+`Engine`, `Document`, `Analyzer`, `DocumentAnalyzer`, and `CancelToken` own native resources. Call `close()` (or its alias `dispose()`) when each instance is no longer needed. Existing analyzers retain native ownership of their compiled syntaxes even if the `Engine` is closed first. Closing a `DocumentAnalyzer` closes its internal `Analyzer` without closing the caller-owned `Document`.

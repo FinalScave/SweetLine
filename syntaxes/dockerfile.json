@@ -7,6 +7,24 @@
     "any": "[\\S\\s]",
     "ident": "[A-Za-z_][A-Za-z0-9_]*"
   },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -24,13 +42,6 @@
       {
         "pattern": "(\\$)(${ident})",
         "styles": [1, "punctuation", 2, "variable"]
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ]
   },
@@ -66,12 +77,7 @@
         "state": "doubleString"
       },
       {
-        "pattern": "'",
-        "style": "string",
-        "state": "singleString"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["singleString", "lineComment"]
       },
       {
         "includes": ["urlRule", "bracedVariableRule", "simpleVariableRule"]
@@ -83,15 +89,6 @@
       {
         "pattern": "[\\[\\],=:\\\\]",
         "style": "punctuation"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ],
     "doubleString": [
@@ -112,18 +109,9 @@
         "style": "string"
       }
     ],
-    "singleString": [
-      {
-        "pattern": "'",
-        "style": "string",
-        "state": "default"
-      },
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ]
   }

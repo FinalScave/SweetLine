@@ -13,14 +13,16 @@ class CodeView extends StatefulWidget {
     required this.highlight,
     required this.indentGuides,
     required this.bracketPairs,
+    this.palette,
     this.placeholder = 'Select a file to highlight',
   });
 
   final HighlightTheme theme;
   final String sourceCode;
-  final DocumentHighlight? highlight;
+  final HighlightResult? highlight;
   final IndentGuideResult? indentGuides;
-  final BracketPairResult? bracketPairs;
+  final BracketResult? bracketPairs;
+  final StylePalette? palette;
   final String placeholder;
 
   @override
@@ -75,6 +77,7 @@ class _CodeViewState extends State<CodeView> {
           highlight: widget.highlight!,
           indentGuides: widget.indentGuides,
           bracketPairs: widget.bracketPairs,
+          palette: widget.palette,
           metrics: metrics,
         );
 
@@ -189,14 +192,16 @@ class _CodeViewPainter extends CustomPainter {
     required this.highlight,
     required this.indentGuides,
     required this.bracketPairs,
+    required this.palette,
     required this.metrics,
   });
 
   final HighlightTheme theme;
   final String sourceCode;
-  final DocumentHighlight highlight;
+  final HighlightResult highlight;
   final IndentGuideResult? indentGuides;
-  final BracketPairResult? bracketPairs;
+  final BracketResult? bracketPairs;
+  final StylePalette? palette;
   final _CodeViewMetrics metrics;
   static const List<Color> _bracketPalette = <Color>[
     Color(0xFF7DD3FC),
@@ -280,20 +285,19 @@ class _CodeViewPainter extends CustomPainter {
   void _drawCode(Canvas canvas, double codeOriginX) {
     for (var lineIndex = 0; lineIndex < metrics.lines.length; lineIndex++) {
       final lineText = metrics.lines[lineIndex];
-      final spans = lineIndex < highlight.lines.length
-          ? highlight.lines[lineIndex].spans
-          : const <TokenSpan>[];
+      final relativeLine = lineIndex - highlight.startLine;
+      final tokens = relativeLine >= 0 && relativeLine < highlight.lines.length
+          ? highlight.tokensOfLine(relativeLine)
+          : const <Token>[];
       final lineBrackets = _bracketLine(lineIndex);
 
       var x = codeOriginX;
       final y = metrics.verticalPadding + (lineIndex * metrics.lineHeight);
       var lastColumn = 0;
 
-      for (final span in spans) {
-        final startColumn = span.range.start.column;
-        final endColumn = span.range.start.line == span.range.end.line
-            ? math.min(span.range.end.column, lineText.length)
-            : lineText.length;
+      for (final token in tokens) {
+        final startColumn = token.start;
+        final endColumn = math.min(token.end, lineText.length);
 
         if (startColumn > lastColumn && lastColumn < lineText.length) {
           x = _paintTextSegmentWithBrackets(
@@ -309,7 +313,10 @@ class _CodeViewPainter extends CustomPainter {
         }
 
         if (startColumn < lineText.length && endColumn > startColumn) {
-          final segmentStyle = _segmentTextStyle(span);
+          final inlineStyle = palette?.hasInlineStyles == true
+              ? palette!.styleOf(token.styleId)
+              : null;
+          final segmentStyle = _segmentTextStyle(token, inlineStyle);
           final beforeX = x;
           x = _paintTextSegmentWithBrackets(
             canvas,
@@ -322,7 +329,7 @@ class _CodeViewPainter extends CustomPainter {
             lineBrackets,
           );
 
-          if (span.inlineStyle?.isStrikethrough ?? false) {
+          if (inlineStyle?.isStrikethrough ?? false) {
             final strikeY = y + (metrics.lineHeight * 0.58);
             canvas.drawLine(
               Offset(beforeX, strikeY),
@@ -334,7 +341,7 @@ class _CodeViewPainter extends CustomPainter {
           }
         }
 
-        lastColumn = endColumn;
+        lastColumn = math.max(lastColumn, endColumn);
       }
 
       if (lastColumn < lineText.length) {
@@ -352,7 +359,7 @@ class _CodeViewPainter extends CustomPainter {
     }
   }
 
-  LineBracketPairs? _bracketLine(int lineIndex) {
+  LineBrackets? _bracketLine(int lineIndex) {
     final lines = bracketPairs?.lines;
     if (lines == null || lines.isEmpty) {
       return null;
@@ -364,19 +371,18 @@ class _CodeViewPainter extends CustomPainter {
   }
 
   Color _bracketColor(BracketToken token) {
-    if (token.matchState == BracketMatchState.unmatched) {
+    if (token.state == BracketMatchState.unmatched) {
       return const Color(0xFFFF6B6B);
     }
     final color = _bracketPalette[token.depth.abs() % _bracketPalette.length];
-    if (token.matchState == BracketMatchState.unknown) {
+    if (token.state == BracketMatchState.unknown) {
       return color.withAlpha(170);
     }
     return color;
   }
 
-  TextStyle _segmentTextStyle(TokenSpan span) {
-    if (span.inlineStyle != null) {
-      final inlineStyle = span.inlineStyle!;
+  TextStyle _segmentTextStyle(Token token, Style? inlineStyle) {
+    if (inlineStyle != null) {
       var fontWeight = FontWeight.w400;
       var fontStyle = FontStyle.normal;
       if (inlineStyle.isBold) {
@@ -397,7 +403,7 @@ class _CodeViewPainter extends CustomPainter {
     }
 
     return metrics.textStyle.copyWith(
-      color: Color(theme.getColor(span.styleId)),
+      color: Color(theme.getColor(token.styleId)),
     );
   }
 
@@ -431,7 +437,7 @@ class _CodeViewPainter extends CustomPainter {
     double x,
     double y,
     TextStyle style,
-    LineBracketPairs? lineBrackets,
+    LineBrackets? lineBrackets,
   ) {
     final start = startColumn.clamp(0, lineText.length).toInt();
     final end = endColumn.clamp(start, lineText.length).toInt();
@@ -516,6 +522,7 @@ class _CodeViewPainter extends CustomPainter {
         oldDelegate.sourceCode != sourceCode ||
         oldDelegate.highlight != highlight ||
         oldDelegate.indentGuides != indentGuides ||
-        oldDelegate.bracketPairs != bracketPairs;
+        oldDelegate.bracketPairs != bracketPairs ||
+        oldDelegate.palette != palette;
   }
 }

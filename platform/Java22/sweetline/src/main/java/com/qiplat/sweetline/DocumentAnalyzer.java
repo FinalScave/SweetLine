@@ -1,306 +1,202 @@
 package com.qiplat.sweetline;
 
-import java.lang.foreign.Arena;
-import java.lang.foreign.MemorySegment;
-import java.util.ArrayList;
-
-import static java.lang.foreign.ValueLayout.JAVA_INT;
+import java.util.Objects;
 
 /**
- * Document highlight analyzer with incremental update support.
+ * Synchronous high-level facade combining a built-in {@link Document} with an incremental {@link Analyzer}.
  * <p>
- * Created via {@link HighlightEngine#loadDocument(Document)}.
- * Supports incremental re-analysis when document content changes.
- * Implements {@link AutoCloseable} for deterministic native resource release.
+ * Column-based operations default to {@link ColumnUnit#UTF16_CODE_UNITS} to match Java {@link String} indices.
+ * Closing a {@link DocumentAnalyzer} releases its underlying {@link Analyzer} without closing the {@link Document}.
  */
-public class DocumentAnalyzer implements AutoCloseable {
+public final class DocumentAnalyzer implements AutoCloseable {
 
-    private final MemorySegment handle;
-    private boolean closed = false;
+    private final Document document;
+    private final Analyzer core;
 
-    DocumentAnalyzer(MemorySegment handle) {
-        this.handle = handle;
+    DocumentAnalyzer(Document document, Analyzer core) {
+        this.document = Objects.requireNonNull(document, "document must not be null");
+        this.core = Objects.requireNonNull(core, "core must not be null");
     }
 
     /**
-     * Perform full highlight analysis on the managed document.
-     * Typically called once after initial document load.
-     *
-     * @return Highlight result for the entire document
+     * Highlights the entire document synchronously using UTF-16 code unit columns.
      */
-    public DocumentHighlight analyze() {
-        ensureOpen();
-        try {
-            MemorySegment resultPtr = (MemorySegment) SweetLineNative.sl_document_analyze.invoke(handle);
-            if (resultPtr.equals(MemorySegment.NULL)) {
-                return new DocumentHighlight();
-            }
-            try {
-                return BufferParser.readDocumentHighlight(resultPtr);
-            } finally {
-                SweetLineNative.sl_free_buffer.invoke(resultPtr);
-            }
-        } catch (Throwable e) {
-            throw new RuntimeException("Failed to analyze document", e);
-        }
+    public HighlightResult analyze() {
+        return analyze(ColumnUnit.UTF16_CODE_UNITS);
     }
 
     /**
-     * Perform highlight analysis for the specified visible line range.
-     *
-     * @param visibleRange Visible line range (startLine + lineCount)
-     * @return Highlight slice for the specified line range
+     * Highlights the entire document synchronously in the specified {@link ColumnUnit}.
      */
-    public DocumentHighlightSlice analyzeLineRange(LineRange visibleRange) {
-        ensureOpen();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment visibleSeg = arena.allocate(JAVA_INT, 2);
-            visibleSeg.setAtIndex(JAVA_INT, 0, visibleRange.startLine());
-            visibleSeg.setAtIndex(JAVA_INT, 1, visibleRange.lineCount());
-
-            MemorySegment resultPtr = (MemorySegment) SweetLineNative.sl_document_analyze_line_range
-                    .invoke(handle, visibleSeg);
-            if (resultPtr.equals(MemorySegment.NULL)) {
-                return new DocumentHighlightSlice(0, 0, new ArrayList<>());
-            }
-            try {
-                return BufferParser.readDocumentHighlightSlice(resultPtr);
-            } finally {
-                SweetLineNative.sl_free_buffer.invoke(resultPtr);
-            }
-        } catch (Throwable e) {
-            throw new RuntimeException("Failed to analyze document in line range", e);
-        }
+    public HighlightResult analyze(ColumnUnit columnUnit) {
+        Objects.requireNonNull(columnUnit, "columnUnit must not be null");
+        return core.queryHighlight(0, document.lineCount(), columnUnit, HighlightMode.EXACT, null);
     }
 
     /**
-     * Incrementally re-analyze based on a text change, returning highlight for the entire document.
-     *
-     * @param range   Change range (start/end line and column)
-     * @param newText The new text replacing the given range
-     * @return Highlight result for the entire document
+     * Highlights a specific line range synchronously using UTF-16 code unit columns in {@link HighlightMode#EXACT} mode.
      */
-    public DocumentHighlight analyzeIncremental(TextRange range, String newText) {
-        ensureOpen();
-        try (Arena arena = Arena.ofConfined()) {
-            // Pack changes_range: [startLine, startColumn, endLine, endColumn]
-            MemorySegment changesSeg = arena.allocate(JAVA_INT, 4);
-            changesSeg.setAtIndex(JAVA_INT, 0, range.start().line());
-            changesSeg.setAtIndex(JAVA_INT, 1, range.start().column());
-            changesSeg.setAtIndex(JAVA_INT, 2, range.end().line());
-            changesSeg.setAtIndex(JAVA_INT, 3, range.end().column());
-
-            MemorySegment textSeg = arena.allocateFrom(newText);
-            MemorySegment resultPtr = (MemorySegment) SweetLineNative.sl_document_analyze_incremental
-                    .invoke(handle, changesSeg, textSeg);
-            if (resultPtr.equals(MemorySegment.NULL)) {
-                return new DocumentHighlight();
-            }
-            try {
-                return BufferParser.readDocumentHighlight(resultPtr);
-            } finally {
-                SweetLineNative.sl_free_buffer.invoke(resultPtr);
-            }
-        } catch (Throwable e) {
-            throw new RuntimeException("Failed to analyze document incrementally", e);
-        }
+    public HighlightResult analyzeRange(LineRange range) {
+        return analyzeRange(range, ColumnUnit.UTF16_CODE_UNITS, HighlightMode.EXACT);
     }
 
     /**
-     * Incrementally re-analyze and return highlight slice for the specified visible line range.
-     *
-     * @param range        Change range (start/end line and column)
-     * @param newText      The new text replacing the given range
-     * @param visibleRange Visible line range (startLine + lineCount)
-     * @return Highlight slice for the specified line range
+     * Highlights a specific line range in the specified {@link ColumnUnit} using {@link HighlightMode#EXACT} mode.
      */
-    public DocumentHighlightSlice analyzeIncrementalInLineRange(TextRange range, String newText, LineRange visibleRange) {
-        ensureOpen();
-        try (Arena arena = Arena.ofConfined()) {
-            // Pack changes_range: [startLine, startColumn, endLine, endColumn]
-            MemorySegment changesSeg = arena.allocate(JAVA_INT, 4);
-            changesSeg.setAtIndex(JAVA_INT, 0, range.start().line());
-            changesSeg.setAtIndex(JAVA_INT, 1, range.start().column());
-            changesSeg.setAtIndex(JAVA_INT, 2, range.end().line());
-            changesSeg.setAtIndex(JAVA_INT, 3, range.end().column());
-
-            // Pack visible_range: [startLine, lineCount]
-            MemorySegment visibleSeg = arena.allocate(JAVA_INT, 2);
-            visibleSeg.setAtIndex(JAVA_INT, 0, visibleRange.startLine());
-            visibleSeg.setAtIndex(JAVA_INT, 1, visibleRange.lineCount());
-
-            MemorySegment textSeg = arena.allocateFrom(newText);
-            MemorySegment resultPtr = (MemorySegment) SweetLineNative.sl_document_analyze_incremental_in_line_range
-                    .invoke(handle, changesSeg, textSeg, visibleSeg);
-            if (resultPtr.equals(MemorySegment.NULL)) {
-                return new DocumentHighlightSlice(0, 0, new ArrayList<>());
-            }
-            try {
-                return BufferParser.readDocumentHighlightSlice(resultPtr);
-            } finally {
-                SweetLineNative.sl_free_buffer.invoke(resultPtr);
-            }
-        } catch (Throwable e) {
-            throw new RuntimeException("Failed to analyze document incrementally in line range", e);
-        }
+    public HighlightResult analyzeRange(LineRange range, ColumnUnit columnUnit) {
+        return analyzeRange(range, columnUnit, HighlightMode.EXACT);
     }
 
     /**
-     * Get highlight slice from the current cached result.
-     * Requires prior call to {@link #analyze()} or {@link #analyzeIncremental(TextRange, String)}.
-     *
-     * @param visibleRange Visible line range (startLine + lineCount)
-     * @return Highlight slice for the specified line range
+     * Highlights a specific line range with explicit {@link ColumnUnit} and {@link HighlightMode}.
      */
-    public DocumentHighlightSlice getHighlightSlice(LineRange visibleRange) {
-        ensureOpen();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment visibleSeg = arena.allocate(JAVA_INT, 2);
-            visibleSeg.setAtIndex(JAVA_INT, 0, visibleRange.startLine());
-            visibleSeg.setAtIndex(JAVA_INT, 1, visibleRange.lineCount());
-
-            MemorySegment resultPtr = (MemorySegment) SweetLineNative.sl_document_get_highlight_slice
-                    .invoke(handle, visibleSeg);
-            if (resultPtr.equals(MemorySegment.NULL)) {
-                return new DocumentHighlightSlice(0, 0, new ArrayList<>());
-            }
-            try {
-                return BufferParser.readDocumentHighlightSlice(resultPtr);
-            } finally {
-                SweetLineNative.sl_free_buffer.invoke(resultPtr);
-            }
-        } catch (Throwable e) {
-            throw new RuntimeException("Failed to get highlight slice", e);
-        }
+    public HighlightResult analyzeRange(LineRange range, ColumnUnit columnUnit, HighlightMode mode) {
+        Objects.requireNonNull(range, "range must not be null");
+        Objects.requireNonNull(columnUnit, "columnUnit must not be null");
+        Objects.requireNonNull(mode, "mode must not be null");
+        return core.queryHighlight(range.startLine(), range.lineCount(), columnUnit, mode, null);
     }
 
     /**
-     * Perform indent guide analysis on the managed document.
+     * Patches the underlying document and returns the updated full-document highlight using UTF-16 columns.
+     */
+    public HighlightResult patchAndAnalyze(Range range, String newText) {
+        return patchAndAnalyze(range, newText, ColumnUnit.UTF16_CODE_UNITS);
+    }
+
+    /**
+     * Patches the underlying document and returns the updated full-document highlight.
      *
-     * @return Indent guide analysis result
+     * @param range      half-open text range to replace
+     * @param newText    replacement text
+     * @param columnUnit column encoding of {@code range} and emitted tokens
+     * @return updated highlight result covering the full document
+     */
+    public HighlightResult patchAndAnalyze(Range range, String newText, ColumnUnit columnUnit) {
+        Objects.requireNonNull(range, "range must not be null");
+        Objects.requireNonNull(columnUnit, "columnUnit must not be null");
+        LineEdit edit = document.patch(range, newText, columnUnit);
+        core.applyEdit(edit, Budget.UNLIMITED);
+        return analyze(columnUnit);
+    }
+
+    /**
+     * Patches the underlying document and returns the updated highlight for {@code visibleRange} using UTF-16 columns.
+     */
+    public HighlightResult patchAndAnalyzeRange(Range range, String newText, LineRange visibleRange) {
+        return patchAndAnalyzeRange(range, newText, visibleRange, ColumnUnit.UTF16_CODE_UNITS);
+    }
+
+    /**
+     * Patches the underlying document and returns the updated highlight for {@code visibleRange}.
+     *
+     * @param range        half-open text range to replace
+     * @param newText      replacement text
+     * @param visibleRange visible viewport range to highlight after patching
+     * @param columnUnit   column encoding of {@code range} and emitted tokens
+     * @return updated highlight result for {@code visibleRange}
+     */
+    public HighlightResult patchAndAnalyzeRange(Range range, String newText, LineRange visibleRange,
+                                                ColumnUnit columnUnit) {
+        Objects.requireNonNull(range, "range must not be null");
+        Objects.requireNonNull(visibleRange, "visibleRange must not be null");
+        Objects.requireNonNull(columnUnit, "columnUnit must not be null");
+        LineEdit edit = document.patch(range, newText, columnUnit);
+        core.applyEdit(edit, Budget.UNLIMITED);
+        return analyzeRange(visibleRange, columnUnit, HighlightMode.EXACT);
+    }
+
+    /**
+     * Computes indent guides for the entire document.
      */
     public IndentGuideResult analyzeIndentGuides() {
-        ensureOpen();
-        try {
-            MemorySegment resultPtr = (MemorySegment) SweetLineNative.sl_document_analyze_indent_guides.invoke(handle);
-            if (resultPtr.equals(MemorySegment.NULL)) {
-                return new IndentGuideResult();
-            }
-            try {
-                return BufferParser.readIndentGuideResult(resultPtr);
-            } finally {
-                SweetLineNative.sl_free_buffer.invoke(resultPtr);
-            }
-        } catch (Throwable e) {
-            throw new RuntimeException("Failed to analyze indent guides", e);
-        }
+        return core.queryIndentGuides(0, document.lineCount(), null);
     }
 
     /**
-     * Perform indent guide analysis for the specified visible line range.
-     *
-     * @param visibleRange Visible line range (startLine + lineCount)
-     * @return Indent guide analysis result for the specified line range
+     * Computes indent guides for a specific line range.
      */
-    public IndentGuideResult analyzeIndentGuidesInLineRange(LineRange visibleRange) {
-        ensureOpen();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment visibleSeg = arena.allocate(JAVA_INT, 2);
-            visibleSeg.setAtIndex(JAVA_INT, 0, visibleRange.startLine());
-            visibleSeg.setAtIndex(JAVA_INT, 1, visibleRange.lineCount());
-
-            MemorySegment resultPtr = (MemorySegment) SweetLineNative.sl_document_analyze_indent_guides_in_line_range
-                    .invoke(handle, visibleSeg);
-            if (resultPtr.equals(MemorySegment.NULL)) {
-                return new IndentGuideResult();
-            }
-            try {
-                return BufferParser.readIndentGuideResult(resultPtr);
-            } finally {
-                SweetLineNative.sl_free_buffer.invoke(resultPtr);
-            }
-        } catch (Throwable e) {
-            throw new RuntimeException("Failed to analyze indent guides in line range", e);
-        }
+    public IndentGuideResult analyzeIndentGuides(LineRange range) {
+        Objects.requireNonNull(range, "range must not be null");
+        return core.queryIndentGuides(range.startLine(), range.lineCount(), null);
     }
 
     /**
-     * Perform bracket pair analysis on the managed document.
-     *
-     * @return Bracket pair analysis result
+     * Computes bracket pairs for the entire document using UTF-16 code unit columns.
      */
-    public BracketPairResult analyzeBracketPairs() {
-        ensureOpen();
-        try {
-            MemorySegment resultPtr = (MemorySegment) SweetLineNative.sl_document_analyze_bracket_pairs.invoke(handle);
-            if (resultPtr.equals(MemorySegment.NULL)) {
-                return new BracketPairResult();
-            }
-            try {
-                return BufferParser.readBracketPairResult(resultPtr);
-            } finally {
-                SweetLineNative.sl_free_buffer.invoke(resultPtr);
-            }
-        } catch (Throwable e) {
-            throw new RuntimeException("Failed to analyze bracket pairs", e);
-        }
+    public BracketResult analyzeBracketPairs() {
+        return analyzeBracketPairs(ColumnUnit.UTF16_CODE_UNITS);
     }
 
     /**
-     * Perform bracket pair analysis for the specified visible line range.
-     *
-     * @param visibleRange Visible line range (startLine + lineCount)
-     * @return Bracket pair analysis result for the specified line range
+     * Computes bracket pairs for the entire document in the specified {@link ColumnUnit}.
      */
-    public BracketPairResult analyzeBracketPairsInLineRange(LineRange visibleRange) {
-        ensureOpen();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment visibleSeg = arena.allocate(JAVA_INT, 2);
-            visibleSeg.setAtIndex(JAVA_INT, 0, visibleRange.startLine());
-            visibleSeg.setAtIndex(JAVA_INT, 1, visibleRange.lineCount());
+    public BracketResult analyzeBracketPairs(ColumnUnit columnUnit) {
+        Objects.requireNonNull(columnUnit, "columnUnit must not be null");
+        return core.queryBracketPairs(0, document.lineCount(), columnUnit, null);
+    }
 
-            MemorySegment resultPtr = (MemorySegment) SweetLineNative.sl_document_analyze_bracket_pairs_in_line_range
-                    .invoke(handle, visibleSeg);
-            if (resultPtr.equals(MemorySegment.NULL)) {
-                return new BracketPairResult();
-            }
-            try {
-                return BufferParser.readBracketPairResultSlice(resultPtr);
-            } finally {
-                SweetLineNative.sl_free_buffer.invoke(resultPtr);
-            }
-        } catch (Throwable e) {
-            throw new RuntimeException("Failed to analyze bracket pairs in line range", e);
-        }
+    /**
+     * Computes bracket pairs for a specific line range using UTF-16 code unit columns.
+     */
+    public BracketResult analyzeBracketPairs(LineRange range) {
+        return analyzeBracketPairs(range, ColumnUnit.UTF16_CODE_UNITS, null);
+    }
+
+    /**
+     * Computes bracket pairs for a specific line range in the specified {@link ColumnUnit}.
+     */
+    public BracketResult analyzeBracketPairs(LineRange range, ColumnUnit columnUnit) {
+        return analyzeBracketPairs(range, columnUnit, null);
+    }
+
+    /**
+     * Computes bracket pairs for a specific line range with explicit {@link ColumnUnit} and optional {@link Budget}.
+     */
+    public BracketResult analyzeBracketPairs(LineRange range, ColumnUnit columnUnit, Budget budget) {
+        Objects.requireNonNull(range, "range must not be null");
+        Objects.requireNonNull(columnUnit, "columnUnit must not be null");
+        return core.queryBracketPairs(range.startLine(), range.lineCount(), columnUnit, budget);
+    }
+
+    /**
+     * Finds the matching partner bracket at {@code (line, column)} using UTF-16 columns, or returns {@code null}.
+     */
+    public BracketMatch findMatchingBracket(int line, int column) {
+        return findMatchingBracket(line, column, ColumnUnit.UTF16_CODE_UNITS);
+    }
+
+    /**
+     * Finds the matching partner bracket at {@code (line, column)} in the specified {@link ColumnUnit}, or returns {@code null}.
+     */
+    public BracketMatch findMatchingBracket(int line, int column, ColumnUnit columnUnit) {
+        Objects.requireNonNull(columnUnit, "columnUnit must not be null");
+        return core.findMatchingBracket(line, column, columnUnit, null);
+    }
+
+    /**
+     * Returns the underlying {@link Document}.
+     */
+    public Document document() {
+        return document;
+    }
+
+    /**
+     * Returns the underlying incremental {@link Analyzer}.
+     */
+    public Analyzer core() {
+        return core;
+    }
+
+    /**
+     * Returns {@code true} if this analyzer has been closed.
+     */
+    public boolean isClosed() {
+        return core.isClosed();
     }
 
     @Override
     public void close() {
-        if (!closed) {
-            closed = true;
-            try {
-                int errorCode = (int) SweetLineNative.sl_free_document_analyzer.invoke(handle);
-                if (errorCode != 0) {
-                    throw new IllegalStateException("Native error code: " + errorCode);
-                }
-            } catch (Throwable e) {
-                throw new RuntimeException("Failed to free document analyzer", e);
-            }
-        }
-    }
-
-    @Override
-    protected void finalize() throws Throwable {
-        try {
-            close();
-        } finally {
-            super.finalize();
-        }
-    }
-
-    private void ensureOpen() {
-        if (closed) {
-            throw new IllegalStateException("DocumentAnalyzer is already closed");
-        }
+        core.close();
     }
 }

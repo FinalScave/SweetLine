@@ -1,13 +1,13 @@
 #include <catch2/catch_amalgamated.hpp>
-#include "sweetline/highlight.h"
+#include "sweetline/sweetline.h"
 #include "test_helpers.h"
 
 using namespace NS_SWEETLINE;
 using namespace NS_SWEETLINE_TEST;
 
 TEST_CASE("Host syntaxes keep every embedded importSyntax state active") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(R"JSON(
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileJson(R"JSON(
 {
   "name": "embedded-alpha",
   "fileSuffixes": [".alpha"],
@@ -18,7 +18,7 @@ TEST_CASE("Host syntaxes keep every embedded importSyntax state active") {
   }
 }
 )JSON"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(R"JSON(
+  REQUIRE_NOTHROW(engine->compileJson(R"JSON(
 {
   "name": "embedded-beta",
   "fileSuffixes": [".beta"],
@@ -29,7 +29,7 @@ TEST_CASE("Host syntaxes keep every embedded importSyntax state active") {
   }
 }
 )JSON"));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(R"JSON(
+  REQUIRE_NOTHROW(engine->compileJson(R"JSON(
 {
   "name": "embedded-host",
   "fileSuffixes": [".embed"],
@@ -71,17 +71,14 @@ TEST_CASE("Host syntaxes keep every embedded importSyntax state active") {
 )JSON"));
 
   constexpr int32_t kKeyword = 1;
-
-  SharedPtr<TextAnalyzer> host = engine->createAnalyzerBySyntaxName("embedded-host");
-  REQUIRE(host != nullptr);
-  SharedPtr<DocumentHighlight> highlight = host->analyzeText(
+  HighlightResult highlight = engine->highlightText("embedded-host",
     "```alpha\n"
     "alpha\n"
     "```\n"
     "```beta\n"
     "beta\n"
     "```\n");
-  REQUIRE(highlight != nullptr);
-  CHECK(styleAtColumn(highlight->lines[1], 0) == kKeyword);
-  CHECK(styleAtColumn(highlight->lines[4], 0) == kKeyword);
+  REQUIRE(highlight.lines.size() >= 6);
+  CHECK(styleAtColumn(highlight, 1, 0) == kKeyword);
+  CHECK(styleAtColumn(highlight, 4, 0) == kKeyword);
 }

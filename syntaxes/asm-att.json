@@ -6,21 +6,124 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "mov", "movb", "movw", "movl", "movq", "movabs", "movsx", "movsxb", "movsxw", "movsxl",
+        "movzx", "movzxb", "movzxw", "movzxl", "lea", "leab", "leaw", "leal", "leaq", "xchg",
+        "cmpxchg", "cmpxchg8b", "cmpxchg16b"
+      ]
+    },
+    "keyword2": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "add", "addb", "addw", "addl", "addq", "sub", "subb", "subw", "subl", "subq", "mul",
+        "imul", "imulb", "imulw", "imull", "imulq", "div", "idiv", "inc", "incb", "incw", "incl",
+        "incq", "dec", "decb", "decw", "decl", "decq", "neg", "adc", "sbb"
+      ]
+    },
+    "keyword3": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "and", "andb", "andw", "andl", "andq", "or", "orb", "orw", "orl", "orq", "xor", "xorb",
+        "xorw", "xorl", "xorq", "not", "notb", "notw", "notl", "notq", "shl", "shlb", "shlw",
+        "shll", "shlq", "shr", "shrb", "shrw", "shrl", "shrq", "sal", "sar", "rol", "ror", "rcl",
+        "rcr"
+      ]
+    },
+    "keyword4": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "push", "pushw", "pushl", "pushq", "pop", "popw", "popl", "popq", "pushad", "popad",
+        "pushfd", "popfd", "pushfq", "popfq"
+      ]
+    },
+    "keyword5": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "jmp", "je", "jne", "jz", "jnz", "jg", "jge", "jl", "jle", "ja", "jae", "jb", "jbe",
+        "jo", "jno", "js", "jns", "jc", "jnc", "jp", "jnp", "jcxz", "jecxz", "jrcxz"
+      ]
+    },
+    "keyword6": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "call", "ret", "retq", "lret", "iret", "iretl", "iretq", "loop", "loope", "loopne",
+        "loopz", "loopnz"
+      ]
+    },
+    "keyword7": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "cmp", "cmpb", "cmpw", "cmpl", "cmpq", "test", "testb", "testw", "testl", "testq", "nop",
+        "cpuid", "pause", "lfence", "mfence", "sfence"
+      ]
+    },
+    "keyword8": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "int", "int3", "into", "bound", "enter", "leave", "syscall", "sysenter", "sysexit",
+        "sysret"
+      ]
+    },
+    "keyword9": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "in", "inb", "inw", "inl", "out", "outb", "outw", "outl", "ins", "insb", "insw", "insl",
+        "outs", "outsb", "outsw", "outsl"
+      ]
+    },
+    "keyword10": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "lods", "lodsb", "lodsw", "lodsl", "lodsq", "stos", "stosb", "stosw", "stosl", "stosq",
+        "movs", "movsb", "movsw", "movsl", "movsq", "cmps", "cmpsb", "cmpsw", "cmpsl", "cmpsq",
+        "scas", "scasb", "scasw", "scasl", "scasq"
+      ]
+    },
+    "keyword11": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["rep", "repe", "repz", "repne", "repnz", "lock", "wait"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment"
+    }
+  ],
   "fragments": {
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ],
     "singleQuotedStringRule": [
       {
         "pattern": "(')((?:[^'\\\\]|\\\\.)*)(')",
@@ -32,9 +135,7 @@
   "states": {
     "default": [
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
+        "useDelimited": "blockComment"
       },
       {
         "pattern": "(?m)^\\s*((?:\\.[A-Za-z_][A-Za-z0-9_]*|[0-9]+|${identifier}(?:\\.${identifier})*))(\\s*:)",
@@ -57,48 +158,7 @@
         "styles": [1, "punctuation", 2, "preprocessor"]
       },
       {
-        "pattern": "(?i)\\b(mov|movb|movw|movl|movq|movabs|movsx|movsxb|movsxw|movsxl|movzx|movzxb|movzxw|movzxl|lea|leab|leaw|leal|leaq|xchg|cmpxchg|cmpxchg8b|cmpxchg16b)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(add|addb|addw|addl|addq|sub|subb|subw|subl|subq|mul|imul|imulb|imulw|imull|imulq|div|idiv|inc|incb|incw|incl|incq|dec|decb|decw|decl|decq|neg|adc|sbb)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(and|andb|andw|andl|andq|or|orb|orw|orl|orq|xor|xorb|xorw|xorl|xorq|not|notb|notw|notl|notq|shl|shlb|shlw|shll|shlq|shr|shrb|shrw|shrl|shrq|sal|sar|rol|ror|rcl|rcr)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(push|pushw|pushl|pushq|pop|popw|popl|popq|pushad|popad|pushfd|popfd|pushfq|popfq)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(jmp|je|jne|jz|jnz|jg|jge|jl|jle|ja|jae|jb|jbe|jo|jno|js|jns|jc|jnc|jp|jnp|jcxz|jecxz|jrcxz)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(call|ret|retq|lret|iret|iretl|iretq|loop|loope|loopne|loopz|loopnz)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(cmp|cmpb|cmpw|cmpl|cmpq|test|testb|testw|testl|testq|nop|cpuid|pause|lfence|mfence|sfence)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(int|int3|into|bound|enter|leave|syscall|sysenter|sysexit|sysret)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(in|inb|inw|inl|out|outb|outw|outl|ins|insb|insw|insl|outs|outsb|outsw|outsl)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(lods|lodsb|lodsw|lodsl|lodsq|stos|stosb|stosw|stosl|stosq|movs|movsb|movsw|movsl|movsq|cmps|cmpsb|cmpsw|cmpsl|cmpsq|scas|scasb|scasw|scasl|scasq)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(rep|repe|repz|repne|repnz|lock|wait)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": ["keyword", "keyword2", "keyword3", "keyword4", "keyword5", "keyword6", "keyword7", "keyword8", "keyword9", "keyword10", "keyword11"]
       },
       {
         "pattern": "(?i)\\b(cld|std|cli|sti|clc|stc|cmc|lahf|sahf|set\\w+)\\b",
@@ -173,7 +233,10 @@
         "style": "number"
       },
       {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule"]
+        "useDelimited": "doubleString"
+      },
+      {
+        "include": "singleQuotedStringRule"
       },
       {
         "pattern": "[+\\-*/=&<>!~|^@]",
@@ -184,18 +247,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
-      }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
+        "useDelimited": "lineComment"
       }
     ],
     "stringContent": [
@@ -206,12 +258,6 @@
       {
         "pattern": "${any}",
         "style": "string"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

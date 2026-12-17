@@ -7,28 +7,87 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
-  "fragments": {
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
+  "keywords": {
+    "keyword": [
+      "public", "private", "protected", "static", "final", "super", "interface", "abstract",
+      "synthetic", "annotation", "enum", "native", "synchronized", "bridge", "varargs", "strict",
+      "volatile", "transient", "open", "transitive", "mandated", "deprecated", "identity",
+      "value"
     ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ]
+    "keyword2": {
+      "style": "keyword",
+      "words": [
+        "package", "class", "interface", "module", "const", "Field", "Method", "InnerClass",
+        "BootstrapMethod", "NestHost", "NestMembers", "Signature", "Record", "Component",
+        "PermittedSubclasses", "SourceFile", "EnclosingMethod", "SourceDebugExtension",
+        "LoadableDescriptors", "StackMapTable", "StackMap", "LineTable", "LocalVariables",
+        "LocalVariableTypes", "extends", "implements", "throws", "stack", "locals", "version",
+        "requires", "exports", "opens", "uses", "provides", "to", "with", "of", "line", "Start",
+        "Slot", "Name", "Descriptor", "number_of_entries", "frame_type", "entry_type",
+        "offset_delta", "offset", "stack_map", "locals_map", "unset_fields", "Arguments", "bits",
+        "default", "this_class", "super_class"
+      ]
+    },
+    "builtin": [
+      "Utf8", "Asciz", "Integer", "int", "Byte", "byte", "Char", "char", "Short", "short",
+      "Boolean", "boolean", "Float", "float", "Long", "long", "Double", "double", "Class",
+      "class", "String", "string", "Field", "Fieldref", "Method", "Methodref", "InterfaceMethod",
+      "InterfaceMethodref", "NameAndType", "MethodHandle", "MethodType", "Dynamic",
+      "InvokeDynamic", "Module", "Package"
+    ],
+    "builtin2": {
+      "style": "builtin",
+      "words": [
+        "REF_getField", "REF_getStatic", "REF_putField", "REF_putStatic", "REF_invokeVirtual",
+        "REF_invokeStatic", "REF_invokeSpecial", "REF_newInvokeSpecial", "REF_invokeInterface"
+      ]
+    },
+    "builtin3": {
+      "style": "builtin",
+      "words": [
+        "true", "false", "null", "Inf", "Infinity", "NaN", "same", "stack1", "stack1_ex",
+        "same_ex", "append", "full", "chop1", "chop2", "chop3", "early_larval", "ARRAY",
+        "INNER_TYPE", "WILDCARD", "TYPE_ARGUMENT", "TYPEPARAM", "SUPERTYPE", "TYPEPARAM_BOUND",
+        "EMPTY", "METHODPARAM", "EXCEPTION", "LOCALVAR", "CATCH", "OFFSET", "TYPEARG",
+        "CLASS_TYPE_PARAMETER", "METHOD_TYPE_PARAMETER", "CLASS_EXTENDS",
+        "CLASS_TYPE_PARAMETER_BOUND", "METHOD_TYPE_PARAMETER_BOUND", "FIELD", "METHOD_RETURN",
+        "METHOD_RECEIVER", "METHOD_FORMAL_PARAMETER", "THROWS", "LOCAL_VARIABLE",
+        "RESOURCE_VARIABLE", "EXCEPTION_PARAM", "INSTANCEOF", "NEW",
+        "CONSTRUCTOR_REFERENCE_RECEIVER", "METHOD_REFERENCE_RECEIVER", "CAST",
+        "CONSTRUCTOR_INVOCATION_TYPE_ARGUMENT", "METHOD_INVOCATION_TYPE_ARGUMENT",
+        "CONSTRUCTOR_REFERENCE_TYPE_ARGUMENT", "METHOD_REFERENCE_TYPE_ARGUMENT"
+      ]
+    }
   },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment"
+    }
+  ],
   "states": {
     "default": [
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
+        "useDelimited": "blockComment"
       },
       {
         "pattern": "(?m)^\\s*(package)(\\s+)(${qualifiedIdentifier})(\\s*;)",
@@ -71,24 +130,7 @@
         "styles": [1, "punctuation", 2, "variable", 3, "punctuation"]
       },
       {
-        "pattern": "\\b(public|private|protected|static|final|super|interface|abstract|synthetic|annotation|enum|native|synchronized|bridge|varargs|strict|volatile|transient|open|transitive|mandated|deprecated|identity|value)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(package|class|interface|module|const|Field|Method|InnerClass|BootstrapMethod|NestHost|NestMembers|Signature|Record|Component|PermittedSubclasses|SourceFile|EnclosingMethod|SourceDebugExtension|LoadableDescriptors|StackMapTable|StackMap|LineTable|LocalVariables|LocalVariableTypes|extends|implements|throws|stack|locals|version|requires|exports|opens|uses|provides|to|with|of|line|Start|Slot|Name|Descriptor|number_of_entries|frame_type|entry_type|offset_delta|offset|stack_map|locals_map|unset_fields|Arguments|bits|default|this_class|super_class)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(Utf8|Asciz|Integer|int|Byte|byte|Char|char|Short|short|Boolean|boolean|Float|float|Long|long|Double|double|Class|class|String|string|Field|Fieldref|Method|Methodref|InterfaceMethod|InterfaceMethodref|NameAndType|MethodHandle|MethodType|Dynamic|InvokeDynamic|Module|Package)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(REF_getField|REF_getStatic|REF_putField|REF_putStatic|REF_invokeVirtual|REF_invokeStatic|REF_invokeSpecial|REF_newInvokeSpecial|REF_invokeInterface)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(true|false|null|Inf|Infinity|NaN|same|stack1|stack1_ex|same_ex|append|full|chop1|chop2|chop3|early_larval|ARRAY|INNER_TYPE|WILDCARD|TYPE_ARGUMENT|TYPEPARAM|SUPERTYPE|TYPEPARAM_BOUND|EMPTY|METHODPARAM|EXCEPTION|LOCALVAR|CATCH|OFFSET|TYPEARG|CLASS_TYPE_PARAMETER|METHOD_TYPE_PARAMETER|CLASS_EXTENDS|CLASS_TYPE_PARAMETER_BOUND|METHOD_TYPE_PARAMETER_BOUND|FIELD|METHOD_RETURN|METHOD_RECEIVER|METHOD_FORMAL_PARAMETER|THROWS|LOCAL_VARIABLE|RESOURCE_VARIABLE|EXCEPTION_PARAM|INSTANCEOF|NEW|CONSTRUCTOR_REFERENCE_RECEIVER|METHOD_REFERENCE_RECEIVER|CAST|CONSTRUCTOR_INVOCATION_TYPE_ARGUMENT|METHOD_INVOCATION_TYPE_ARGUMENT|CONSTRUCTOR_REFERENCE_TYPE_ARGUMENT|METHOD_REFERENCE_TYPE_ARGUMENT)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["keyword", "keyword2", "builtin", "builtin2", "builtin3"]
       },
       {
         "pattern": "\\b[vp][0-9]+\\b",
@@ -99,41 +141,14 @@
         "style": "number"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "[()\\[\\]{};:.,=]",
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
-      }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "stringContent": [
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "pattern": "${any}",
-        "style": "comment"
+        "useDelimited": "lineComment"
       }
     ]
   }

@@ -16,6 +16,64 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": ["and", "or", "not", "only"],
+    "jinjaExpressionContentKeyword": {
+      "style": "keyword",
+      "words": [
+        "if", "elif", "else", "for", "in", "recursive", "is", "not", "and", "or", "as",
+        "without", "context"
+      ]
+    },
+    "builtin": ["true", "false", "none", "loop", "super", "self", "caller", "namespace"],
+    "jinjaStatementContentKeyword": {
+      "style": "keyword",
+      "words": [
+        "if", "elif", "else", "endif", "for", "endfor", "in", "recursive", "block", "endblock",
+        "extends", "include", "import", "from", "macro", "endmacro", "call", "endcall", "set",
+        "endset", "filter", "endfilter", "with", "endwith", "trans", "endtrans", "pluralize",
+        "autoescape", "endautoescape", "raw", "endraw", "do", "break", "continue", "is", "not",
+        "and", "or", "as", "without", "context", "scoped", "required"
+      ]
+    }
+  },
+  "delimited": [
+    {
+      "name": "htmlComment",
+      "kind": "blockComment",
+      "start": "<!--",
+      "end": "-->",
+      "multiLine": true,
+      "style": "comment"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -47,70 +105,6 @@
         "pattern": "(\\{%-?)(.*?)(-?%\\})",
         "styles": [1, "punctuation", 3, "punctuation"],
         "subStates": [2, "jinjaStatementContent"]
-      }
-    ],
-    "multilineDefaultTemplateRules": [
-      {
-        "pattern": "(\\{#)(.*)$",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "jinjaCommentDefault"
-      },
-      {
-        "pattern": "(\\{\\{[-+]?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaExpressionContent"],
-        "state": "jinjaExpressionDefault"
-      },
-      {
-        "pattern": "(\\{%-?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaStatementContent"],
-        "state": "jinjaStatementDefault"
-      }
-    ],
-    "multilineQuotedAttrTemplateRules": [
-      {
-        "pattern": "(\\{#)(.*)$",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "jinjaCommentQuotedAttr"
-      },
-      {
-        "pattern": "(\\{\\{[-+]?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaExpressionContent"],
-        "state": "jinjaExpressionQuotedAttr"
-      },
-      {
-        "pattern": "(\\{%-?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaStatementContent"],
-        "state": "jinjaStatementQuotedAttr"
-      }
-    ],
-    "multilineScriptTemplateRules": [
-      {
-        "pattern": "(\\{#)(.*)$",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "jinjaCommentScriptContent"
-      },
-      {
-        "pattern": "(\\{\\{[-+]?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaExpressionContent"],
-        "state": "jinjaExpressionScriptContent"
-      },
-      {
-        "pattern": "(\\{%-?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaStatementContent"],
-        "state": "jinjaStatementScriptContent"
-      }
-    ],
-    "styleCssSameLineCommentRule": [
-      {
-        "pattern": "(/\\*)(.*?)(\\*/)",
-        "styles": [1, "comment", 3, "comment"],
-        "subStates": [2, "styleCssCommentContent"]
       }
     ],
     "styleCssSelectorRules": [
@@ -196,120 +190,6 @@
         "style": "punctuation"
       }
     ],
-    "multilineStyleCssDefaultTemplateRules": [
-      {
-        "pattern": "(\\{#)(.*)$",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleCssJinjaCommentDefault"
-      },
-      {
-        "pattern": "(\\{\\{[-+]?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaExpressionContent"],
-        "state": "styleCssJinjaExpressionDefault"
-      },
-      {
-        "pattern": "(\\{%-?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaStatementContent"],
-        "state": "styleCssJinjaStatementDefault"
-      }
-    ],
-    "multilineStyleCssValueTemplateRules": [
-      {
-        "pattern": "(\\{#)(.*)$",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleCssJinjaCommentValue"
-      },
-      {
-        "pattern": "(\\{\\{[-+]?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaExpressionContent"],
-        "state": "styleCssJinjaExpressionValue"
-      },
-      {
-        "pattern": "(\\{%-?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaStatementContent"],
-        "state": "styleCssJinjaStatementValue"
-      }
-    ],
-    "multilineStyleCssDoubleStringDefaultTemplateRules": [
-      {
-        "pattern": "(\\{#)(.*)$",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleCssJinjaCommentDoubleStringDefault"
-      },
-      {
-        "pattern": "(\\{\\{[-+]?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaExpressionContent"],
-        "state": "styleCssJinjaExpressionDoubleStringDefault"
-      },
-      {
-        "pattern": "(\\{%-?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaStatementContent"],
-        "state": "styleCssJinjaStatementDoubleStringDefault"
-      }
-    ],
-    "multilineStyleCssSingleStringDefaultTemplateRules": [
-      {
-        "pattern": "(\\{#)(.*)$",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleCssJinjaCommentSingleStringDefault"
-      },
-      {
-        "pattern": "(\\{\\{[-+]?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaExpressionContent"],
-        "state": "styleCssJinjaExpressionSingleStringDefault"
-      },
-      {
-        "pattern": "(\\{%-?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaStatementContent"],
-        "state": "styleCssJinjaStatementSingleStringDefault"
-      }
-    ],
-    "multilineStyleCssDoubleStringValueTemplateRules": [
-      {
-        "pattern": "(\\{#)(.*)$",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleCssJinjaCommentDoubleStringValue"
-      },
-      {
-        "pattern": "(\\{\\{[-+]?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaExpressionContent"],
-        "state": "styleCssJinjaExpressionDoubleStringValue"
-      },
-      {
-        "pattern": "(\\{%-?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaStatementContent"],
-        "state": "styleCssJinjaStatementDoubleStringValue"
-      }
-    ],
-    "multilineStyleCssSingleStringValueTemplateRules": [
-      {
-        "pattern": "(\\{#)(.*)$",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleCssJinjaCommentSingleStringValue"
-      },
-      {
-        "pattern": "(\\{\\{[-+]?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaExpressionContent"],
-        "state": "styleCssJinjaExpressionSingleStringValue"
-      },
-      {
-        "pattern": "(\\{%-?)(.*)$",
-        "styles": [1, "punctuation"],
-        "subStates": [2, "jinjaStatementContent"],
-        "state": "styleCssJinjaStatementSingleStringValue"
-      }
-    ],
     "inlineTemplateRules": [
       {
         "include": "jinjaInlineCommentRule"
@@ -320,6 +200,25 @@
       {
         "include": "jinjaStatementRule"
       }
+    ],
+    "multilineTemplateRules": [
+      {
+        "pattern": "(\\{#)(.*)$",
+        "styles": [1, "comment", 2, "comment"],
+        "push": "jinjaComment"
+      },
+      {
+        "pattern": "(\\{\\{[-+]?)(.*)$",
+        "styles": [1, "punctuation"],
+        "subStates": [2, "jinjaExpressionContent"],
+        "push": "jinjaExpression"
+      },
+      {
+        "pattern": "(\\{%-?)(.*)$",
+        "styles": [1, "punctuation"],
+        "subStates": [2, "jinjaStatementContent"],
+        "push": "jinjaStatement"
+      }
     ]
   },
   "states": {
@@ -329,9 +228,7 @@
         "styles": [1, "punctuation", 2, "keyword", 3, "string", 4, "punctuation"]
       },
       {
-        "pattern": "<!--",
-        "style": "comment",
-        "state": "htmlComment"
+        "useDelimited": "htmlComment"
       },
       {
         "pattern": "(\\{%-?)(\\s*raw\\b.*?)(-?%\\})",
@@ -343,7 +240,7 @@
         "include": "inlineTemplateRules"
       },
       {
-        "include": "multilineDefaultTemplateRules"
+        "include": "multilineTemplateRules"
       },
       {
         "pattern": "(<)(script)(?:\\s[^>]*)?(>)",
@@ -397,7 +294,7 @@
         "include": "inlineTemplateRules"
       },
       {
-        "include": "multilineQuotedAttrTemplateRules"
+        "include": "multilineTemplateRules"
       },
       {
         "include": "urlRule"
@@ -408,31 +305,6 @@
       {
         "pattern": "${any}",
         "style": "string"
-      }
-    ],
-    "htmlComment": [
-      {
-        "pattern": "-->",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "jinjaCommentDefault": [
-      {
-        "pattern": "(.*?)(#\\})",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "default"
-      },
-      {
-        "pattern": "${any}+",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "jinjaCommentDefault"
       }
     ],
     "rawBlockContent": [
@@ -460,7 +332,7 @@
         "include": "inlineTemplateRules"
       },
       {
-        "include": "multilineScriptTemplateRules"
+        "include": "multilineTemplateRules"
       },
       {
         "importSyntax": "javascript"
@@ -473,28 +345,23 @@
         "state": "default"
       },
       {
-        "include": "styleCssSameLineCommentRule"
-      },
-      {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "styleCssBlockCommentDefault"
+        "useDelimited": "blockComment"
       },
       {
         "pattern": "\"",
         "style": "string",
-        "state": "styleCssDoubleStringDefault"
+        "push": "styleCssDoubleString"
       },
       {
         "pattern": "'",
         "style": "string",
-        "state": "styleCssSingleStringDefault"
+        "push": "styleCssSingleString"
       },
       {
         "include": "inlineTemplateRules"
       },
       {
-        "include": "multilineStyleCssDefaultTemplateRules"
+        "include": "multilineTemplateRules"
       },
       {
         "pattern": "(@property)${whiteSpace}+(${customProperty})",
@@ -537,8 +404,7 @@
         "styles": [1, "punctuation", 2, "string"]
       },
       {
-        "pattern": "\\b(?:and|or|not|only)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "pattern": "(\\[)${whiteSpace}*(${customProperty}|${ident})",
@@ -577,28 +443,23 @@
     ],
     "styleCssValue": [
       {
-        "include": "styleCssSameLineCommentRule"
-      },
-      {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "styleCssBlockCommentValue"
+        "useDelimited": "blockComment"
       },
       {
         "pattern": "\"",
         "style": "string",
-        "state": "styleCssDoubleStringValue"
+        "push": "styleCssDoubleString"
       },
       {
         "pattern": "'",
         "style": "string",
-        "state": "styleCssSingleStringValue"
+        "push": "styleCssSingleString"
       },
       {
         "include": "inlineTemplateRules"
       },
       {
-        "include": "multilineStyleCssValueTemplateRules"
+        "include": "multilineTemplateRules"
       },
       {
         "pattern": ";",
@@ -617,514 +478,16 @@
         "onLineEndState": "styleCssValue"
       }
     ],
-    "styleCssCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "styleCssBlockCommentDefault": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "styleContent"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "styleCssBlockCommentDefault"
-      }
-    ],
-    "styleCssBlockCommentValue": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "styleCssValue"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "styleCssBlockCommentValue"
-      }
-    ],
-    "styleCssDoubleStringDefault": [
-      {
-        "pattern": "\"",
-        "style": "string",
-        "state": "styleContent"
-      },
-      {
-        "include": "inlineTemplateRules"
-      },
-      {
-        "include": "multilineStyleCssDoubleStringDefaultTemplateRules"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\(?:\\r?\\n|.)",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      },
-      {
-        "onLineEndState": "styleCssDoubleStringDefault"
-      }
-    ],
-    "styleCssSingleStringDefault": [
-      {
-        "pattern": "'",
-        "style": "string",
-        "state": "styleContent"
-      },
-      {
-        "include": "inlineTemplateRules"
-      },
-      {
-        "include": "multilineStyleCssSingleStringDefaultTemplateRules"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\(?:\\r?\\n|.)",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      },
-      {
-        "onLineEndState": "styleCssSingleStringDefault"
-      }
-    ],
-    "styleCssDoubleStringValue": [
-      {
-        "pattern": "\"",
-        "style": "string",
-        "state": "styleCssValue"
-      },
-      {
-        "include": "inlineTemplateRules"
-      },
-      {
-        "include": "multilineStyleCssDoubleStringValueTemplateRules"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\(?:\\r?\\n|.)",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      },
-      {
-        "onLineEndState": "styleCssDoubleStringValue"
-      }
-    ],
-    "styleCssSingleStringValue": [
-      {
-        "pattern": "'",
-        "style": "string",
-        "state": "styleCssValue"
-      },
-      {
-        "include": "inlineTemplateRules"
-      },
-      {
-        "include": "multilineStyleCssSingleStringValueTemplateRules"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\(?:\\r?\\n|.)",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      },
-      {
-        "onLineEndState": "styleCssSingleStringValue"
-      }
-    ],
-    "styleCssJinjaCommentDefault": [
-      {
-        "pattern": "(.*?)(#\\})",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleContent"
-      },
-      {
-        "pattern": "${any}+",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "styleCssJinjaCommentDefault"
-      }
-    ],
-    "styleCssJinjaCommentValue": [
-      {
-        "pattern": "(.*?)(#\\})",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleCssValue"
-      },
-      {
-        "pattern": "${any}+",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "styleCssJinjaCommentValue"
-      }
-    ],
-    "styleCssJinjaCommentDoubleStringDefault": [
-      {
-        "pattern": "(.*?)(#\\})",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleCssDoubleStringDefault"
-      },
-      {
-        "pattern": "${any}+",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "styleCssJinjaCommentDoubleStringDefault"
-      }
-    ],
-    "styleCssJinjaCommentSingleStringDefault": [
-      {
-        "pattern": "(.*?)(#\\})",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleCssSingleStringDefault"
-      },
-      {
-        "pattern": "${any}+",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "styleCssJinjaCommentSingleStringDefault"
-      }
-    ],
-    "styleCssJinjaCommentDoubleStringValue": [
-      {
-        "pattern": "(.*?)(#\\})",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleCssDoubleStringValue"
-      },
-      {
-        "pattern": "${any}+",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "styleCssJinjaCommentDoubleStringValue"
-      }
-    ],
-    "styleCssJinjaCommentSingleStringValue": [
-      {
-        "pattern": "(.*?)(#\\})",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "styleCssSingleStringValue"
-      },
-      {
-        "pattern": "${any}+",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "styleCssJinjaCommentSingleStringValue"
-      }
-    ],
-    "styleCssJinjaExpressionDefault": [
-      {
-        "pattern": "(.*?)([-+]?\\}\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaExpressionContent"],
-        "state": "styleContent"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaExpressionContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaExpressionDefault"
-      }
-    ],
-    "styleCssJinjaExpressionValue": [
-      {
-        "pattern": "(.*?)([-+]?\\}\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaExpressionContent"],
-        "state": "styleCssValue"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaExpressionContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaExpressionValue"
-      }
-    ],
-    "styleCssJinjaExpressionDoubleStringDefault": [
-      {
-        "pattern": "(.*?)([-+]?\\}\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaExpressionContent"],
-        "state": "styleCssDoubleStringDefault"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaExpressionContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaExpressionDoubleStringDefault"
-      }
-    ],
-    "styleCssJinjaExpressionSingleStringDefault": [
-      {
-        "pattern": "(.*?)([-+]?\\}\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaExpressionContent"],
-        "state": "styleCssSingleStringDefault"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaExpressionContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaExpressionSingleStringDefault"
-      }
-    ],
-    "styleCssJinjaExpressionDoubleStringValue": [
-      {
-        "pattern": "(.*?)([-+]?\\}\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaExpressionContent"],
-        "state": "styleCssDoubleStringValue"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaExpressionContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaExpressionDoubleStringValue"
-      }
-    ],
-    "styleCssJinjaExpressionSingleStringValue": [
-      {
-        "pattern": "(.*?)([-+]?\\}\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaExpressionContent"],
-        "state": "styleCssSingleStringValue"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaExpressionContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaExpressionSingleStringValue"
-      }
-    ],
-    "styleCssJinjaStatementDefault": [
-      {
-        "pattern": "(.*?)(-?%\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaStatementContent"],
-        "state": "styleContent"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaStatementContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaStatementDefault"
-      }
-    ],
-    "styleCssJinjaStatementValue": [
-      {
-        "pattern": "(.*?)(-?%\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaStatementContent"],
-        "state": "styleCssValue"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaStatementContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaStatementValue"
-      }
-    ],
-    "styleCssJinjaStatementDoubleStringDefault": [
-      {
-        "pattern": "(.*?)(-?%\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaStatementContent"],
-        "state": "styleCssDoubleStringDefault"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaStatementContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaStatementDoubleStringDefault"
-      }
-    ],
-    "styleCssJinjaStatementSingleStringDefault": [
-      {
-        "pattern": "(.*?)(-?%\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaStatementContent"],
-        "state": "styleCssSingleStringDefault"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaStatementContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaStatementSingleStringDefault"
-      }
-    ],
-    "styleCssJinjaStatementDoubleStringValue": [
-      {
-        "pattern": "(.*?)(-?%\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaStatementContent"],
-        "state": "styleCssDoubleStringValue"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaStatementContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaStatementDoubleStringValue"
-      }
-    ],
-    "styleCssJinjaStatementSingleStringValue": [
-      {
-        "pattern": "(.*?)(-?%\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaStatementContent"],
-        "state": "styleCssSingleStringValue"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaStatementContent"
-      },
-      {
-        "onLineEndState": "styleCssJinjaStatementSingleStringValue"
-      }
-    ],
-    "jinjaCommentQuotedAttr": [
-      {
-        "pattern": "(.*?)(#\\})",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "quotedAttrContent"
-      },
-      {
-        "pattern": "${any}+",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "jinjaCommentQuotedAttr"
-      }
-    ],
-    "jinjaCommentScriptContent": [
-      {
-        "pattern": "(.*?)(#\\})",
-        "styles": [1, "comment", 2, "comment"],
-        "state": "scriptContent"
-      },
-      {
-        "pattern": "${any}+",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "jinjaCommentScriptContent"
-      }
-    ],
-    "jinjaExpressionDefault": [
-      {
-        "pattern": "(.*?)([-+]?\\}\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaExpressionContent"],
-        "state": "default"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaExpressionContent"
-      },
-      {
-        "onLineEndState": "jinjaExpressionDefault"
-      }
-    ],
-    "jinjaExpressionQuotedAttr": [
-      {
-        "pattern": "(.*?)([-+]?\\}\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaExpressionContent"],
-        "state": "quotedAttrContent"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaExpressionContent"
-      },
-      {
-        "onLineEndState": "jinjaExpressionQuotedAttr"
-      }
-    ],
-    "jinjaExpressionScriptContent": [
-      {
-        "pattern": "(.*?)([-+]?\\}\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaExpressionContent"],
-        "state": "scriptContent"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaExpressionContent"
-      },
-      {
-        "onLineEndState": "jinjaExpressionScriptContent"
-      }
-    ],
     "jinjaExpressionContent": [
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
-      },
-      {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
+        "useDelimited": ["doubleString", "singleString"]
       },
       {
         "pattern": "(\\|)(${identifier})",
         "styles": [1, "punctuation", 2, "method"]
       },
       {
-        "pattern": "\\b(?:if|elif|else|for|in|recursive|is|not|and|or|as|without|context)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false|none|loop|super|self|caller|namespace)\\b",
-        "style": "builtin"
+        "useKeywords": ["jinjaExpressionContentKeyword", "builtin"]
       },
       {
         "pattern": "\\b(?:[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?)\\b",
@@ -1137,73 +500,18 @@
       {
         "pattern": "[()\\[\\]{}.,:+\\-*/%~=<>!|]",
         "style": "punctuation"
-      }
-    ],
-    "jinjaStatementDefault": [
-      {
-        "pattern": "(.*?)(-?%\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaStatementContent"],
-        "state": "default"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaStatementContent"
-      },
-      {
-        "onLineEndState": "jinjaStatementDefault"
-      }
-    ],
-    "jinjaStatementQuotedAttr": [
-      {
-        "pattern": "(.*?)(-?%\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaStatementContent"],
-        "state": "quotedAttrContent"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaStatementContent"
-      },
-      {
-        "onLineEndState": "jinjaStatementQuotedAttr"
-      }
-    ],
-    "jinjaStatementScriptContent": [
-      {
-        "pattern": "(.*?)(-?%\\})",
-        "styles": [2, "punctuation"],
-        "subStates": [1, "jinjaStatementContent"],
-        "state": "scriptContent"
-      },
-      {
-        "pattern": "${any}+",
-        "subState": "jinjaStatementContent"
-      },
-      {
-        "onLineEndState": "jinjaStatementScriptContent"
       }
     ],
     "jinjaStatementContent": [
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
-      },
-      {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
+        "useDelimited": ["doubleString", "singleString"]
       },
       {
         "pattern": "(\\|)(${identifier})",
         "styles": [1, "punctuation", 2, "method"]
       },
       {
-        "pattern": "\\b(?:if|elif|else|endif|for|endfor|in|recursive|block|endblock|extends|include|import|from|macro|endmacro|call|endcall|set|endset|filter|endfilter|with|endwith|trans|endtrans|pluralize|autoescape|endautoescape|raw|endraw|do|break|continue|is|not|and|or|as|without|context|scoped|required)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false|none|loop|super|self|caller|namespace)\\b",
-        "style": "builtin"
+        "useKeywords": ["jinjaStatementContentKeyword", "builtin"]
       },
       {
         "pattern": "\\b(?:[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?)\\b",
@@ -1216,6 +524,94 @@
       {
         "pattern": "[()\\[\\]{}.,:+\\-*/%~=<>!|]",
         "style": "punctuation"
+      }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
+      }
+    ],
+    "jinjaComment": [
+      {
+        "pattern": "(.*?)(#\\})",
+        "styles": [1, "comment", 2, "comment"],
+        "pop": true
+      },
+      {
+        "pattern": "${any}+",
+        "style": "comment"
+      }
+    ],
+    "jinjaExpression": [
+      {
+        "pattern": "(.*?)([-+]?\\}\\})",
+        "styles": [2, "punctuation"],
+        "subStates": [1, "jinjaExpressionContent"],
+        "pop": true
+      },
+      {
+        "pattern": "${any}+",
+        "subState": "jinjaExpressionContent"
+      }
+    ],
+    "jinjaStatement": [
+      {
+        "pattern": "(.*?)(-?%\\})",
+        "styles": [2, "punctuation"],
+        "subStates": [1, "jinjaStatementContent"],
+        "pop": true
+      },
+      {
+        "pattern": "${any}+",
+        "subState": "jinjaStatementContent"
+      }
+    ],
+    "styleCssDoubleString": [
+      {
+        "pattern": "\"",
+        "style": "string",
+        "pop": true
+      },
+      {
+        "include": "inlineTemplateRules"
+      },
+      {
+        "include": "multilineTemplateRules"
+      },
+      {
+        "include": "urlRule"
+      },
+      {
+        "pattern": "\\\\(?:\\r?\\n|.)",
+        "style": "string"
+      },
+      {
+        "pattern": "${any}",
+        "style": "string"
+      }
+    ],
+    "styleCssSingleString": [
+      {
+        "pattern": "'",
+        "style": "string",
+        "pop": true
+      },
+      {
+        "include": "inlineTemplateRules"
+      },
+      {
+        "include": "multilineTemplateRules"
+      },
+      {
+        "include": "urlRule"
+      },
+      {
+        "pattern": "\\\\(?:\\r?\\n|.)",
+        "style": "string"
+      },
+      {
+        "pattern": "${any}",
+        "style": "string"
       }
     ]
   }

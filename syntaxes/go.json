@@ -3,34 +3,80 @@
   "fileSuffixes": [".go"],
   "variables": {
     "identifier": "[a-zA-Z_]\\w*",
-    "whiteSpace": "[ \\t\\f]",
-    "any": "[\\S\\s]"
+    "whiteSpace": "[ \\t\\f]"
   },
+  "keywords": {
+    "keyword": [
+      "break", "case", "chan", "const", "continue", "default", "defer", "else",
+      "fallthrough", "for", "func", "go", "goto", "if", "import", "interface",
+      "map", "package", "range", "return", "select", "struct", "switch",
+      "type", "var"
+    ],
+    "builtinType": {
+      "style": "keyword",
+      "words": [
+        "bool", "byte", "complex64", "complex128", "error", "float32", "float64",
+        "int", "int8", "int16", "int32", "int64", "rune", "string",
+        "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "any", "comparable"
+      ]
+    },
+    "builtin": ["true", "false", "nil", "iota"],
+    "paramBuiltin": {
+      "style": "builtin",
+      "words": ["true", "false", "nil"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "rawString",
+      "kind": "string",
+      "start": "`",
+      "end": "`",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "stringInner"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "stringInner"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "builtinTypeKeywordRule": [
-      {
-        "pattern": "\\b(bool|byte|complex64|complex128|error|float32|float64|int|int8|int16|int32|int64|rune|string|uint|uint8|uint16|uint32|uint64|uintptr|any|comparable)\\b",
-        "styles": [1, "keyword"]
       }
     ]
   },
@@ -42,7 +88,7 @@
         "state": "funcParams"
       },
       {
-        "pattern": "\\b(func)\\b${whiteSpace}+(${identifier})${whiteSpace}*(\\[)(.*)(\\])${whiteSpace}*(\\()",
+        "pattern": "\\b(func)\\b${whiteSpace}+(${identifier})${whiteSpace}*(\\[)([^;{}\r\n]*)(\\])${whiteSpace}*(\\()",
         "styles": [1, "keyword", 2, "method", 3, "punctuation", 5, "punctuation", 6, "punctuation"],
         "subStates": [4, "typeParams"],
         "state": "funcParams"
@@ -58,7 +104,7 @@
         "state": "funcParams"
       },
       {
-        "pattern": "\\b(type)\\b${whiteSpace}+(${identifier})${whiteSpace}*(\\[)(.*)(\\])${whiteSpace}+(struct|interface)\\b",
+        "pattern": "\\b(type)\\b${whiteSpace}+(${identifier})${whiteSpace}*(\\[)([^;{}\r\n]*)(\\])${whiteSpace}+(struct|interface)\\b",
         "styles": [1, "keyword", 2, "class", 3, "punctuation", 5, "punctuation", 6, "keyword"],
         "subStates": [4, "typeParams"]
       },
@@ -67,7 +113,7 @@
         "styles": [1, "keyword", 2, "class", 3, "keyword"]
       },
       {
-        "pattern": "\\b(type)\\b${whiteSpace}+(${identifier})${whiteSpace}*(\\[)(.*)(\\])",
+        "pattern": "\\b(type)\\b${whiteSpace}+(${identifier})${whiteSpace}*(\\[)([^;{}\r\n]*)(\\])",
         "styles": [1, "keyword", 2, "class", 3, "punctuation", 5, "punctuation"],
         "subStates": [4, "typeParams"]
       },
@@ -100,15 +146,7 @@
         "styles": [1, "variable", 2, "keyword"]
       },
       {
-        "pattern": "\\b(break|case|chan|const|continue|default|defer|else|fallthrough|for|func|go|goto|if|import|interface|map|package|range|return|select|struct|switch|type|var)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "include": "builtinTypeKeywordRule"
-      },
-      {
-        "pattern": "\\b(true|false|nil|iota)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["keyword", "builtinType", "builtin"]
       },
       {
         "pattern": "\\b(append|cap|close|complex|copy|delete|imag|len|make|new|panic|print|println|real|recover)\\b${whiteSpace}*(\\()",
@@ -131,16 +169,7 @@
         "styles": [1, "variable", 2, "class"]
       },
       {
-        "pattern": "`",
-        "style": "string",
-        "state": "rawString"
-      },
-      {
-        "include": "doubleQuotedStringRule"
-      },
-      {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
+        "useDelimited": ["rawString", "doubleString", "singleString"]
       },
       {
         "pattern": "\\b0[xX][0-9a-fA-F_]+\\b",
@@ -159,56 +188,11 @@
         "style": "number"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": ":=|<-|\\.\\.\\.|<=|>=|==|!=|&&|\\|\\||<<|>>|[.()\\[\\]?!@%^&|+\\-*/<>=,{};:~]",
         "style": "punctuation"
-      }
-    ],
-    "rawString": [
-      {
-        "pattern": "`",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "stringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ],
     "funcParams": [
@@ -230,7 +214,7 @@
         "styles": [1, "variable", 2, "punctuation", 3, "class"]
       },
       {
-        "include": "builtinTypeKeywordRule"
+        "useKeywords": "builtinType"
       },
       {
         "pattern": "\\b(func)\\b${whiteSpace}*(\\()",
@@ -245,11 +229,10 @@
         "style": "number"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
-        "pattern": "\\b(true|false|nil)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "paramBuiltin"
       },
       {
         "pattern": "[,\\[\\]*&.(){}]",
@@ -261,7 +244,7 @@
     ],
     "typeParams": [
       {
-        "include": "builtinTypeKeywordRule"
+        "useKeywords": "builtinType"
       },
       {
         "pattern": "(${identifier})",
@@ -272,29 +255,22 @@
         "style": "punctuation"
       }
     ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
+    "stringInner": [
       {
         "include": "urlRule"
       },
       {
-        "pattern": "${any}",
-        "style": "comment"
+        "pattern": "\\\\.",
+        "style": "string"
+      }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
       }
     ]
   },
   "scopeRules": {
-    "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
-      { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
-      { "kind": "string", "start": "`", "end": "`", "multiLine": true }
-    ],
     "rules": [
       { "kind": "delimiter", "start": "{", "end": "}" }
     ]

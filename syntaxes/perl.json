@@ -9,32 +9,28 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "my", "our", "state", "local", "if", "elsif", "else", "unless", "while", "until", "for",
+      "foreach", "given", "when", "default", "continue", "return", "next", "last", "redo",
+      "goto", "do", "eval", "BEGIN", "CHECK", "INIT", "UNITCHECK", "END"
+    ],
+    "builtin": ["undef", "__FILE__", "__LINE__", "__PACKAGE__", "__SUB__", "__DATA__", "__END__"]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "doubleStringContent"]
-      }
-    ],
-    "singleQuotedStringRule": [
-      {
-        "pattern": "(')((?:[^'\\\\]|\\\\.)*)(')",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "singleStringContent"]
       }
     ],
     "stringEscapeRule": [
@@ -68,7 +64,7 @@
         "state": "pod"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\\b(package)\\b${whiteSpace}+(${package})",
@@ -83,12 +79,7 @@
         "styles": [1, "keyword", 2, "class"]
       },
       {
-        "pattern": "\\b(?:my|our|state|local|if|elsif|else|unless|while|until|for|foreach|given|when|default|continue|return|next|last|redo|goto|do|eval|BEGIN|CHECK|INIT|UNITCHECK|END)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:undef|__FILE__|__LINE__|__PACKAGE__|__SUB__|__DATA__|__END__)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "builtin"]
       },
       {
         "pattern": "(\\b(?:say|print|open|close|chomp|chop|split|join|map|grep|sort|keys|values|each|scalar|defined|exists|delete|push|pop|shift|unshift|splice|pack|unpack|sprintf|substr|length|ref|bless|warn|die|caller|require|eval|do|system|exec|readline|readpipe|chdir|opendir|readdir|mkdir|rmdir|unlink|rename)\\b)${whiteSpace}*(\\()",
@@ -177,7 +168,7 @@
         "state": "default"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "include": "urlRule"
@@ -247,40 +238,9 @@
         "onLineEndState": "heredoc"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "doubleStringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "include": "interpolationRule"
-      },
-      {
-        "include": "stringEscapeRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "singleStringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "include": "stringEscapeRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ]
   }

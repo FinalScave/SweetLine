@@ -4,7 +4,7 @@ English | [简体中文](./README_zh.md)
 
 ## Overview
 
-SweetLine is a cross-platform, high-performance, and extensible syntax highlighting engine designed for modern code editors and code display scenarios. Built on the Oniguruma regex engine and a finite state machine model, it processes large code files in real-time with accurate syntax highlighting.
+SweetLine is a cross-platform, high-performance, and extensible syntax highlighting and code structure analysis engine designed for modern code editors (including million-line files) and code display scenarios. Powered by a multi-tier lexical runtime (O(1) keyword tables, pre-determinized ASCII byte DFAs, native delimited scanners, and Oniguruma fallback), a Pushdown Automaton (PDA) state stack, chunked 4-byte/line incremental state caching, and a Dyck Monoid B-Tree, it delivers responsive real-time highlighting, indent guides, and arbitrary-distance bracket matching.
 
 ## Screenshots
 
@@ -23,64 +23,67 @@ SweetLine is a cross-platform, high-performance, and extensible syntax highlight
 ## Core Features
 
 ### High Performance
-- Built on [Oniguruma](https://github.com/kkos/oniguruma) regex engine for fast pattern matching
-- Incremental update algorithm that only reanalyzes changed portions, ideal for real-time editor highlighting
-- Multi-line state preservation to avoid full document reanalysis
-- Scope-based indent guides can be analyzed for the full document or a visible line range without running highlighting first
-- Bracket pairs can be analyzed independently for rainbow bracket rendering and partner lookup
+- Multi-tier lexical dispatch combining O(1) `KeywordTable`, lock-free pre-determinized `TokenDfa`, native `delimited` scanners, first-byte dispatch, and [Oniguruma](https://github.com/kkos/oniguruma) fallback
+- Zero-copy external text buffer integration via `LineSource` (for host ropes or piece trees) alongside a built-in chunked `Document`
+- Compact incremental state caching (`4` bytes/line in `ChunkedStateTable`) that generates flat `12`-byte `Token` buffers on demand for any visible viewport
+- Cooperative `Budget` limits (lines, bytes, microseconds, and atomic cancel flag) plus instant local-lookback approximation (`HighlightMode::APPROXIMATE`) for unreached viewports
+- Unified Dyck Monoid B-Tree (`DyckStructureTree`) for O(log N) arbitrary-distance matching bracket lookup (`findMatchingBracket`), viewport-sliced rainbow bracket pairs, and scope-based indent guides independent of highlighting
+- Native `ColumnUnit` coordinate selection (`UTF8_BYTES`, `UTF8_CODEPOINTS`, `UTF16_CODE_UNITS`) to match host string indexing directly
 
 ### High Accuracy
-- Finite State Machine (FSM) based model supporting complex syntax rule nesting
-- Multiple capture group style mapping for fine-grained highlighting control
-- SubStates mechanism for handling nested syntax structures (e.g., generics, template parameters)
-- Zero-width match support for context-sensitive state transitions
+- Pushdown Automaton (PDA) state stack (`push`, `pop`, `onLineEndPop`) alongside FSM transitions for nested comments, string interpolation, and embedded languages (e.g., JSX/TSX, Markdown code fences)
+- Declarative `keywords` / `useKeywords` and `delimited` / `useDelimited` rules with automatic `scopeRules` / `bracketRules` skip inheritance
+- Multiple capture group style mapping (`styles`) and `subStates` for nested structures (generics, template parameters, inline expressions)
+- Zero-width match support and per-line safety guards (`max_line_bytes`, `regex_retry_limit`)
 
 ### Highly Extensible
-- JSON-based syntax rule configuration – add new language support without writing code
-- Variable substitution, `fragments` (`include` / `includes`), and pattern reuse to reduce rule redundancy
-- `100+` built-in syntax rule files covering mainstream languages, markup, configuration, template, and domain-specific syntaxes
+- JSON-based syntax rule configuration — add new language support without writing code
+- Variable substitution, `keywords`, `delimited`, `fragments` (`include` / `includes`), and `#ifdef`-gated `importSyntax` composition
+- `112` built-in syntax rule files covering mainstream languages, markup, configuration, template, and domain-specific syntaxes
 
 ### Cross-Platform
-- Core engine written in C++17
-- C API wrapper for easy FFI integration
-- Native support for Android (JNI), Java 22 (FFM), Flutter/Dart (FFI), WebAssembly (Emscripten), HarmonyOS (NAPI), .NET/WinForms (P/Invoke), and Apple(iOS/macOS)
-- Supports Windows, Linux, macOS, mobile platforms, and other desktop scenarios
+- Core engine written in C++17; compiled `Syntax` and `Engine` are immutable and thread-safe for concurrent sharing across analyzers
+- Stable C API (`c_sweetline.h`) with caller-owned buffers for zero-overhead FFI integration
+- Native support for all 8 platforms: Android (JNI), Java 22 (FFM), Kotlin Multiplatform (KMP: Android/iOS/JVM Desktop), .NET/C# (P/Invoke), Flutter/Dart (FFI), HarmonyOS/ArkTS (N-API), WebAssembly (Emscripten), and Apple (iOS/macOS SwiftPM)
+- Supports Windows, Linux, macOS, mobile platforms, WebAssembly, and desktop editors
 
 ## Architecture Overview
 
 ```text
-┌────────────────────────────────────────────────────────────────────────────────────┐
-│                              SweetLine Architecture                               │
-├────────────────────────────────────────────────────────────────────────────────────┤
-│ Application / Platform Bindings                                                   │
-│  Android(JNI) | Java22(FFM) | Flutter(Dart FFI) | .NET/C#(P/Invoke)              │
-│  WASM(Emscripten) | HarmonyOS(NAPI) | Apple(iOS/macOS) (Swift/ObjC)                │
-│  C API(FFI) | C++ Native API                                                      │
-├────────────────────────────────────────────────────────────────────────────────────┤
-│                         SweetLine C++ Core (C++17)                                │
-│                                                                                    │
-│  ┌──────────────────────┐        ┌──────────────────────────────┐                 │
-│  │    HighlightEngine   │ -----> │  SyntaxRule Compiler (JSON)  │                 │
-│  └──────────┬───────────┘        └──────────────────────────────┘                 │
-│             │                                                                      │
-│    ┌────────▼─────────┐       ┌──────────────────────┐                            │
-│    │   TextAnalyzer   │       │   DocumentAnalyzer   │                            │
-│    │   (Full Scan)    │       │   (Incremental)      │                            │
-│    └────────┬─────────┘       └──────────┬───────────┘                            │
-│             │                            │                                         │
-│             │                   ┌────────▼─────────┐                               │
-│             │                   │  Document Model  │                               │
-│             │                   │ (Managed Text)   │                               │
-│             │                   └──────────────────┘                               │
-│             │                                                                      │
-│             └──────────────┬───────────────────────┘                               │
-│                            ▼                                                       │
-│          ┌────────────────────────────────────────────────────────────┐            │
-│          │ Regex + FSM Runtime (Oniguruma + State Machine)           │            │
-│          └──────────────────────────┬─────────────────────────────────┘            │
-│                                     ▼                                              │
-│              Highlight Result + Scope/Indent Guide Analysis                        │
-└────────────────────────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                               SweetLine Architecture                                   │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Application / Platform Bindings (8 Platforms + C / C++17)                              │
+│  Android (JNI) | Java 22 (FFM) | KMP (Android/iOS/JVM) | .NET / C# (P/Invoke)          │
+│  Flutter (Dart FFI) | HarmonyOS (N-API) | WebAssembly (Emscripten) | Apple (SwiftPM)   │
+│  C API (c_sweetline.h) | C++17 Native API (sweetline.h)                                │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│                              SweetLine C++ Core (C++17)                                │
+│                                                                                        │
+│  ┌──────────────────────────────┐        ┌──────────────────────────────────────────┐  │
+│  │           Engine             │ ─────► │  Syntax Compiler (JSON -> Immutable      │  │
+│  │ (Compiler / Palette /        │        │  Syntax: Keywords, Delimited, PDA, DFA)  │  │
+│  │  One-Shot / Factory)         │        └────────────────────┬─────────────────────┘  │
+│  └──────────────┬───────────────┘                             │                        │
+│                 │ creates                                     │ shared (thread-safe)   │
+│                 ▼                                             ▼                        │
+│  ┌──────────────────────────────┐        ┌──────────────────────────────────────────┐  │
+│  │      DocumentAnalyzer        │ wraps  │                Analyzer                  │  │
+│  │  (High-Level Facade +        │ ─────► │      (Core Incremental Engine)           │  │
+│  │   Built-in Chunked Document) │        │   ◄─── Zero-Copy LineSource / Document   │  │
+│  └──────────────────────────────┘        └───────────┬──────────────────┬───────────┘  │
+│                                                      │                  │              │
+│                        ┌─────────────────────────────▼───┐   ┌──────────▼───────────┐  │
+│                        │   Tiered Lexical + PDA Runtime  │   │  DyckStructureTree   │  │
+│                        │  KeywordTable · TokenDfa ·      │   │ (Dyck Monoid B-Tree) │  │
+│                        │  Delimited · Oniguruma +        │   │                      │  │
+│                        │  ChunkedStateTable (4 B/line)   │   │                      │  │
+│                        └─────────────────────────────┬───┘   └──────────┬───────────┘  │
+│                                                      ▼                  ▼              │
+│                        HighlightResult (Flat 12 B Tokens)    IndentGuideResult +       │
+│                        (Exact / Approximate / Budgeted)      BracketResult + O(log N)  │
+│                                                              findMatchingBracket       │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Quick Start
@@ -88,16 +91,17 @@ SweetLine is a cross-platform, high-performance, and extensible syntax highlight
 ### C++ Usage
 
 ```cpp
-#include "highlight.h"
+#include "sweetline/sweetline.h"
 using namespace sweetline;
 
-// 1. Create highlight engine
-auto engine = std::make_shared<HighlightEngine>();
+// 1. Create engine, register styles, and compile syntax rules
+Engine engine;
+engine.registerStyle("keyword", 1);
+engine.registerStyle("string", 2);
+engine.registerStyle("comment", 4);
+engine.compileFile("syntaxes/java.json");
 
-// 2. Compile syntax rules
-auto rule = engine->compileSyntaxFromFile("syntaxes/java.json");
-
-// 3. Create document object
+// 2. Create a built-in chunked document and DocumentAnalyzer
 auto document = std::make_shared<Document>("example.java", R"(
 public class HelloWorld {
     public static void main(String[] args) {
@@ -106,52 +110,78 @@ public class HelloWorld {
 }
 )");
 
-// 4. Load document and analyze
-auto analyzer = engine->loadDocument(document);
-auto highlight = analyzer->analyze();
+auto analyzer = engine.createDocumentAnalyzer(document);
+HighlightResult highlight = analyzer->analyze(ColumnUnit::UTF8_CODEPOINTS);
 
-// 5. Iterate highlight results
-for (size_t i = 0; i < highlight->lines.size(); i++) {
-    auto& line = highlight->lines[i];
-    for (auto& span : line.spans) {
-        // span.range  - text range (line/column/index)
-        // span.style_id - style ID (keyword=1, string=2, ...)
+// 3. Iterate flat tokens with zero-copy line views
+for (size_t i = 0; i < highlight.lines.size(); ++i) {
+    for (const Token& token : highlight.tokensOfLine(i)) {
+        // token.start, token.length (in requested ColumnUnit), token.style_id
     }
+}
+
+// One-shot highlighting without constructing a Document:
+HighlightResult quick = engine.highlightText("example.java", "int x = 42;");
+```
+
+### Incremental Updates & Zero-Copy `LineSource`
+
+Use `DocumentAnalyzer` for managed documents with viewport-scoped patches and structural queries:
+
+```cpp
+// Patch the document and re-highlight only the visible viewport
+Range change_range { {2, 4}, {2, 8} };
+LineRange visible_range { 0, 60 };
+HighlightResult updated_slice = analyzer->patchAndAnalyzeRange(
+    change_range, "modified", visible_range, ColumnUnit::UTF16_CODE_UNITS);
+
+// Structural queries are independent from highlighting and support viewport slicing
+IndentGuideResult visible_guides = analyzer->analyzeIndentGuides(visible_range);
+BracketResult visible_brackets = analyzer->analyzeBracketPairs(visible_range, ColumnUnit::UTF16_CODE_UNITS);
+
+// O(log N) matching bracket lookup across arbitrary file distances
+Range self_bracket, partner_bracket;
+if (analyzer->findMatchingBracket(1, 24, self_bracket, partner_bracket, ColumnUnit::UTF16_CODE_UNITS)) {
+    // self_bracket and partner_bracket hold the matched bracket ranges
 }
 ```
 
-### Incremental Updates
+For host editors with their own text storage (e.g., PieceTree or rope), implement `LineSource` and drive `Analyzer` directly with a reusable `HighlightResult`, cooperative `Budget`, and `HighlightMode::APPROXIMATE`:
 
 ```cpp
-// When the document is edited, only reanalyze the changed portion
-TextRange change_range { {2, 4}, {2, 8} };
-std::string new_text = "modified";
-auto new_highlight = analyzer->analyzeIncremental(change_range, new_text);
+class EditorLineSource : public LineSource {
+public:
+    explicit EditorLineSource(const std::vector<std::string>& lines) : m_lines_(lines) {}
+    uint32_t lineCount() const override { return static_cast<uint32_t>(m_lines_.size()); }
+    bool readLine(uint32_t line, std::string_view& out_view, U8String& /*scratch*/) const override {
+        if (line >= m_lines_.size()) return false;
+        out_view = m_lines_[line];
+        return true;
+    }
+private:
+    const std::vector<std::string>& m_lines_;
+};
 
-LineRange visible_range {100, 60};
+auto source = std::make_shared<EditorLineSource>(editor_lines);
+auto core = engine.createAnalyzerByFileName("example.java", source);
 
-// Analyze enough lines to cover the requested visible range
-auto analyzed_slice = analyzer->analyzeLineRange(visible_range);
+// Reuse one HighlightResult across frames with a 2 ms budget and approximate lookback
+HighlightResult frame_buf;
+HighlightQueryOptions opts;
+opts.column_unit = ColumnUnit::UTF16_CODE_UNITS;
+opts.mode = HighlightMode::APPROXIMATE;
+opts.budget = Budget{/*max_lines=*/256, /*max_bytes=*/0, /*max_microseconds=*/2000, /*cancel=*/nullptr};
 
-// Read only the visible lines from the latest cached highlight result
-auto cached_slice = analyzer->getHighlightSlice(visible_range);
+core->queryHighlight(/*start_line=*/50000, /*line_count=*/60, frame_buf, opts);
 
-// Or combine patch + visible slice in one call
-auto updated_slice = analyzer->analyzeIncrementalInLineRange(change_range, new_text, visible_range);
-
-// Indent guides are independent from highlighting and can be sliced to the viewport
-auto visible_guides = analyzer->analyzeIndentGuidesInLineRange(visible_range);
-
-// Bracket pairs are also independent from highlighting and can be sliced to the viewport
-auto visible_brackets = analyzer->analyzeBracketPairsInLineRange(visible_range);
+// Notify the analyzer after mutating editor_lines, then advance exact frontier incrementally
+EditResult edit = core->applyEdit(LineEdit{/*start_line=*/10, /*old_end_line=*/10, /*new_end_line=*/11});
+AdvanceResult progress = core->advanceHighlight(/*target_line=*/50060, opts.budget);
 ```
-
-Use `analyzeLineRange()` when the renderer needs a visible slice and wants SweetLine to analyze enough lines from the current document state first.
-Use `getHighlightSlice()` after `analyze()` or `analyzeIncremental()` when the renderer only needs a visible window of lines.
 
 ### Platform Guides
 
-Each platform README is the source of truth for installation, API usage, `HighlightEngine.removeDocument(...)`, and native resource lifecycle guidance.
+Each platform README is the source of truth for installation, API usage (`Engine`, `Analyzer`, `DocumentAnalyzer`, `LineSource`, `Budget`), and native resource lifecycle guidance.
 
 | Platform | Guide |
 |----------|-------|
@@ -166,7 +196,7 @@ Each platform README is the source of truth for installation, API usage, `Highli
 
 ### Custom Syntax Rules
 
-SweetLine uses JSON to define syntax rules. Here is a simple example:
+SweetLine uses JSON to define syntax rules. Prefer declarative `keywords` / `useKeywords` (compiled to O(1) lookup tables) and `delimited` / `useDelimited` (native scanners that automatically inherit into `scopeRules` and `bracketRules` skip lists) alongside regex rules and PDA stack transitions (`push`, `pop`, `onLineEndPop`).
 
 Routing metadata is file-name based. Use `fileName` / `fileNames` for exact base names, `fileSuffix` / `fileSuffixes` for suffix matches, and `fileNamePattern` / `fileNamePatterns` only when exact names and suffixes are not enough.
 
@@ -177,19 +207,54 @@ Routing metadata is file-name based. Use `fileName` / `fileNames` for exact base
   "variables": {
     "identifier": "[a-zA-Z_]\\w*"
   },
-  "fragments": {
-    "commonLiterals": [
-      { "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"", "style": "string" },
-      { "pattern": "//[^\\n]*", "style": "comment" }
-    ]
+  "keywords": {
+    "keyword": ["if", "else", "while", "return", "fn"],
+    "builtin": ["true", "false", "null"]
   },
+  "delimited": [
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment"
+    }
+  ],
   "states": {
     "default": [
+      { "useKeywords": ["keyword", "builtin"] },
+      { "useDelimited": ["doubleString", "blockComment", "lineComment"] },
       {
-        "pattern": "\\b(if|else|while|return)\\b",
-        "styles": [1, "keyword"]
-      },
-      { "include": "commonLiterals" }
+        "pattern": "\\b(${identifier})\\s*(?=\\()",
+        "styles": [1, "method"]
+      }
+    ]
+  },
+  "scopeRules": {
+    "rules": [
+      { "kind": "delimiter", "start": "{", "end": "}", "branches": ["else"] }
+    ]
+  },
+  "bracketRules": {
+    "pairs": [
+      { "start": "{", "end": "}" },
+      { "start": "(", "end": ")" }
     ]
   }
 }
@@ -222,18 +287,18 @@ If you want to add or refine syntax rules more quickly, you can also use the ski
 
 ## Grammar Pack
 
-SweetLine provides a grammar pack covering `100+` language and syntax scenarios, including mainstream programming languages, markup languages, configuration formats, template syntaxes, and specialized grammars.
+SweetLine ships `112` built-in grammars covering mainstream programming languages, markup languages, configuration formats, template syntaxes, and domain-specific grammars.
 
-Both the grammars shipped with the repository and developer-authored custom grammars are compiled through `HighlightEngine` before use, making it easy to adapt SweetLine to different languages, frameworks, and domain-specific scenarios.
+Both the built-in grammars and developer-authored custom grammars are compiled through `Engine` (`compileFile` / `compileJson`) into immutable, thread-safe `Syntax` objects before use.
 
 See the `syntaxes/` directory for the available grammar set, and the [Syntax Rule Configuration Guide](docs/en/syntax_rule.md) for authoring details.
 
 ## Performance Tips
 
-- **Pre-compile syntax rules**: Compile all required syntax rules at application startup; compiled rules are reusable
-- **Prefer incremental updates**: For editor scenarios, use `DocumentAnalyzer` incremental analysis instead of full analysis
-- **Optimize regular expressions**: Avoid overly complex backtracking-intensive patterns; use `variables` to reuse common patterns
-- **Design state machines carefully**: Control the number of states and ensure every state has a clear exit path
+- **Pre-compile syntax rules once**: Compile all required grammars into `Engine` at startup; compiled `Syntax` instances are immutable and safe to share concurrently across analyzers and threads
+- **Use zero-copy `LineSource` and reusable `HighlightResult` buffers**: Bind your editor's native text storage directly to `Analyzer` and reuse a single `HighlightResult` across frames to eliminate duplicate copies and per-frame allocations
+- **Keep frames bounded with `Budget` and `HighlightMode::APPROXIMATE`**: Render far viewports instantly via approximate lookback, then advance `advanceHighlight` / `advanceStructure` incrementally within frame time budgets
+- **Prefer declarative grammar primitives**: Use `keywords` / `useKeywords` and `delimited` / `useDelimited` instead of giant regex alternations, and avoid catastrophic mid-pattern greedy `(.*)` expressions
 
 ## License
 

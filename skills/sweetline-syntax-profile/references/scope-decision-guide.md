@@ -35,4 +35,4 @@ Before creating a new syntax, answer these questions:
 - Does the target really need different grammar handling, or only better routing?
 - Would refining the existing syntax preserve meaningful token distinctions?
 - Would a split reduce ambiguity, or only duplicate the same grammar under a different name?
-- Can the current `fileName`, `fileSuffix`, `fileNamePattern`, `variables`, `fragments`, `states`, `style/styles`, `subStates`, `importSyntax`, `include/includes`, `onLineEndState`, and `scopeRules` model express the need without touching core code?
+- Can the current `fileName`, `fileSuffix`, `fileNamePattern`, `variables`, `keywords`/`useKeywords`, `delimited`/`useDelimited`, `fragments`, `states`, `style/styles`, `state`/`push`/`pop`, `subStates`, `importSyntax`, `include/includes`, `onLineEndState`/`onLineEndPop`, `scopeRules`, and `bracketRules` model express the need without touching core code?

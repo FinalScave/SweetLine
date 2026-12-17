@@ -45,13 +45,11 @@ struct HighlightTheme: Identifiable, Equatable {
         uiColor(colorMap[styleId] ?? textColor)
     }
 
-    func foreground(for style: TokenStyle) -> UIColor {
-        switch style {
-        case let .styleId(styleId):
-            return color(for: styleId)
-        case let .inline(inlineStyle):
+    func foreground(for styleId: UInt16, palette: StylePalette? = nil) -> UIColor {
+        if let inlineStyle = palette?.style(for: styleId) {
             return uiColor(inlineStyle.foreground == 0 ? textColor : UInt32(bitPattern: inlineStyle.foreground))
         }
+        return color(for: Int32(styleId))
     }
 
     static func builtinThemes() -> [HighlightTheme] {

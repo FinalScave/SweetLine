@@ -1,5 +1,6 @@
 #include <filesystem>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 #include <utf8/utf8.h>
 #include <codecvt>
@@ -79,13 +80,120 @@ std::string convertEncoding(const std::string& input,
 #endif
 
 namespace NS_SWEETLINE {
-  // ===================================== Utf8Util ============================================
+  bool Utf8Util::isPureAscii(std::string_view str) {
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(str.data());
+    size_t len = str.size();
+    size_t i = 0;
+    constexpr uint64_t kHighBits = 0x8080808080808080ULL;
+    while (i + 8 <= len) {
+      uint64_t word = 0;
+      std::memcpy(&word, p + i, sizeof(word));
+      if ((word & kHighBits) != 0) {
+        return false;
+      }
+      i += 8;
+    }
+    while (i < len) {
+      if ((p[i] & 0x80U) != 0) {
+        return false;
+      }
+      ++i;
+    }
+    return true;
+  }
+
+  size_t Utf8Util::countCharsFast(std::string_view str) {
+    if (isPureAscii(str)) {
+      return str.size();
+    }
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(str.data());
+    size_t count = 0;
+    for (size_t i = 0; i < str.size(); ++i) {
+      if ((p[i] & 0xC0U) != 0x80U) {
+        ++count;
+      }
+    }
+    return count;
+  }
+
+  size_t Utf8Util::countUtf16UnitsFast(std::string_view str) {
+    if (isPureAscii(str)) {
+      return str.size();
+    }
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(str.data());
+    size_t units = 0;
+    for (size_t i = 0; i < str.size(); ++i) {
+      unsigned char b = p[i];
+      if ((b & 0xC0U) != 0x80U) {
+        units += 1;
+        if ((b & 0xF8U) == 0xF0U) {
+          units += 1; // 4-byte UTF-8 => UTF-16 surrogate pair (2 code units)
+        }
+      }
+    }
+    return units;
+  }
+
+  size_t Utf8Util::advanceCodepoints(std::string_view str, size_t& byte_pos, size_t& col_pos, size_t target_byte) {
+    if (target_byte > str.size()) {
+      target_byte = str.size();
+    }
+    if (target_byte < byte_pos) {
+      byte_pos = 0;
+      col_pos = 0;
+    }
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(str.data());
+    while (byte_pos < target_byte) {
+      if ((p[byte_pos] & 0xC0U) != 0x80U) {
+        ++col_pos;
+      }
+      ++byte_pos;
+    }
+    return col_pos;
+  }
+
+  size_t Utf8Util::advanceUtf16Units(std::string_view str, size_t& byte_pos, size_t& col_pos, size_t target_byte) {
+    if (target_byte > str.size()) {
+      target_byte = str.size();
+    }
+    if (target_byte < byte_pos) {
+      byte_pos = 0;
+      col_pos = 0;
+    }
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(str.data());
+    while (byte_pos < target_byte) {
+      unsigned char b = p[byte_pos];
+      if ((b & 0xC0U) != 0x80U) {
+        col_pos += 1;
+        if ((b & 0xF8U) == 0xF0U) {
+          col_pos += 1;
+        }
+      }
+      ++byte_pos;
+    }
+    return col_pos;
+  }
+
+  size_t Utf8Util::alignToUtf8Boundary(std::string_view str, size_t byte_limit) {
+    if (byte_limit >= str.size()) {
+      return str.size();
+    }
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(str.data());
+    while (byte_limit > 0 && (p[byte_limit] & 0xC0U) == 0x80U) {
+      --byte_limit;
+    }
+    return byte_limit;
+  }
+
   size_t Utf8Util::countChars(const U8String& str) {
-    return utf8::distance(str.begin(), str.end());
+    return countCharsFast(str);
   }
   
   size_t Utf8Util::charPosToBytePos(const U8String& str, size_t char_pos) {
     if (char_pos == 0) return 0;
+    if (isPureAscii(str)) {
+      return char_pos < str.size() ? char_pos : str.size();
+    }
 
     auto it = str.begin();
     for (size_t i = 0; i < char_pos && it != str.end(); ++i) {
@@ -96,17 +204,19 @@ namespace NS_SWEETLINE {
   
   size_t Utf8Util::bytePosToCharPos(const U8String& str, size_t byte_pos) {
     if (byte_pos == 0) return 0;
-
-    size_t char_count = 0;
-    auto it = str.begin();
-    while (it != str.end() && (it - str.begin()) < static_cast<ptrdiff_t>(byte_pos)) {
-      utf8::next(it, str.end());
-      char_count++;
+    if (byte_pos > str.size()) {
+      byte_pos = str.size();
     }
-    return char_count;
+    return countCharsFast(std::string_view(str.data(), byte_pos));
   }
   
   U8String Utf8Util::utf8Substr(const U8String& str, size_t start_char, size_t char_count) {
+    if (isPureAscii(str)) {
+      if (start_char >= str.size()) {
+        return {};
+      }
+      return str.substr(start_char, char_count);
+    }
     auto start_it = str.begin();
     auto end_it = str.begin();
 
@@ -128,7 +238,6 @@ namespace NS_SWEETLINE {
     return utf8::is_valid(str.begin(), str.end());
   }
 
-  // ======================================== StrUtil =================================================
   std::wstring StrUtil::toWString(const std::string& s) {
 #ifdef _WIN32
     if (s.empty()) {
@@ -286,7 +395,6 @@ namespace NS_SWEETLINE {
 #endif
   }
 
-  // ===================================== PatternUtil ============================================
   int32_t PatternUtil::countCaptureGroups(const U8String& pattern_str, U8String& error) {
     OnigRegex reg;
     OnigErrorInfo einfo;
@@ -318,7 +426,6 @@ namespace NS_SWEETLINE {
     return false;
   }
 
-  // ======================================== FileUtil =================================================
 #ifdef _WIN32
   constexpr static char kPathSeparator = '\\';
 #else

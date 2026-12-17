@@ -5,6 +5,22 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "delimited": [
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment"
+    }
+  ],
   "states": {
     "default": [
       {
@@ -25,13 +41,7 @@
         "style": "number"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
-      },
-      {
-        "pattern": "//${any}*",
-        "style": "comment"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "[\\[\\]{}(),:]",
@@ -56,23 +66,10 @@
         "pattern": ".",
         "style": "string"
       }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
     ]
   },
   "bracketRules": {
     "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" }
     ],
     "pairs": [

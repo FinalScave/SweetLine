@@ -1,14 +1,30 @@
 package com.qiplat.sweetline.demo;
 
-import com.qiplat.sweetline.*;
+import com.qiplat.sweetline.BracketMatchState;
+import com.qiplat.sweetline.BracketResult;
+import com.qiplat.sweetline.BracketToken;
+import com.qiplat.sweetline.HighlightResult;
+import com.qiplat.sweetline.IndentGuideLine;
+import com.qiplat.sweetline.IndentGuideResult;
+import com.qiplat.sweetline.LineBrackets;
+import com.qiplat.sweetline.Style;
+import com.qiplat.sweetline.StylePalette;
+import com.qiplat.sweetline.Token;
 
-import javax.swing.*;
-import java.awt.*;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import javax.swing.JPanel;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.Stroke;
+import java.util.List;
 
 /**
- * Custom panel that renders syntax-highlighted source code with line numbers and indent guides.
+ * Custom panel that renders syntax-highlighted source code with line numbers, indent guides, and rainbow brackets.
  */
 public class CodePanel extends JPanel {
 
@@ -16,13 +32,6 @@ public class CodePanel extends JPanel {
     private static final int CODE_LEFT_PADDING = 8;
     private static final float FONT_SIZE = 14f;
 
-    private final Font codeFont;
-
-    private String sourceCode;
-    private DocumentHighlight highlight;
-    private IndentGuideResult indentGuides;
-    private BracketPairResult bracketPairs;
-    private HighlightTheme theme;
     private static final Color[] BRACKET_PALETTE = {
             new Color(0xFF7DD3FC, true),
             new Color(0xFFF9A8D4, true),
@@ -31,6 +40,15 @@ public class CodePanel extends JPanel {
             new Color(0xFFC4B5FD, true),
             new Color(0xFFFDBA74, true)
     };
+
+    private final Font codeFont;
+
+    private String sourceCode;
+    private HighlightResult highlight;
+    private StylePalette stylePalette;
+    private IndentGuideResult indentGuides;
+    private BracketResult bracketPairs;
+    private HighlightTheme theme;
 
     public CodePanel() {
         codeFont = new Font(Font.SANS_SERIF, Font.PLAIN, 1).deriveFont(FONT_SIZE);
@@ -41,10 +59,16 @@ public class CodePanel extends JPanel {
         this.theme = theme;
     }
 
-    public void setHighlightData(String sourceCode, DocumentHighlight highlight, IndentGuideResult indentGuides,
-                                 BracketPairResult bracketPairs) {
+    public void setHighlightData(String sourceCode, HighlightResult highlight, IndentGuideResult indentGuides,
+                                 BracketResult bracketPairs) {
+        setHighlightData(sourceCode, highlight, null, indentGuides, bracketPairs);
+    }
+
+    public void setHighlightData(String sourceCode, HighlightResult highlight, StylePalette stylePalette,
+                                 IndentGuideResult indentGuides, BracketResult bracketPairs) {
         this.sourceCode = sourceCode;
         this.highlight = highlight;
+        this.stylePalette = stylePalette;
         this.indentGuides = indentGuides;
         this.bracketPairs = bracketPairs;
     }
@@ -99,32 +123,19 @@ public class CodePanel extends JPanel {
         String[] lines = sourceCode.split("\n", -1);
         int lineNumWidth = fm.stringWidth(String.valueOf(lines.length)) + LINE_NUMBER_PADDING * 2;
 
-        // Line number gutter background
         Color gutterBg = blendColor(bgColor, 0.05f);
         g2.setColor(gutterBg);
         g2.fillRect(0, 0, lineNumWidth, getHeight());
 
-        // Separator line between gutter and code area
         g2.setColor(blendColor(bgColor, 0.12f));
         g2.drawLine(lineNumWidth, 0, lineNumWidth, getHeight());
 
         int codeX = lineNumWidth + CODE_LEFT_PADDING;
 
-        // Build line-to-highlight map
-        Map<Integer, LineHighlight> lineHighlightMap = new LinkedHashMap<>();
-        for (LineHighlight lh : highlight.lines()) {
-            if (!lh.spans().isEmpty()) {
-                int actualLine = lh.spans().getFirst().range().start().line();
-                lineHighlightMap.put(actualLine, lh);
-            }
-        }
-
-        // Draw indent guides first (behind text)
         if (indentGuides != null) {
             drawIndentGuides(g2, fm, codeX, lineHeight, lines.length, currentTheme);
         }
 
-        // Draw line numbers and code text
         Color lineNumColor = blendColor(textColor, bgColor, 0.5f);
         for (int lineNum = 0; lineNum < lines.length; lineNum++) {
             int y = lineNum * lineHeight;
@@ -135,29 +146,38 @@ public class CodePanel extends JPanel {
             g2.setColor(lineNumColor);
             g2.drawString(numStr, lineNumWidth - LINE_NUMBER_PADDING - numWidth, baselineY);
 
-            String lineText = lines[lineNum];
-            LineHighlight lineHighlight = lineHighlightMap.get(lineNum);
-            LineBracketPairs linePairs = getBracketLine(lineNum);
-            if (lineHighlight == null) {
+            String lineText = stripTrailingCarriageReturn(lines[lineNum]);
+            List<Token> lineTokens = getTokensForLine(lineNum);
+            LineBrackets linePairs = getBracketLine(lineNum);
+            if (lineTokens.isEmpty()) {
                 drawTextWithBracketColors(g2, lineText, 0, lineText.length(),
                         textColor, codeFont, codeX, baselineY, currentTheme, linePairs);
             } else {
-                drawHighlightedLine(g2, fm, lineText, lineHighlight, currentTheme,
+                drawHighlightedLine(g2, fm, lineText, lineTokens, currentTheme,
                         textColor, codeX, baselineY, linePairs);
             }
         }
     }
 
+    private List<Token> getTokensForLine(int lineNum) {
+        if (highlight == null) {
+            return List.of();
+        }
+        int relLine = lineNum - highlight.startLine();
+        if (relLine < 0 || relLine >= highlight.lineCount()) {
+            return List.of();
+        }
+        return highlight.tokensOfLine(relLine);
+    }
+
     private void drawHighlightedLine(Graphics2D g2, FontMetrics fm, String lineText,
-                                     LineHighlight lineHighlight, HighlightTheme theme,
+                                     List<Token> lineTokens, HighlightTheme theme,
                                      Color defaultColor, int x, int baselineY,
-                                     LineBracketPairs linePairs) {
+                                     LineBrackets linePairs) {
         int lastCol = 0;
-        for (TokenSpan span : lineHighlight.spans()) {
-            int startCol = span.range().start().column();
-            int endCol = (span.range().start().line() == span.range().end().line())
-                    ? Math.min(span.range().end().column(), lineText.length())
-                    : lineText.length();
+        for (Token token : lineTokens) {
+            int startCol = token.start();
+            int endCol = Math.min(token.end(), lineText.length());
 
             if (startCol > lastCol && lastCol < lineText.length()) {
                 x = drawTextWithBracketColors(g2, lineText, lastCol, Math.min(startCol, lineText.length()),
@@ -168,15 +188,14 @@ public class CodePanel extends JPanel {
             boolean bold = false;
             boolean italic = false;
             boolean strikethrough = false;
-            if (span.inlineStyle() != null) {
-                argbColor = span.inlineStyle().foreground() != 0
-                        ? span.inlineStyle().foreground()
-                        : theme.textColor;
-                bold = span.inlineStyle().isBold();
-                italic = span.inlineStyle().isItalic();
-                strikethrough = span.inlineStyle().isStrikethrough();
+            if (stylePalette != null && stylePalette.hasInlineStyles()) {
+                Style inlineStyle = stylePalette.style(token.styleId());
+                argbColor = inlineStyle.foreground() != 0 ? inlineStyle.foreground() : theme.textColor;
+                bold = inlineStyle.isBold();
+                italic = inlineStyle.isItalic();
+                strikethrough = inlineStyle.isStrikethrough();
             } else {
-                argbColor = theme.getColor(span.styleId());
+                argbColor = theme.getColor(token.styleId());
             }
 
             if (startCol < lineText.length() && endCol > startCol) {
@@ -187,7 +206,7 @@ public class CodePanel extends JPanel {
                     drawFont = origFont.deriveFont(style);
                 }
                 int beforeX = x;
-                x = drawTextWithBracketColors(g2, lineText, startCol, Math.min(endCol, lineText.length()),
+                x = drawTextWithBracketColors(g2, lineText, startCol, endCol,
                         argbToColor(argbColor), drawFont, x, baselineY, theme, linePairs);
 
                 if (strikethrough) {
@@ -196,7 +215,7 @@ public class CodePanel extends JPanel {
                     g2.drawLine(beforeX, strikeY, x, strikeY);
                 }
             }
-            lastCol = endCol;
+            lastCol = Math.max(lastCol, endCol);
         }
         if (lastCol < lineText.length()) {
             drawTextWithBracketColors(g2, lineText, lastCol, lineText.length(),
@@ -206,7 +225,7 @@ public class CodePanel extends JPanel {
 
     private int drawTextWithBracketColors(Graphics2D g2, String lineText, int startCol, int endCol,
                                           Color baseColor, Font font, int x, int baselineY,
-                                          HighlightTheme theme, LineBracketPairs linePairs) {
+                                          HighlightTheme theme, LineBrackets linePairs) {
         int start = clamp(startCol, 0, lineText.length());
         int end = clamp(endCol, start, lineText.length());
         if (end <= start) {
@@ -255,7 +274,7 @@ public class CodePanel extends JPanel {
         return x + width;
     }
 
-    private LineBracketPairs getBracketLine(int lineNum) {
+    private LineBrackets getBracketLine(int lineNum) {
         if (bracketPairs == null) {
             return null;
         }
@@ -266,11 +285,11 @@ public class CodePanel extends JPanel {
     }
 
     private static Color bracketColor(BracketToken token, HighlightTheme theme) {
-        if (token.matchState() == BracketMatchState.UNMATCHED) {
+        if (token.state() == BracketMatchState.UNMATCHED) {
             return new Color(0xFFFF6B6B, true);
         }
         Color color = BRACKET_PALETTE[Math.floorMod(token.depth(), BRACKET_PALETTE.length)];
-        return token.matchState() == BracketMatchState.UNKNOWN
+        return token.state() == BracketMatchState.UNKNOWN
                 ? blendColor(color, argbToColor(theme.backgroundColor), 0.68f)
                 : color;
     }
@@ -300,6 +319,12 @@ public class CodePanel extends JPanel {
         }
 
         g2.setStroke(origStroke);
+    }
+
+    private static String stripTrailingCarriageReturn(String line) {
+        return !line.isEmpty() && line.charAt(line.length() - 1) == '\r'
+                ? line.substring(0, line.length() - 1)
+                : line;
     }
 
     private static Color argbToColor(int argb) {

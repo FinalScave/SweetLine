@@ -1,25 +1,30 @@
 {
   "name": "elisp",
-  "fileSuffixes": [".el"],
   "fileNames": [".emacs", ".dir-locals.el", "early-init.el", "init.el"],
+  "fileSuffixes": [".el"],
   "variables": {
     "symbol": "[A-Za-z*+!_?<>.=/-][A-Za-z0-9*+!_?<>.=/-]*",
     "keywordSymbol": ":[A-Za-z*+!_?<>.=/-][A-Za-z0-9*+!_?<>.=/-]*",
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "builtin": ["t", "nil"]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": ";",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(;)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "doubleQuotedStringRule": [
@@ -63,7 +68,7 @@
   "states": {
     "default": [
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\\b(defgroup)\\b${whiteSpace}+(${symbol})",
@@ -98,8 +103,7 @@
         "style": "keyword"
       },
       {
-        "pattern": "\\b(?:t|nil)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "pattern": "\\b(?:car|cdr|caar|cadr|cdar|cddr|cons|list|append|append1|mapcar|mapc|apply|funcall|length|nth|nthcdr|assoc|member|plist-get|plist-put|gethash|puthash|make-hash-table|hash-table-count|format|message|concat|string-trim|string-join|string-match-p|replace-regexp-in-string|split-string|downcase|upcase|capitalize|intern|symbol-name|number-to-string|expand-file-name|file-name-as-directory|file-exists-p|directory-files|read-file-name|insert|insert-file-contents|write-region|delete-file|buffer-string|buffer-substring-no-properties|search-forward|re-search-forward|match-string|goto-char|point|min|max|cl-remove-if-not|cl-position|seq-filter|seq-map|seq-find|make-vector|vector)\\b",
@@ -149,19 +153,14 @@
         "style": "string"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": ";" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" }
     ],
     "rules": [

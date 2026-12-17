@@ -9,14 +9,41 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "builtin": ["true", "false", "null"],
+    "keyword": ["undefined", "unreachable"],
+    "keyword2": {
+      "style": "keyword",
+      "words": ["var", "const", "comptime", "threadlocal"]
+    },
+    "keyword3": {
+      "style": "keyword",
+      "words": [
+        "if", "else", "switch", "while", "for", "and", "or", "orelse", "error", "fn", "try",
+        "test", "pub", "usingnamespace", "return", "break", "continue"
+      ]
+    },
+    "keyword4": {
+      "style": "keyword",
+      "words": ["struct", "enum", "union", "error", "packed", "opaque"]
+    },
+    "keyword5": {
+      "style": "keyword",
+      "words": [
+        "defer", "errdefer", "async", "nosuspend", "await", "suspend", "resume", "export",
+        "extern", "catch", "inline", "noinline", "asm", "callconv", "noalias"
+      ]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment"
+    }
+  ],
   "fragments": {
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
     "docCommentRule": [
       {
         "pattern": "(?m)^(\\s*)(///|//!)(.*)",
@@ -38,23 +65,14 @@
         "include": "docCommentRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\\b_\\b",
         "style": "variable"
       },
       {
-        "pattern": "\\b(true|false|null)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(undefined|unreachable)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(var|const|comptime|threadlocal)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": ["builtin", "keyword", "keyword2"]
       },
       {
         "pattern": "\\b(const|var)\\b(\\s+)(${typeIdentifier})(\\s*)(=)(\\s*)(struct|enum|union|opaque|error)\\b",
@@ -69,16 +87,7 @@
         "styles": [1, "keyword", 2, "punctuation", 3, "method", 5, "punctuation"]
       },
       {
-        "pattern": "\\b(if|else|switch|while|for|and|or|orelse|error|fn|try|test|pub|usingnamespace|return|break|continue)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(struct|enum|union|error|packed|opaque)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(defer|errdefer|async|nosuspend|await|suspend|resume|export|extern|catch|inline|noinline|asm|callconv|noalias)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": ["keyword3", "keyword4", "keyword5"]
       },
       {
         "pattern": "\\b(align)\\b",

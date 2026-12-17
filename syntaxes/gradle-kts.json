@@ -7,18 +7,53 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "package", "import", "fun", "class", "interface", "object", "val", "var", "typealias",
+      "if", "else", "when", "for", "while", "do", "try", "catch", "finally", "return", "throw",
+      "is", "in", "as", "this", "super", "where", "by", "get", "set", "init", "constructor",
+      "companion", "override", "private", "protected", "public", "internal", "const", "lateinit",
+      "suspend", "operator", "infix", "tailrec", "crossinline", "noinline", "inline", "reified",
+      "open", "abstract", "sealed", "enum", "data"
+    ],
+    "builtin": ["true", "false", "null"],
+    "class": [
+      "String", "Int", "Long", "Short", "Byte", "Double", "Float", "Boolean", "Unit", "Any",
+      "List", "Map", "Set", "Array", "Pair", "Triple", "MutableList", "MutableMap", "MutableSet"
+    ],
+    "funcParamsKeyword": {
+      "style": "keyword",
+      "words": [
+        "this", "super", "in", "is", "as", "by", "where", "get", "set", "constructor", "init",
+        "field", "property"
+      ]
+    },
+    "genericTypeKeyword": {
+      "style": "keyword",
+      "words": ["in", "out", "reified"]
+    },
+    "genericTypeClass": {
+      "style": "class",
+      "words": [
+        "String", "Int", "Long", "Short", "Byte", "Double", "Float", "Boolean", "Unit", "Any",
+        "List", "Map", "Set", "Array", "Pair", "Triple"
+      ]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "doubleQuotedStringRule": [
@@ -56,16 +91,7 @@
         "styles": [1, "keyword"]
       },
       {
-        "pattern": "\\b(package|import|fun|class|interface|object|val|var|typealias|if|else|when|for|while|do|try|catch|finally|return|throw|is|in|as|this|super|where|by|get|set|init|constructor|companion|override|private|protected|public|internal|const|lateinit|suspend|operator|infix|tailrec|crossinline|noinline|inline|reified|open|abstract|sealed|enum|data)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(true|false|null)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(String|Int|Long|Short|Byte|Double|Float|Boolean|Unit|Any|List|Map|Set|Array|Pair|Triple|MutableList|MutableMap|MutableSet)\\b",
-        "styles": [1, "class"]
+        "useKeywords": ["keyword", "builtin", "class"]
       },
       {
         "pattern": "(@)(${identifier}(?:\\.${identifier})*)",
@@ -127,7 +153,7 @@
         "include": "singleQuotedStringRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "=>|\\?\\?=|\\?\\?|\\?\\.|\\.\\.|->|\\+\\+|--|<<|>>|<=|>=|==|!=|&&|\\|\\||[.()\\[\\]?!@%^&|+\\-*/<>=,{};:~]",
@@ -141,8 +167,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(this|super|in|is|as|by|where|get|set|constructor|init|field|property)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "funcParamsKeyword"
       },
       {
         "pattern": "(${identifier})${whiteSpace}*(:)${whiteSpace}*(${identifier})",
@@ -153,8 +178,7 @@
         "styles": [1, "variable", 2, "punctuation"]
       },
       {
-        "pattern": "\\b(true|false|null)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "builtin"
       },
       {
         "pattern": "\\b(?:[0-9][0-9_]*\\.?[0-9_]*(?:[eE][+-]?[0-9_]+)?[fFdDmMuUlL]*)\\b",
@@ -180,8 +204,7 @@
     ],
     "genericType": [
       {
-        "pattern": "\\b(in|out|reified)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "genericTypeKeyword"
       },
       {
         "pattern": "(${identifier})${whiteSpace}*(<)([^()]*)(>)",
@@ -189,8 +212,7 @@
         "subStates": [3, "genericType"]
       },
       {
-        "pattern": "\\b(String|Int|Long|Short|Byte|Double|Float|Boolean|Unit|Any|List|Map|Set|Array|Pair|Triple)\\b",
-        "styles": [1, "class"]
+        "useKeywords": "genericTypeClass"
       },
       {
         "pattern": "[,\\[\\]()]",
@@ -216,15 +238,6 @@
       {
         "pattern": "${any}",
         "style": "string"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ],
     "tripleDoubleString": [
@@ -266,11 +279,15 @@
         "pattern": "${any}",
         "style": "comment"
       }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
+      }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "//" },
       { "kind": "blockComment", "start": "/*", "end": "*/" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" },

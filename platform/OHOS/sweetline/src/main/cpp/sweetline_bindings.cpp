@@ -1,1108 +1,1634 @@
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 #include "napi/native_api.h"
 #include "napi_util.h"
-#include "sweetline/highlight.h"
-#include "internal_highlight.h"
-#include <cstdint>
+#include "sweetline/sweetline.h"
 
 using namespace NS_SWEETLINE;
-
-static void ThrowSyntaxCompileError(napi_env env, const SyntaxCompileError& error) {
-  napi_value message;
-  napi_create_string_utf8(env, error.message().c_str(), NAPI_AUTO_LENGTH, &message);
-
-  napi_value js_error;
-  napi_create_error(env, nullptr, message, &js_error);
-
-  napi_value name;
-  napi_create_string_utf8(env, "SyntaxCompileError", NAPI_AUTO_LENGTH, &name);
-  napi_set_named_property(env, js_error, "name", name);
-
-  napi_value code;
-  napi_create_int32(env, error.code(), &code);
-  napi_set_named_property(env, js_error, "errorCode", code);
-
-  napi_throw(env, js_error);
-}
-
-/// Convert document highlight result to Int32Array for ArkTS layer
-/// Returned array structure:
-/// buffer[0] = span payload flags(bit0: hasStartIndex, bit1: inlineStyle)
-/// buffer[1] = integer field count per token span(stride)
-/// buffer[2] = line count
-/// Followed by line entries:
-///   line_entry[0] = token span count of current line
-///   followed by span payloads
-static napi_value ConvertDocumentHighlightAsIntArray(napi_env env, const HighlightConfig& config,
-                                                     const SharedPtr<DocumentHighlight>& highlight) {
-  if (!highlight) {
-    napi_throw_error(env, nullptr, "Highlight pointer is null");
-    return nullptr;
-  }
-
-  const size_t buffer_count = computeDocumentHighlightBufferSize(highlight, config);
-  const size_t buffer_size = buffer_count * sizeof(int32_t);
-
-  int32_t* raw_buffer = new(std::nothrow) int32_t[buffer_count];
-  if (!raw_buffer) {
-    napi_throw_error(env, nullptr, "Failed to allocate buffer memory");
-    return nullptr;
-  }
-  writeDocumentHighlight(highlight, raw_buffer, config);
-
-  napi_value array_buffer;
-  napi_status status = napi_create_external_arraybuffer(
-      env,
-      raw_buffer,
-      buffer_size,
-      [](napi_env, void* data, void*) {
-        delete[] static_cast<int32_t*>(data);
-      },
-      nullptr,
-      &array_buffer
-  );
-
-  if (status != napi_ok) {
-    delete[] raw_buffer;
-    napi_throw_error(env, nullptr, "Failed to create external ArrayBuffer");
-    return nullptr;
-  }
-
-  napi_value typed_array;
-  status = napi_create_typedarray(env, napi_int32_array, buffer_count, array_buffer, 0, &typed_array);
-  if (status != napi_ok) {
-    napi_throw_error(env, nullptr, "Failed to create TypedArray");
-    return nullptr;
-  }
-  return typed_array;
-}
-
-/// Convert highlight slice for specified line range to Int32Array for ArkTS layer
-/// Returned array structure:
-/// buffer[0] = span payload flags(bit0: hasStartIndex, bit1: inlineStyle)
-/// buffer[1] = integer field count per token span(stride)
-/// buffer[2] = slice start line start_line
-/// buffer[3] = total line count after patch total_line_count
-/// buffer[4] = slice line count line_count
-/// Followed by line entries:
-///   line_entry[0] = token span count of current line
-///   followed by span payloads
-static napi_value ConvertDocumentHighlightSliceAsIntArray(napi_env env, const HighlightConfig& config,
-                                                           const SharedPtr<DocumentHighlightSlice>& slice) {
-  if (!slice) {
-    napi_value empty_array;
-    napi_create_array_with_length(env, 0, &empty_array);
-    return empty_array;
-  }
-  const size_t buffer_count = computeDocumentHighlightSliceBufferSize(slice, config);
-  const size_t buffer_size = buffer_count * sizeof(int32_t);
-  int32_t* raw_buffer = new(std::nothrow) int32_t[buffer_count];
-  if (!raw_buffer) {
-    napi_throw_error(env, nullptr, "Failed to allocate buffer memory for DocumentHighlightSlice");
-    return nullptr;
-  }
-  writeDocumentHighlightSlice(slice, raw_buffer, config);
-
-  napi_value array_buffer;
-  napi_status status = napi_create_external_arraybuffer(
-      env,
-      raw_buffer,
-      buffer_size,
-      [](napi_env, void* data, void*) {
-        delete[] static_cast<int32_t*>(data);
-      },
-      nullptr,
-      &array_buffer
-  );
-  if (status != napi_ok) {
-    delete[] raw_buffer;
-    napi_throw_error(env, nullptr, "Failed to create external ArrayBuffer for DocumentHighlightSlice");
-    return nullptr;
-  }
-
-  napi_value typed_array;
-  status = napi_create_typedarray(env, napi_int32_array, buffer_count, array_buffer, 0, &typed_array);
-  if (status != napi_ok) {
-    napi_throw_error(env, nullptr, "Failed to create TypedArray for DocumentHighlightSlice");
-    return nullptr;
-  }
-  return typed_array;
-}
-
-/// Convert single line analysis result to Int32Array for ArkTS layer
-/// Returned array structure:
-/// buffer[0] = span payload flags(bit0: hasStartIndex, bit1: inlineStyle)
-/// buffer[1] = integer field count per token span(stride)
-/// buffer[2] = token span count
-/// buffer[3] = state ID at end of current line analysis
-/// buffer[4] = total characters analyzed in current line (excluding line ending)
-/// Followed by the corresponding number of integer fields
-static napi_value ConvertLineAnalyzeResultAsIntArray(napi_env env, const HighlightConfig& config,
-                                                      const LineAnalyzeResult& result) {
-  size_t span_count = result.highlight.spans.size();
-  int32_t stride = computeSpanBufferStride(config);
-  const size_t buffer_count = 5 + span_count * stride;
-  const size_t buffer_size = buffer_count * sizeof(int32_t);
-
-  int32_t* raw_buffer = new(std::nothrow) int32_t[buffer_count];
-  if (!raw_buffer) {
-    napi_throw_error(env, nullptr, "Failed to allocate buffer memory");
-    return nullptr;
-  }
-  raw_buffer[0] = packSpanPayloadFlags(config);
-  raw_buffer[1] = stride;
-  raw_buffer[2] = static_cast<int32_t>(span_count);
-  raw_buffer[3] = result.end_state;
-  raw_buffer[4] = static_cast<int32_t>(result.char_count);
-  writeLineHighlight(result.highlight, raw_buffer + 5, config);
-
-  napi_value array_buffer;
-  napi_status status = napi_create_external_arraybuffer(
-      env,
-      raw_buffer,
-      buffer_size,
-      [](napi_env, void* data, void*) {
-        delete[] static_cast<int32_t*>(data);
-      },
-      nullptr,
-      &array_buffer
-  );
-
-  if (status != napi_ok) {
-    delete[] raw_buffer;
-    napi_throw_error(env, nullptr, "Failed to create external ArrayBuffer");
-    return nullptr;
-  }
-
-  napi_value typed_array;
-  status = napi_create_typedarray(env, napi_int32_array, buffer_count, array_buffer, 0, &typed_array);
-  if (status != napi_ok) {
-    napi_throw_error(env, nullptr, "Failed to create TypedArray");
-    return nullptr;
-  }
-  return typed_array;
-}
-
-// ================================================ Document ====================================================
-
-/// Create a managed document (Document)
-static napi_value Document_Create(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  U8String uri;
-  bool status = getStdStringFromNapiValue(env, args[0], uri);
-  if (!status) {
-    return createNapiInt64(env, 0);
-  }
-  U8String text;
-  status = getStdStringFromNapiValue(env, args[1], text);
-  if (!status) {
-    return createNapiInt64(env, 0);
-  }
-  int64_t handle = makeCPtrHolderToHandle<int64_t, Document>(uri, text);
-  return createNapiInt64(env, handle);
-}
-
-/// Destroy the managed document
-static napi_value Document_Delete(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  deleteNapiCPtrHolder<Document>(env, args[0]);
-  return getNapiUndefined(env);
-}
-
-/// Get the URI of the managed document
-static napi_value Document_GetUri(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<Document> document = getNapiCPtrHolderValue<Document>(env, args[0]);
-  if (document == nullptr) {
-    return getNapiUndefined(env);
-  }
-  return createNapiString(env, document->getUri());
-}
-
-/// Total character count of the document
-static napi_value Document_TotalChars(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<Document> document = getNapiCPtrHolderValue<Document>(env, args[0]);
-  if (document == nullptr) {
-    return createNapiInt32(env, 0);
-  }
-  return createNapiInt32(env, static_cast<int32_t>(document->totalChars()));
-}
-
-/// Get the total character count of a specific line
-static napi_value Document_GetLineCharCount(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<Document> document = getNapiCPtrHolderValue<Document>(env, args[0]);
-  if (document == nullptr) {
-    return createNapiInt32(env, 0);
-  }
-  int32_t line = 0;
-  napi_get_value_int32(env, args[1], &line);
-  return createNapiInt32(env, static_cast<int32_t>(document->getLineCharCount(line)));
-}
-
-/// Calculate the start character index of a specific line
-static napi_value Document_CharIndexOfLine(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<Document> document = getNapiCPtrHolderValue<Document>(env, args[0]);
-  if (document == nullptr) {
-    return createNapiInt32(env, 0);
-  }
-  int32_t line = 0;
-  napi_get_value_int32(env, args[1], &line);
-  return createNapiInt32(env, static_cast<int32_t>(document->charIndexOfLine(line)));
-}
-
-/// Convert a character index to line/column position
-static napi_value Document_CharIndexToPosition(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<Document> document = getNapiCPtrHolderValue<Document>(env, args[0]);
-  if (document == nullptr) {
-    return createNapiInt32(env, 0);
-  }
-  int32_t index = 0;
-  napi_get_value_int32(env, args[1], &index);
-  TextPosition position = document->charIndexToPosition(index);
-  napi_value array;
-  napi_create_array_with_length(env, 2, &array);
-  napi_set_element(env, array, 0, createNapiInt32(env, static_cast<int32_t>(position.line)));
-  napi_set_element(env, array, 1, createNapiInt32(env, static_cast<int32_t>(position.column)));
-  return array;
-}
-
-/// Get the total line count
-static napi_value Document_GetLineCount(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<Document> document = getNapiCPtrHolderValue<Document>(env, args[0]);
-  if (document == nullptr) {
-    return createNapiInt32(env, 0);
-  }
-  return createNapiInt32(env, static_cast<int32_t>(document->getLineCount()));
-}
-
-/// Get the text content of a specific line
-static napi_value Document_GetLine(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<Document> document = getNapiCPtrHolderValue<Document>(env, args[0]);
-  if (document == nullptr) {
-    return getNapiUndefined(env);
-  }
-  int32_t line;
-  napi_get_value_int32(env, args[1], &line);
-  const U8String& line_text = document->getLine(line).text;
-  return createNapiString(env, line_text);
-}
-
-/// Get the full text content
-static napi_value Document_GetText(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<Document> document = getNapiCPtrHolderValue<Document>(env, args[0]);
-  if (document == nullptr) {
-    return getNapiUndefined(env);
-  }
-  U8String text = document->getText();
-  return createNapiString(env, text);
-}
-
-// ================================================ SyntaxRule ====================================================
-
-/// Destroy the syntax rule handle
-static napi_value SyntaxRule_Delete(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  deleteNapiCPtrHolder<SyntaxRule>(env, args[0]);
-  return getNapiUndefined(env);
-}
-
-/// Get the name of the syntax rule
-static napi_value SyntaxRule_GetName(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<SyntaxRule> rule = getNapiCPtrHolderValue<SyntaxRule>(env, args[0]);
-  if (rule == nullptr) {
-    return getNapiUndefined(env);
-  }
-  return createNapiString(env, rule->name);
-}
-
-/// Get the exact file names supported by the syntax rule
-static napi_value SyntaxRule_GetFileNames(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<SyntaxRule> rule = getNapiCPtrHolderValue<SyntaxRule>(env, args[0]);
-  if (rule == nullptr) {
-    napi_value empty_array;
-    napi_create_array_with_length(env, 0, &empty_array);
-    return empty_array;
-  }
-  napi_value result;
-  napi_create_array_with_length(env, rule->file_names.size(), &result);
-  size_t i = 0;
-  for (const U8String& file_name : rule->file_names) {
-    napi_set_element(env, result, i, createNapiString(env, file_name));
-    ++i;
-  }
-  return result;
-}
-
-/// Get the file suffixes supported by the syntax rule
-static napi_value SyntaxRule_GetFileSuffixes(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<SyntaxRule> rule = getNapiCPtrHolderValue<SyntaxRule>(env, args[0]);
-  if (rule == nullptr) {
-    napi_value empty_array;
-    napi_create_array_with_length(env, 0, &empty_array);
-    return empty_array;
-  }
-  napi_value result;
-  napi_create_array_with_length(env, rule->file_suffixes.size(), &result);
-  size_t i = 0;
-  for (const U8String& suffix : rule->file_suffixes) {
-    napi_set_element(env, result, i, createNapiString(env, suffix));
-    ++i;
-  }
-  return result;
-}
-
-// ================================================ TextAnalyzer ====================================================
-
-/// Convert IndentGuideResult to Int32Array for ArkTS layer
-static napi_value ConvertIndentGuideResultAsIntArray(napi_env env, const SharedPtr<IndentGuideResult>& result) {
-  if (!result) {
-    napi_value empty_array;
-    napi_create_array_with_length(env, 0, &empty_array);
-    return empty_array;
-  }
-  const size_t total_count = computeIndentGuideResultBufferSize(result);
-  const size_t total_size = total_count * sizeof(int32_t);
-  int32_t* raw_buffer = new(std::nothrow) int32_t[total_count];
-  if (!raw_buffer) {
-    napi_throw_error(env, nullptr, "Failed to allocate buffer memory for IndentGuideResult");
-    return nullptr;
-  }
-  writeIndentGuideResult(result, raw_buffer);
-
-  napi_value array_buffer;
-  napi_status status = napi_create_external_arraybuffer(
-      env,
-      raw_buffer,
-      total_size,
-      [](napi_env, void* data, void*) {
-        delete[] static_cast<int32_t*>(data);
-      },
-      nullptr,
-      &array_buffer
-  );
-  if (status != napi_ok) {
-    delete[] raw_buffer;
-    napi_throw_error(env, nullptr, "Failed to create external ArrayBuffer for IndentGuideResult");
-    return nullptr;
-  }
-
-  napi_value typed_array;
-  status = napi_create_typedarray(env, napi_int32_array, total_count, array_buffer, 0, &typed_array);
-  if (status != napi_ok) {
-    napi_throw_error(env, nullptr, "Failed to create TypedArray for IndentGuideResult");
-    return nullptr;
-  }
-  return typed_array;
-}
-
-/// Convert BracketPairResult to Int32Array for ArkTS layer
-static napi_value ConvertBracketPairResultAsIntArray(napi_env env,
-                                                     const SharedPtr<BracketPairResult>& result,
-                                                     const HighlightConfig& config,
-                                                     bool slice) {
-  if (!result) {
-    napi_value empty_array;
-    napi_create_array_with_length(env, 0, &empty_array);
-    return empty_array;
-  }
-  const size_t total_count = computeBracketPairResultBufferSize(result, config, slice);
-  const size_t total_size = total_count * sizeof(int32_t);
-  int32_t* raw_buffer = new(std::nothrow) int32_t[total_count];
-  if (!raw_buffer) {
-    napi_throw_error(env, nullptr, "Failed to allocate buffer memory for BracketPairResult");
-    return nullptr;
-  }
-  if (slice) {
-    writeBracketPairResultSlice(result, raw_buffer, config);
-  } else {
-    writeBracketPairResult(result, raw_buffer, config);
-  }
-
-  napi_value array_buffer;
-  napi_status status = napi_create_external_arraybuffer(
-      env,
-      raw_buffer,
-      total_size,
-      [](napi_env, void* data, void*) {
-        delete[] static_cast<int32_t*>(data);
-      },
-      nullptr,
-      &array_buffer
-  );
-  if (status != napi_ok) {
-    delete[] raw_buffer;
-    napi_throw_error(env, nullptr, "Failed to create external ArrayBuffer for BracketPairResult");
-    return nullptr;
-  }
-
-  napi_value typed_array;
-  status = napi_create_typedarray(env, napi_int32_array, total_count, array_buffer, 0, &typed_array);
-  if (status != napi_ok) {
-    napi_throw_error(env, nullptr, "Failed to create TypedArray for BracketPairResult");
-    return nullptr;
-  }
-  return typed_array;
-}
-
-// ================================================ TextAnalyzer ====================================================
-
-/// Destroy the plain text highlight analyzer
-static napi_value TextAnalyzer_Delete(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  deleteNapiCPtrHolder<TextAnalyzer>(env, args[0]);
-  return getNapiUndefined(env);
-}
-
-/// Analyze a text and return the highlight result
-static napi_value TextAnalyzer_AnalyzeText(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<TextAnalyzer> analyzer = getNapiCPtrHolderValue<TextAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  U8String text;
-  if (!getStdStringFromNapiValue(env, args[1], text)) {
-    return getNapiUndefined(env);
-  }
-  SharedPtr<DocumentHighlight> highlight = analyzer->analyzeText(text);
-  return ConvertDocumentHighlightAsIntArray(env, analyzer->getHighlightConfig(), highlight);
-}
-
-/// Analyze a single line of text
-/// args: [handle, text, line, startState, startCharOffset]
-static napi_value TextAnalyzer_AnalyzeLine(napi_env env, napi_callback_info info) {
-  size_t argc = 5;
-  napi_value args[5] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<TextAnalyzer> analyzer = getNapiCPtrHolderValue<TextAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  U8String text;
-  if (!getStdStringFromNapiValue(env, args[1], text)) {
-    return getNapiUndefined(env);
-  }
-  int32_t line = 0, start_state = 0, start_char_offset = 0;
-  napi_get_value_int32(env, args[2], &line);
-  napi_get_value_int32(env, args[3], &start_state);
-  napi_get_value_int32(env, args[4], &start_char_offset);
-
-  TextLineInfo line_info = {static_cast<size_t>(line), start_state, static_cast<size_t>(start_char_offset)};
-  LineAnalyzeResult result;
-  analyzer->analyzeLine(text, line_info, result);
-  return ConvertLineAnalyzeResultAsIntArray(env, analyzer->getHighlightConfig(), result);
-}
-
-/// Perform indent guide analysis on plain text
-/// args: [handle, text]
-static napi_value TextAnalyzer_AnalyzeIndentGuides(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<TextAnalyzer> analyzer = getNapiCPtrHolderValue<TextAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  U8String text;
-  if (!getStdStringFromNapiValue(env, args[1], text)) {
-    return getNapiUndefined(env);
-  }
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides(text);
-  return ConvertIndentGuideResultAsIntArray(env, result);
-}
-
-/// Perform bracket pair analysis on plain text
-/// args: [handle, text]
-static napi_value TextAnalyzer_AnalyzeBracketPairs(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<TextAnalyzer> analyzer = getNapiCPtrHolderValue<TextAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  U8String text;
-  if (!getStdStringFromNapiValue(env, args[1], text)) {
-    return getNapiUndefined(env);
-  }
-  SharedPtr<BracketPairResult> result = analyzer->analyzeBracketPairs(text);
-  return ConvertBracketPairResultAsIntArray(env, result, analyzer->getHighlightConfig(), false);
-}
-
-// ================================================ DocumentAnalyzer ====================================================
-
-/// Destroy the document highlight analyzer
-static napi_value DocumentAnalyzer_Delete(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  deleteNapiCPtrHolder<DocumentAnalyzer>(env, args[0]);
-  return getNapiUndefined(env);
-}
-
-/// Perform full highlight analysis on the text
-static napi_value DocumentAnalyzer_Analyze(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<DocumentAnalyzer> analyzer = getNapiCPtrHolderValue<DocumentAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  SharedPtr<DocumentHighlight> highlight = analyzer->analyze();
-  return ConvertDocumentHighlightAsIntArray(env, analyzer->getHighlightConfig(), highlight);
-}
-
-/// Analyze enough lines to cover the specified visible line range
-/// args: [handle, visibleStartLine, visibleLineCount]
-static napi_value DocumentAnalyzer_AnalyzeLineRange(napi_env env, napi_callback_info info) {
-  size_t argc = 3;
-  napi_value args[3] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<DocumentAnalyzer> analyzer = getNapiCPtrHolderValue<DocumentAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  int32_t visible_start_line = 0, visible_line_count = 0;
-  napi_get_value_int32(env, args[1], &visible_start_line);
-  napi_get_value_int32(env, args[2], &visible_line_count);
-  LineRange visible_range = {static_cast<size_t>(visible_start_line), static_cast<size_t>(visible_line_count)};
-  SharedPtr<DocumentHighlightSlice> slice = analyzer->analyzeLineRange(visible_range);
-  return ConvertDocumentHighlightSliceAsIntArray(env, analyzer->getHighlightConfig(), slice);
-}
-
-/// Incrementally re-analyze the text based on patch content (line/column range)
-static napi_value DocumentAnalyzer_AnalyzeChanges(napi_env env, napi_callback_info info) {
-  size_t argc = 6;
-  napi_value args[6] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<DocumentAnalyzer> analyzer = getNapiCPtrHolderValue<DocumentAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  U8String new_text;
-  if (!getStdStringFromNapiValue(env, args[5], new_text)) {
-    return getNapiUndefined(env);
-  }
-  int32_t start_line = 0, start_column = 0, end_line = 0, end_column = 0;
-  napi_get_value_int32(env, args[1], &start_line);
-  napi_get_value_int32(env, args[2], &start_column);
-  napi_get_value_int32(env, args[3], &end_line);
-  napi_get_value_int32(env, args[4], &end_column);
-  TextRange range = {
-    {static_cast<size_t>(start_line), static_cast<size_t>(start_column)},
-    {static_cast<size_t>(end_line), static_cast<size_t>(end_column)}
+using namespace sweetline_napi;
+
+namespace {
+
+  constexpr uint64_t kDocumentMagic = 0x534C5F444F43554DULL;
+  constexpr uint64_t kEngineMagic = 0x534C5F454E47494EULL;
+  constexpr uint64_t kAnalyzerMagic = 0x534C5F414E414C59ULL;
+  constexpr uint64_t kDocumentAnalyzerMagic = 0x534C5F444F43414EULL;
+
+  const std::atomic<bool> kAlwaysCancelled {true};
+
+  struct ModuleState {
+    napi_env env {nullptr};
+    SharedPtr<bool> env_alive;
+    napi_ref document_ctor {nullptr};
+    napi_ref analyzer_ctor {nullptr};
+    napi_ref doc_analyzer_ctor {nullptr};
   };
-  SharedPtr<DocumentHighlight> highlight = analyzer->analyzeIncremental(range, new_text);
-  return ConvertDocumentHighlightAsIntArray(env, analyzer->getHighlightConfig(), highlight);
-}
 
-/// Incrementally re-analyze the text based on patch content (character index range)
-static napi_value DocumentAnalyzer_AnalyzeChanges2(napi_env env, napi_callback_info info) {
-  size_t argc = 4;
-  napi_value args[4] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<DocumentAnalyzer> analyzer = getNapiCPtrHolderValue<DocumentAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  U8String new_text;
-  if (!getStdStringFromNapiValue(env, args[3], new_text)) {
-    return getNapiUndefined(env);
-  }
-  int32_t start_index = 0, end_index = 0;
-  napi_get_value_int32(env, args[1], &start_index);
-  napi_get_value_int32(env, args[2], &end_index);
-  SharedPtr<DocumentHighlight> highlight = analyzer->analyzeIncremental(
-    static_cast<size_t>(start_index), static_cast<size_t>(end_index), new_text);
-  return ConvertDocumentHighlightAsIntArray(env, analyzer->getHighlightConfig(), highlight);
-}
-
-/// Incrementally re-analyze and return highlight slice for specified visible line range
-/// args: [handle, startLine, startColumn, endLine, endColumn, newText, visibleStartLine, visibleLineCount]
-static napi_value DocumentAnalyzer_AnalyzeChangesInLineRange(napi_env env, napi_callback_info info) {
-  size_t argc = 8;
-  napi_value args[8] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-  SharedPtr<DocumentAnalyzer> analyzer = getNapiCPtrHolderValue<DocumentAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  U8String new_text;
-  if (!getStdStringFromNapiValue(env, args[5], new_text)) {
-    return getNapiUndefined(env);
-  }
-  int32_t start_line = 0, start_column = 0, end_line = 0, end_column = 0;
-  napi_get_value_int32(env, args[1], &start_line);
-  napi_get_value_int32(env, args[2], &start_column);
-  napi_get_value_int32(env, args[3], &end_line);
-  napi_get_value_int32(env, args[4], &end_column);
-  int32_t visible_start_line = 0, visible_line_count = 0;
-  napi_get_value_int32(env, args[6], &visible_start_line);
-  napi_get_value_int32(env, args[7], &visible_line_count);
-
-  TextRange range = {
-    {static_cast<size_t>(start_line), static_cast<size_t>(start_column)},
-    {static_cast<size_t>(end_line), static_cast<size_t>(end_column)}
+  struct NativeAnalyzerHolder {
+    SharedPtr<Analyzer> analyzer;
+    HighlightResult highlight_scratch;
+    IndentGuideResult indent_scratch;
+    BracketResult bracket_scratch;
   };
-  LineRange visible_range = {static_cast<size_t>(visible_start_line), static_cast<size_t>(visible_line_count)};
-  SharedPtr<DocumentHighlightSlice> slice = analyzer->analyzeIncrementalInLineRange(range, new_text, visible_range);
-  return ConvertDocumentHighlightSliceAsIntArray(env, analyzer->getHighlightConfig(), slice);
-}
 
-/// Get highlight slice from the current cached result
-/// args: [handle, visibleStartLine, visibleLineCount]
-static napi_value DocumentAnalyzer_GetHighlightSlice(napi_env env, napi_callback_info info) {
-  size_t argc = 3;
-  napi_value args[3] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+  void cleanupModuleState(void* arg) {
+    auto* state = static_cast<ModuleState*>(arg);
+    if (state == nullptr) {
+      return;
+    }
+    if (state->env_alive) {
+      *state->env_alive = false;
+    }
+    if (state->env != nullptr) {
+      if (state->document_ctor != nullptr) {
+        napi_delete_reference(state->env, state->document_ctor);
+      }
+      if (state->analyzer_ctor != nullptr) {
+        napi_delete_reference(state->env, state->analyzer_ctor);
+      }
+      if (state->doc_analyzer_ctor != nullptr) {
+        napi_delete_reference(state->env, state->doc_analyzer_ctor);
+      }
+    }
+    delete state;
+  }
 
-  SharedPtr<DocumentAnalyzer> analyzer = getNapiCPtrHolderValue<DocumentAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  int32_t visible_start_line = 0, visible_line_count = 0;
-  napi_get_value_int32(env, args[1], &visible_start_line);
-  napi_get_value_int32(env, args[2], &visible_line_count);
-  LineRange visible_range = {static_cast<size_t>(visible_start_line), static_cast<size_t>(visible_line_count)};
-  SharedPtr<DocumentHighlightSlice> slice = analyzer->getHighlightSlice(visible_range);
-  return ConvertDocumentHighlightSliceAsIntArray(env, analyzer->getHighlightConfig(), slice);
-}
+  /// Adapter bridging an ArkTS { lineCount(): number, readLine(line: number): string | null }
+  /// object into SweetLine's C++ LineSource interface using persistent napi_ref handles.
+  class ArkLineSource : public LineSource {
+  public:
+    static SharedPtr<ArkLineSource> create(napi_env env, napi_value obj, SharedPtr<bool> env_alive) {
+      if (env == nullptr || obj == nullptr) {
+        return nullptr;
+      }
+      napi_valuetype obj_type = napi_undefined;
+      if (napi_typeof(env, obj, &obj_type) != napi_ok || obj_type != napi_object) {
+        return nullptr;
+      }
 
-/// Perform indent guide analysis on the managed document
-static napi_value DocumentAnalyzer_AnalyzeIndentGuides(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<DocumentAnalyzer> analyzer = getNapiCPtrHolderValue<DocumentAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  return ConvertIndentGuideResultAsIntArray(env, result);
-}
+      napi_value line_count_fn = nullptr;
+      napi_value read_line_fn = nullptr;
+      if (napi_get_named_property(env, obj, "lineCount", &line_count_fn) != napi_ok
+          || napi_get_named_property(env, obj, "readLine", &read_line_fn) != napi_ok) {
+        return nullptr;
+      }
+      napi_valuetype lc_type = napi_undefined;
+      napi_valuetype rl_type = napi_undefined;
+      if (napi_typeof(env, line_count_fn, &lc_type) != napi_ok || lc_type != napi_function
+          || napi_typeof(env, read_line_fn, &rl_type) != napi_ok || rl_type != napi_function) {
+        return nullptr;
+      }
 
-/// Perform indent guide analysis for the requested visible line range
-/// args: [handle, visibleStartLine, visibleLineCount]
-static napi_value DocumentAnalyzer_AnalyzeIndentGuidesInLineRange(napi_env env, napi_callback_info info) {
-  size_t argc = 3;
-  napi_value args[3] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+      napi_ref obj_ref = nullptr;
+      napi_ref lc_ref = nullptr;
+      napi_ref rl_ref = nullptr;
+      if (napi_create_reference(env, obj, 1, &obj_ref) != napi_ok) {
+        return nullptr;
+      }
+      if (napi_create_reference(env, line_count_fn, 1, &lc_ref) != napi_ok) {
+        napi_delete_reference(env, obj_ref);
+        return nullptr;
+      }
+      if (napi_create_reference(env, read_line_fn, 1, &rl_ref) != napi_ok) {
+        napi_delete_reference(env, lc_ref);
+        napi_delete_reference(env, obj_ref);
+        return nullptr;
+      }
 
-  SharedPtr<DocumentAnalyzer> analyzer = getNapiCPtrHolderValue<DocumentAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  int32_t visible_start_line = 0, visible_line_count = 0;
-  napi_get_value_int32(env, args[1], &visible_start_line);
-  napi_get_value_int32(env, args[2], &visible_line_count);
-  LineRange visible_range = {static_cast<size_t>(visible_start_line), static_cast<size_t>(visible_line_count)};
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuidesInLineRange(visible_range);
-  return ConvertIndentGuideResultAsIntArray(env, result);
-}
+      return SharedPtr<ArkLineSource>(
+        new ArkLineSource(env, std::move(env_alive), obj_ref, lc_ref, rl_ref));
+    }
 
-/// Perform bracket pair analysis on the managed document
-static napi_value DocumentAnalyzer_AnalyzeBracketPairs(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    ~ArkLineSource() override {
+      if (m_env_ != nullptr && m_env_alive_ && *m_env_alive_) {
+        if (m_read_line_ref_ != nullptr) {
+          napi_delete_reference(m_env_, m_read_line_ref_);
+        }
+        if (m_line_count_ref_ != nullptr) {
+          napi_delete_reference(m_env_, m_line_count_ref_);
+        }
+        if (m_obj_ref_ != nullptr) {
+          napi_delete_reference(m_env_, m_obj_ref_);
+        }
+      }
+    }
 
-  SharedPtr<DocumentAnalyzer> analyzer = getNapiCPtrHolderValue<DocumentAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  SharedPtr<BracketPairResult> result = analyzer->analyzeBracketPairs();
-  return ConvertBracketPairResultAsIntArray(env, result, analyzer->getHighlightConfig(), false);
-}
+    uint32_t lineCount() const override {
+      if (m_env_ == nullptr || !m_env_alive_ || !*m_env_alive_) {
+        return 0;
+      }
+      bool pending = false;
+      if (napi_is_exception_pending(m_env_, &pending) == napi_ok && pending) {
+        return 0;
+      }
 
-/// Perform bracket pair analysis for the requested visible line range
-/// args: [handle, visibleStartLine, visibleLineCount]
-static napi_value DocumentAnalyzer_AnalyzeBracketPairsInLineRange(napi_env env, napi_callback_info info) {
-  size_t argc = 3;
-  napi_value args[3] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+      NapiHandleScope scope(m_env_);
+      napi_value obj = nullptr;
+      napi_value fn = nullptr;
+      if (napi_get_reference_value(m_env_, m_obj_ref_, &obj) != napi_ok
+          || napi_get_reference_value(m_env_, m_line_count_ref_, &fn) != napi_ok
+          || obj == nullptr || fn == nullptr) {
+        return 0;
+      }
 
-  SharedPtr<DocumentAnalyzer> analyzer = getNapiCPtrHolderValue<DocumentAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  int32_t visible_start_line = 0, visible_line_count = 0;
-  napi_get_value_int32(env, args[1], &visible_start_line);
-  napi_get_value_int32(env, args[2], &visible_line_count);
-  LineRange visible_range = {static_cast<size_t>(visible_start_line), static_cast<size_t>(visible_line_count)};
-  SharedPtr<BracketPairResult> result = analyzer->analyzeBracketPairsInLineRange(visible_range);
-  return ConvertBracketPairResultAsIntArray(env, result, analyzer->getHighlightConfig(), true);
-}
+      napi_value ret = nullptr;
+      if (napi_call_function(m_env_, obj, fn, 0, nullptr, &ret) != napi_ok) {
+        return 0;
+      }
+      return getNapiClampedUint32(m_env_, ret, 0);
+    }
 
-/// Get the managed document
-static napi_value DocumentAnalyzer_GetDocument(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<DocumentAnalyzer> analyzer = getNapiCPtrHolderValue<DocumentAnalyzer>(env, args[0]);
-  if (analyzer == nullptr) {
-    return getNapiUndefined(env);
-  }
-  int64_t handle = asCHandle<int64_t>(analyzer->getDocument());
-  return createNapiInt64(env, handle);
-}
+    bool readLine(uint32_t line, std::string_view& out_view, U8String& scratch) const override {
+      if (m_env_ == nullptr || !m_env_alive_ || !*m_env_alive_) {
+        return false;
+      }
+      bool pending = false;
+      if (napi_is_exception_pending(m_env_, &pending) == napi_ok && pending) {
+        return false;
+      }
 
-// ================================================ HighlightEngine ====================================================
+      NapiHandleScope scope(m_env_);
+      napi_value obj = nullptr;
+      napi_value fn = nullptr;
+      if (napi_get_reference_value(m_env_, m_obj_ref_, &obj) != napi_ok
+          || napi_get_reference_value(m_env_, m_read_line_ref_, &fn) != napi_ok
+          || obj == nullptr || fn == nullptr) {
+        return false;
+      }
 
-/// Create a SweetLine highlight engine
-/// configBits: bit0=showIndex, bit1=inlineStyle
-static napi_value HighlightEngine_Create(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  int32_t config_bits = 0;
-  napi_get_value_int32(env, args[0], &config_bits);
-  HighlightConfig config = unpackHighlightConfig(config_bits);
-  int64_t handle = makeCPtrHolderToHandle<int64_t, HighlightEngine>(config);
-  return createNapiInt64(env, handle);
-}
+      napi_value arg = createNapiUint32(m_env_, line);
+      napi_value ret = nullptr;
+      if (napi_call_function(m_env_, obj, fn, 1, &arg, &ret) != napi_ok) {
+        return false;
+      }
 
-/// Destroy the highlight engine
-static napi_value HighlightEngine_Delete(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  deleteNapiCPtrHolder<HighlightEngine>(env, args[0]);
-  return getNapiUndefined(env);
-}
+      napi_valuetype ret_type = napi_undefined;
+      if (napi_typeof(m_env_, ret, &ret_type) != napi_ok || ret_type != napi_string) {
+        return false;
+      }
 
-/// Register a highlight style for name mapping
-static napi_value HighlightEngine_RegisterStyleName(napi_env env, napi_callback_info info) {
-  size_t argc = 3;
-  napi_value args[3] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<HighlightEngine> engine = getNapiCPtrHolderValue<HighlightEngine>(env, args[0]);
-  if (engine == nullptr) {
-    return getNapiBoolean(env, false);
-  }
-  U8String name;
-  if (!getStdStringFromNapiValue(env, args[1], name)) {
-    return getNapiBoolean(env, false);
-  }
-  int32_t style_id = 0;
-  napi_get_value_int32(env, args[2], &style_id);
-  engine->registerStyleName(name, style_id);
-  return getNapiBoolean(env, true);
-}
+      size_t len = 0;
+      if (napi_get_value_string_utf8(m_env_, ret, nullptr, 0, &len) != napi_ok) {
+        return false;
+      }
+      if (len == 0) {
+        scratch.clear();
+        out_view = std::string_view();
+        return true;
+      }
 
-/// Get the registered style name by style ID
-static napi_value HighlightEngine_GetStyleName(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<HighlightEngine> engine = getNapiCPtrHolderValue<HighlightEngine>(env, args[0]);
-  if (engine == nullptr) {
-    return getNapiUndefined(env);
-  }
-  int32_t style_id = 0;
-  napi_get_value_int32(env, args[1], &style_id);
-  const U8String& name = engine->getStyleName(style_id);
-  return createNapiString(env, name);
-}
+      scratch.resize(len + 1);
+      size_t copied = 0;
+      if (napi_get_value_string_utf8(m_env_, ret, scratch.data(), len + 1, &copied) != napi_ok) {
+        scratch.clear();
+        return false;
+      }
+      scratch.resize(copied);
+      out_view = std::string_view(scratch.data(), scratch.size());
+      return true;
+    }
 
-/// Define a macro for controlling #ifdef conditional compilation in importSyntax
-static napi_value HighlightEngine_DefineMacro(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<HighlightEngine> engine = getNapiCPtrHolderValue<HighlightEngine>(env, args[0]);
-  if (engine == nullptr) {
-    return getNapiBoolean(env, false);
-  }
-  U8String macro_name;
-  if (!getStdStringFromNapiValue(env, args[1], macro_name)) {
-    return getNapiBoolean(env, false);
-  }
-  engine->defineMacro(macro_name);
-  return getNapiBoolean(env, true);
-}
+  private:
+    ArkLineSource(napi_env env, SharedPtr<bool> env_alive, napi_ref obj_ref,
+                  napi_ref line_count_ref, napi_ref read_line_ref)
+      : m_env_(env), m_env_alive_(std::move(env_alive)), m_obj_ref_(obj_ref),
+        m_line_count_ref_(line_count_ref), m_read_line_ref_(read_line_ref) {}
 
-/// Undefine a macro
-static napi_value HighlightEngine_UndefineMacro(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<HighlightEngine> engine = getNapiCPtrHolderValue<HighlightEngine>(env, args[0]);
-  if (engine == nullptr) {
-    return getNapiBoolean(env, false);
-  }
-  U8String macro_name;
-  if (!getStdStringFromNapiValue(env, args[1], macro_name)) {
-    return getNapiBoolean(env, false);
-  }
-  engine->undefineMacro(macro_name);
-  return getNapiBoolean(env, true);
-}
-
-/// Compile syntax rule from JSON
-static napi_value HighlightEngine_CompileSyntaxFromJson(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<HighlightEngine> engine = getNapiCPtrHolderValue<HighlightEngine>(env, args[0]);
-  if (engine == nullptr) {
-    return createNapiInt64(env, 0);
-  }
-  U8String json;
-  if (!getStdStringFromNapiValue(env, args[1], json)) {
-    return createNapiInt64(env, 0);
-  }
-  try {
-    SharedPtr<SyntaxRule> rule = engine->compileSyntaxFromJson(json);
-    int64_t handle = asCHandle<int64_t>(rule);
-    return createNapiInt64(env, handle);
-  } catch (const SyntaxCompileError& error) {
-    ThrowSyntaxCompileError(env, error);
-    return createNapiInt64(env, 0);
-  }
-}
-
-/// Compile syntax rule (from JSON config file)
-static napi_value HighlightEngine_CompileSyntaxFromFile(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<HighlightEngine> engine = getNapiCPtrHolderValue<HighlightEngine>(env, args[0]);
-  if (engine == nullptr) {
-    return createNapiInt64(env, 0);
-  }
-  U8String path;
-  if (!getStdStringFromNapiValue(env, args[1], path)) {
-    return createNapiInt64(env, 0);
-  }
-  try {
-    SharedPtr<SyntaxRule> rule = engine->compileSyntaxFromFile(path);
-    int64_t handle = asCHandle<int64_t>(rule);
-    return createNapiInt64(env, handle);
-  } catch (const SyntaxCompileError& error) {
-    ThrowSyntaxCompileError(env, error);
-    return createNapiInt64(env, 0);
-  }
-}
-
-/// Create a text highlight analyzer by syntax rule name (no incremental analysis)
-static napi_value HighlightEngine_CreateAnalyzerByName(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<HighlightEngine> engine = getNapiCPtrHolderValue<HighlightEngine>(env, args[0]);
-  if (engine == nullptr) {
-    return createNapiInt64(env, 0);
-  }
-  U8String syntax_name;
-  if (!getStdStringFromNapiValue(env, args[1], syntax_name)) {
-    return createNapiInt64(env, 0);
-  }
-  SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerBySyntaxName(syntax_name);
-  int64_t handle = asCHandle<int64_t>(analyzer);
-  return createNapiInt64(env, handle);
-}
-
-/// Create a text highlight analyzer by file name (no incremental analysis)
-static napi_value HighlightEngine_CreateAnalyzerByFileName(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<HighlightEngine> engine = getNapiCPtrHolderValue<HighlightEngine>(env, args[0]);
-  if (engine == nullptr) {
-    return createNapiInt64(env, 0);
-  }
-  U8String file_name;
-  if (!getStdStringFromNapiValue(env, args[1], file_name)) {
-    return createNapiInt64(env, 0);
-  }
-  SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerByFileName(file_name);
-  int64_t handle = asCHandle<int64_t>(analyzer);
-  return createNapiInt64(env, handle);
-}
-
-/// Load a managed document and get a document highlight analyzer
-static napi_value HighlightEngine_LoadDocument(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<HighlightEngine> engine = getNapiCPtrHolderValue<HighlightEngine>(env, args[0]);
-  if (engine == nullptr) {
-    return createNapiInt64(env, 0);
-  }
-  SharedPtr<Document> document = getNapiCPtrHolderValue<Document>(env, args[1]);
-  if (document == nullptr) {
-    return createNapiInt64(env, 0);
-  }
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
-  int64_t handle = asCHandle<int64_t>(analyzer);
-  return createNapiInt64(env, handle);
-}
-
-/// Remove a managed document
-static napi_value HighlightEngine_RemoveDocument(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2] = {nullptr};
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  
-  SharedPtr<HighlightEngine> engine = getNapiCPtrHolderValue<HighlightEngine>(env, args[0]);
-  if (engine == nullptr) {
-    return getNapiBoolean(env, false);
-  }
-  U8String uri;
-  if (!getStdStringFromNapiValue(env, args[1], uri)) {
-    return getNapiBoolean(env, false);
-  }
-  engine->removeDocument(uri);
-  return getNapiBoolean(env, true);
-}
-
-EXTERN_C_START
-static napi_value Init(napi_env env, napi_value exports) {
-  napi_property_descriptor desc[] = {
-    // Document
-    {"Document_Create", nullptr, Document_Create, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"Document_Delete", nullptr, Document_Delete, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"Document_GetUri", nullptr, Document_GetUri, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"Document_TotalChars", nullptr, Document_TotalChars, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"Document_GetLineCharCount", nullptr, Document_GetLineCharCount, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"Document_CharIndexOfLine", nullptr, Document_CharIndexOfLine, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"Document_CharIndexToPosition", nullptr, Document_CharIndexToPosition, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"Document_GetLineCount", nullptr, Document_GetLineCount, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"Document_GetLine", nullptr, Document_GetLine, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"Document_GetText", nullptr, Document_GetText, nullptr, nullptr, nullptr, napi_default, nullptr},
-    // SyntaxRule
-    {"SyntaxRule_Delete", nullptr, SyntaxRule_Delete, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"SyntaxRule_GetName", nullptr, SyntaxRule_GetName, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"SyntaxRule_GetFileNames", nullptr, SyntaxRule_GetFileNames, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"SyntaxRule_GetFileSuffixes", nullptr, SyntaxRule_GetFileSuffixes, nullptr, nullptr, nullptr, napi_default, nullptr},
-    // TextAnalyzer
-    {"TextAnalyzer_Delete", nullptr, TextAnalyzer_Delete, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"TextAnalyzer_AnalyzeText", nullptr, TextAnalyzer_AnalyzeText, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"TextAnalyzer_AnalyzeLine", nullptr, TextAnalyzer_AnalyzeLine, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"TextAnalyzer_AnalyzeIndentGuides", nullptr, TextAnalyzer_AnalyzeIndentGuides, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"TextAnalyzer_AnalyzeBracketPairs", nullptr, TextAnalyzer_AnalyzeBracketPairs, nullptr, nullptr, nullptr, napi_default, nullptr},
-    // DocumentAnalyzer
-    {"DocumentAnalyzer_Delete", nullptr, DocumentAnalyzer_Delete, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"DocumentAnalyzer_Analyze", nullptr, DocumentAnalyzer_Analyze, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"DocumentAnalyzer_AnalyzeLineRange", nullptr, DocumentAnalyzer_AnalyzeLineRange, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"DocumentAnalyzer_AnalyzeChanges", nullptr, DocumentAnalyzer_AnalyzeChanges, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"DocumentAnalyzer_AnalyzeChanges2", nullptr, DocumentAnalyzer_AnalyzeChanges2, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"DocumentAnalyzer_AnalyzeChangesInLineRange", nullptr, DocumentAnalyzer_AnalyzeChangesInLineRange, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"DocumentAnalyzer_GetHighlightSlice", nullptr, DocumentAnalyzer_GetHighlightSlice, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"DocumentAnalyzer_AnalyzeIndentGuides", nullptr, DocumentAnalyzer_AnalyzeIndentGuides, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"DocumentAnalyzer_AnalyzeIndentGuidesInLineRange", nullptr, DocumentAnalyzer_AnalyzeIndentGuidesInLineRange, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"DocumentAnalyzer_AnalyzeBracketPairs", nullptr, DocumentAnalyzer_AnalyzeBracketPairs, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"DocumentAnalyzer_AnalyzeBracketPairsInLineRange", nullptr, DocumentAnalyzer_AnalyzeBracketPairsInLineRange, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"DocumentAnalyzer_GetDocument", nullptr, DocumentAnalyzer_GetDocument, nullptr, nullptr, nullptr, napi_default, nullptr},
-    // HighlightEngine
-    {"HighlightEngine_Create", nullptr, HighlightEngine_Create, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"HighlightEngine_Delete", nullptr, HighlightEngine_Delete, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"HighlightEngine_RegisterStyleName", nullptr, HighlightEngine_RegisterStyleName, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"HighlightEngine_GetStyleName", nullptr, HighlightEngine_GetStyleName, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"HighlightEngine_DefineMacro", nullptr, HighlightEngine_DefineMacro, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"HighlightEngine_UndefineMacro", nullptr, HighlightEngine_UndefineMacro, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"HighlightEngine_CompileSyntaxFromJson", nullptr, HighlightEngine_CompileSyntaxFromJson, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"HighlightEngine_CompileSyntaxFromFile", nullptr, HighlightEngine_CompileSyntaxFromFile, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"HighlightEngine_CreateAnalyzerByName", nullptr, HighlightEngine_CreateAnalyzerByName, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"HighlightEngine_CreateAnalyzerByFileName", nullptr, HighlightEngine_CreateAnalyzerByFileName, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"HighlightEngine_LoadDocument", nullptr, HighlightEngine_LoadDocument, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"HighlightEngine_RemoveDocument", nullptr, HighlightEngine_RemoveDocument, nullptr, nullptr, nullptr, napi_default, nullptr},
+    napi_env m_env_ {nullptr};
+    SharedPtr<bool> m_env_alive_;
+    napi_ref m_obj_ref_ {nullptr};
+    napi_ref m_line_count_ref_ {nullptr};
+    napi_ref m_read_line_ref_ {nullptr};
   };
-  napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
-  return exports;
-}
-EXTERN_C_END
+
+  bool isExceptionPending(napi_env env) {
+    bool pending = false;
+    return napi_is_exception_pending(env, &pending) == napi_ok && pending;
+  }
+
+  ColumnUnit toColumnUnit(int32_t raw) {
+    switch (raw) {
+    case 0: return ColumnUnit::UTF8_BYTES;
+    case 1: return ColumnUnit::UTF8_CODEPOINTS;
+    case 2:
+    default: return ColumnUnit::UTF16_CODE_UNITS;
+    }
+  }
+
+  HighlightMode toHighlightMode(int32_t raw) {
+    return raw == 0 ? HighlightMode::EXACT : HighlightMode::APPROXIMATE;
+  }
+
+  AnalyzerConfig parseAnalyzerConfig(napi_env env, napi_value obj) {
+    AnalyzerConfig cfg;
+    if (isNullOrUndefined(env, obj)) {
+      return cfg;
+    }
+    int32_t tab_size = getNamedInt32(env, obj, "tabSize", cfg.tab_size);
+    cfg.tab_size = tab_size > 0 ? tab_size : 4;
+    cfg.max_line_bytes = getNamedUint32(env, obj, "maxLineBytes", cfg.max_line_bytes);
+    cfg.regex_retry_limit = getNamedUint64(env, obj, "regexRetryLimit", cfg.regex_retry_limit);
+    cfg.approximate_lookback = getNamedUint32(env, obj, "approximateLookback", cfg.approximate_lookback);
+    cfg.enable_indent_guides = getNamedBool(env, obj, "enableIndentGuides", cfg.enable_indent_guides);
+    cfg.enable_bracket_pairs = getNamedBool(env, obj, "enableBracketPairs", cfg.enable_bracket_pairs);
+    return cfg;
+  }
+
+  Budget parseBudget(napi_env env, napi_value obj, const Budget& default_budget = {}) {
+    if (isNullOrUndefined(env, obj)) {
+      return default_budget;
+    }
+    Budget budget;
+    budget.max_lines = getNamedUint32(env, obj, "maxLines", 0);
+    budget.max_bytes = getNamedUint32(env, obj, "maxBytes", 0);
+    budget.max_microseconds = getNamedUint64(env, obj, "maxMicroseconds", 0);
+    if (getNamedBool(env, obj, "cancelled", false)) {
+      budget.cancel = &kAlwaysCancelled;
+    }
+    return budget;
+  }
+
+  void throwSyntaxCompileError(napi_env env, const SyntaxCompileError& error) {
+    napi_value message = createNapiString(env, error.message());
+    napi_value js_error = nullptr;
+    napi_create_error(env, nullptr, message, &js_error);
+    napi_set_named_property(env, js_error, "name", createNapiString(env, "SyntaxCompileError"));
+    napi_set_named_property(env, js_error, "errorCode", createNapiInt32(env, error.code()));
+    napi_throw(env, js_error);
+  }
+
+  /// Pack HighlightResult into a flat Int32Array:
+  ///   Header (8): [start_line, total_line_count, exact_frontier_line, column_unit,
+  ///                status, is_approximate, line_count, token_count]
+  ///   Lines (line_count * 4): [token_offset, token_count, end_state, flags]
+  ///   Tokens (token_count * 4): [start, length, style_id, flags]
+  napi_value packHighlightResult(napi_env env, const HighlightResult& res) {
+    const size_t line_count = res.lines.size();
+    const size_t token_count = res.tokens.size();
+    const size_t total_ints = 8 + line_count * 4 + token_count * 4;
+
+    int32_t* p = nullptr;
+    napi_value arr = nullptr;
+    if (!createInt32TypedArray(env, total_ints, &p, &arr)) {
+      return nullptr;
+    }
+
+    *p++ = static_cast<int32_t>(res.start_line);
+    *p++ = static_cast<int32_t>(res.total_line_count);
+    *p++ = static_cast<int32_t>(res.exact_frontier_line);
+    *p++ = static_cast<int32_t>(res.column_unit);
+    *p++ = static_cast<int32_t>(res.status);
+    *p++ = res.is_approximate ? 1 : 0;
+    *p++ = static_cast<int32_t>(line_count);
+    *p++ = static_cast<int32_t>(token_count);
+
+    for (const LineEntry& le : res.lines) {
+      *p++ = static_cast<int32_t>(le.token_offset);
+      *p++ = static_cast<int32_t>(le.token_count);
+      *p++ = static_cast<int32_t>(le.end_state);
+      *p++ = static_cast<int32_t>(le.flags);
+    }
+    for (const Token& tok : res.tokens) {
+      *p++ = static_cast<int32_t>(tok.start);
+      *p++ = static_cast<int32_t>(tok.length);
+      *p++ = static_cast<int32_t>(tok.style_id);
+      *p++ = static_cast<int32_t>(tok.flags);
+    }
+    return arr;
+  }
+
+  /// Pack single-line analysis result into an Int32Array:
+  ///   Header (3): [end_state, flags, token_count]
+  ///   Tokens (token_count * 4): [start, length, style_id, flags]
+  napi_value packLineAnalyzeResult(napi_env env, const LineEntry& entry, const List<Token>& tokens) {
+    const size_t token_count = tokens.size();
+    const size_t total_ints = 3 + token_count * 4;
+
+    int32_t* p = nullptr;
+    napi_value arr = nullptr;
+    if (!createInt32TypedArray(env, total_ints, &p, &arr)) {
+      return nullptr;
+    }
+
+    *p++ = static_cast<int32_t>(entry.end_state);
+    *p++ = static_cast<int32_t>(entry.flags);
+    *p++ = static_cast<int32_t>(token_count);
+    for (const Token& tok : tokens) {
+      *p++ = static_cast<int32_t>(tok.start);
+      *p++ = static_cast<int32_t>(tok.length);
+      *p++ = static_cast<int32_t>(tok.style_id);
+      *p++ = static_cast<int32_t>(tok.flags);
+    }
+    return arr;
+  }
+
+  /// Pack IndentGuideResult into an Int32Array following the c_sweetline.h binary layout:
+  ///   Header (4): [guide_count, line_state_count, start_line, total_line_count]
+  ///   Per guide: [column, start_line, end_line, nesting_level, scope_rule_id,
+  ///               continues_before, continues_after, branch_count, (branch_line, branch_col) * branch_count]
+  ///   Per line state (4): [nesting_level, scope_state, scope_column, indent_level]
+  napi_value packIndentGuideResult(napi_env env, const IndentGuideResult& res) {
+    size_t total_ints = 4;
+    for (const IndentGuideLine& g : res.guide_lines) {
+      total_ints += 8 + g.branches.size() * 2;
+    }
+    total_ints += res.line_states.size() * 4;
+
+    int32_t* p = nullptr;
+    napi_value arr = nullptr;
+    if (!createInt32TypedArray(env, total_ints, &p, &arr)) {
+      return nullptr;
+    }
+
+    *p++ = static_cast<int32_t>(res.guide_lines.size());
+    *p++ = static_cast<int32_t>(res.line_states.size());
+    *p++ = static_cast<int32_t>(res.start_line);
+    *p++ = static_cast<int32_t>(res.total_line_count);
+
+    for (const IndentGuideLine& g : res.guide_lines) {
+      *p++ = g.column;
+      *p++ = g.start_line;
+      *p++ = g.end_line;
+      *p++ = g.nesting_level;
+      *p++ = g.scope_rule_id;
+      *p++ = g.continues_before ? 1 : 0;
+      *p++ = g.continues_after ? 1 : 0;
+      *p++ = static_cast<int32_t>(g.branches.size());
+      for (const IndentGuideLine::BranchPoint& bp : g.branches) {
+        *p++ = bp.line;
+        *p++ = bp.column;
+      }
+    }
+    for (const LineScopeState& ls : res.line_states) {
+      *p++ = ls.nesting_level;
+      *p++ = static_cast<int32_t>(ls.scope_state);
+      *p++ = ls.scope_column;
+      *p++ = ls.indent_level;
+    }
+    return arr;
+  }
+
+  /// Pack BracketResult into an Int32Array following the c_sweetline.h binary layout:
+  ///   Header (4): [start_line, total_line_count, visible_line_count, token_stride(8)]
+  ///   Per visible line: [token_count, token_payload...]
+  ///   Per token (8): [start_col, end_col, depth, kind, state, partner_line, partner_start_col, partner_end_col]
+  napi_value packBracketResult(napi_env env, const BracketResult& res) {
+    constexpr int32_t kTokenStride = 8;
+    size_t total_ints = 4;
+    for (const LineBrackets& lb : res.lines) {
+      total_ints += 1 + lb.tokens.size() * static_cast<size_t>(kTokenStride);
+    }
+
+    int32_t* p = nullptr;
+    napi_value arr = nullptr;
+    if (!createInt32TypedArray(env, total_ints, &p, &arr)) {
+      return nullptr;
+    }
+
+    *p++ = static_cast<int32_t>(res.start_line);
+    *p++ = static_cast<int32_t>(res.total_line_count);
+    *p++ = static_cast<int32_t>(res.lines.size());
+    *p++ = kTokenStride;
+
+    for (const LineBrackets& lb : res.lines) {
+      *p++ = static_cast<int32_t>(lb.tokens.size());
+      for (const BracketToken& tok : lb.tokens) {
+        *p++ = static_cast<int32_t>(tok.range.start.column);
+        *p++ = static_cast<int32_t>(tok.range.end.column);
+        *p++ = tok.depth;
+        *p++ = static_cast<int32_t>(tok.kind);
+        *p++ = static_cast<int32_t>(tok.state);
+        *p++ = static_cast<int32_t>(tok.partner_range.start.line);
+        *p++ = static_cast<int32_t>(tok.partner_range.start.column);
+        *p++ = static_cast<int32_t>(tok.partner_range.end.column);
+      }
+    }
+    return arr;
+  }
+
+  /// Pack a matched bracket pair as Int32Array(8):
+  ///   [selfStartLine, selfStartCol, selfEndLine, selfEndCol,
+  ///    partnerStartLine, partnerStartCol, partnerEndLine, partnerEndCol]
+  napi_value packBracketMatch(napi_env env, const Range& self_range, const Range& partner_range) {
+    int32_t* p = nullptr;
+    napi_value arr = nullptr;
+    if (!createInt32TypedArray(env, 8, &p, &arr)) {
+      return nullptr;
+    }
+    *p++ = static_cast<int32_t>(self_range.start.line);
+    *p++ = static_cast<int32_t>(self_range.start.column);
+    *p++ = static_cast<int32_t>(self_range.end.line);
+    *p++ = static_cast<int32_t>(self_range.end.column);
+    *p++ = static_cast<int32_t>(partner_range.start.line);
+    *p++ = static_cast<int32_t>(partner_range.start.column);
+    *p++ = static_cast<int32_t>(partner_range.end.line);
+    *p++ = static_cast<int32_t>(partner_range.end.column);
+    return arr;
+  }
+
+  /// Pack EditResult as Int32Array(4): [converged, dirtyStartLine, dirtyLineCount, exactFrontierLine]
+  napi_value packEditResult(napi_env env, const EditResult& res) {
+    int32_t* p = nullptr;
+    napi_value arr = nullptr;
+    if (!createInt32TypedArray(env, 4, &p, &arr)) {
+      return nullptr;
+    }
+    *p++ = res.converged ? 1 : 0;
+    *p++ = static_cast<int32_t>(res.dirty_start_line);
+    *p++ = static_cast<int32_t>(res.dirty_line_count);
+    *p++ = static_cast<int32_t>(res.exact_frontier_line);
+    return arr;
+  }
+
+  /// Pack AdvanceResult as Int32Array(6):
+  ///   [status, exactFrontierLine, processedLines, hasStateChange, changedStartLine, changedLineCount]
+  napi_value packAdvanceResult(napi_env env, const AdvanceResult& res) {
+    int32_t* p = nullptr;
+    napi_value arr = nullptr;
+    if (!createInt32TypedArray(env, 6, &p, &arr)) {
+      return nullptr;
+    }
+    *p++ = static_cast<int32_t>(res.status);
+    *p++ = static_cast<int32_t>(res.exact_frontier_line);
+    *p++ = static_cast<int32_t>(res.processed_lines);
+    *p++ = res.has_state_change ? 1 : 0;
+    *p++ = static_cast<int32_t>(res.changed_start_line);
+    *p++ = static_cast<int32_t>(res.changed_line_count);
+    return arr;
+  }
+
+  /// Pack StylePalette as { names: string[], styles: Int32Array([fg, bg, flags, ...]), hasInlineStyles: boolean }.
+  napi_value packStylePalette(napi_env env, const StylePalette& pal) {
+    napi_value obj = nullptr;
+    napi_create_object(env, &obj);
+
+    napi_value names = nullptr;
+    napi_create_array_with_length(env, pal.names.size(), &names);
+    for (size_t i = 0; i < pal.names.size(); ++i) {
+      napi_set_element(env, names, static_cast<uint32_t>(i), createNapiString(env, pal.names[i]));
+    }
+
+    int32_t* style_data = nullptr;
+    napi_value styles = nullptr;
+    if (!createInt32TypedArray(env, pal.styles.size() * 3, &style_data, &styles)) {
+      return nullptr;
+    }
+    for (const Style& st : pal.styles) {
+      *style_data++ = st.foreground;
+      *style_data++ = st.background;
+      *style_data++ = static_cast<int32_t>(st.flags);
+    }
+
+    napi_set_named_property(env, obj, "names", names);
+    napi_set_named_property(env, obj, "styles", styles);
+    napi_set_named_property(env, obj, "hasInlineStyles", createNapiBool(env, pal.has_inline_styles));
+    return obj;
+  }
+
+  template <typename T>
+  napi_value createJsWrappedInstance(napi_env env, napi_ref ctor_ref, uint64_t magic, SharedPtr<T> ptr) {
+    if (ctor_ref == nullptr || !ptr) {
+      return getNapiNull(env);
+    }
+    napi_value ctor = nullptr;
+    if (napi_get_reference_value(env, ctor_ref, &ctor) != napi_ok || ctor == nullptr) {
+      return getNapiNull(env);
+    }
+    InternalWrapArg<T> arg {magic, std::move(ptr)};
+    napi_value ext = nullptr;
+    if (napi_create_external(env, &arg, nullptr, nullptr, &ext) != napi_ok) {
+      return getNapiNull(env);
+    }
+    napi_value instance = nullptr;
+    napi_status status = napi_new_instance(env, ctor, 1, &ext, &instance);
+    arg.magic = 0;
+    if (status != napi_ok) {
+      return getNapiNull(env);
+    }
+    return instance;
+  }
+
+  napi_value createJsDocument(napi_env env, ModuleState* state, SharedPtr<Document> doc) {
+    if (state == nullptr || !doc) {
+      return getNapiNull(env);
+    }
+    return createJsWrappedInstance<Document>(env, state->document_ctor, kDocumentMagic, std::move(doc));
+  }
+
+  napi_value createJsAnalyzer(napi_env env, ModuleState* state, SharedPtr<Analyzer> analyzer) {
+    if (state == nullptr || !analyzer) {
+      return getNapiNull(env);
+    }
+    auto holder = makeSharedPtr<NativeAnalyzerHolder>();
+    holder->analyzer = std::move(analyzer);
+    return createJsWrappedInstance<NativeAnalyzerHolder>(env, state->analyzer_ctor, kAnalyzerMagic, std::move(holder));
+  }
+
+  napi_value createJsDocumentAnalyzer(napi_env env, ModuleState* state, SharedPtr<DocumentAnalyzer> doc_analyzer) {
+    if (state == nullptr || !doc_analyzer) {
+      return getNapiNull(env);
+    }
+    return createJsWrappedInstance<DocumentAnalyzer>(
+      env, state->doc_analyzer_ctor, kDocumentAnalyzerMagic, std::move(doc_analyzer));
+  }
+
+  // Document N-API class bindings
+
+  napi_value Document_Constructor(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Document> doc;
+    if (argc == 1) {
+      napi_valuetype type = napi_undefined;
+      if (napi_typeof(env, args[0], &type) == napi_ok && type == napi_external) {
+        void* raw = nullptr;
+        if (napi_get_value_external(env, args[0], &raw) == napi_ok && raw != nullptr) {
+          auto* wrap_arg = static_cast<InternalWrapArg<Document>*>(raw);
+          if (wrap_arg->magic == kDocumentMagic && wrap_arg->ptr) {
+            doc = std::move(wrap_arg->ptr);
+          }
+        }
+      }
+    }
+    if (!doc) {
+      U8String uri;
+      U8String text;
+      if (argc >= 1) {
+        getNapiString(env, args[0], uri);
+      }
+      if (argc >= 2) {
+        getNapiString(env, args[1], text);
+      }
+      doc = makeSharedPtr<Document>(std::move(uri), text);
+    }
+
+    auto* wrapper = new NativeWrapper<Document> {kDocumentMagic, std::move(doc)};
+    if (napi_wrap(env, this_arg, wrapper, finalizeNativeWrapper<Document>, nullptr, nullptr) != napi_ok) {
+      delete wrapper;
+      napi_throw_error(env, nullptr, "Failed to wrap Document instance");
+      return nullptr;
+    }
+    return this_arg;
+  }
+
+  napi_value Document_Uri(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, nullptr);
+    SharedPtr<Document> doc = unwrapNative<Document>(env, this_arg, kDocumentMagic);
+    if (!doc) {
+      return createNapiString(env, "");
+    }
+    return createNapiString(env, doc->uri());
+  }
+
+  napi_value Document_LineCount(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, nullptr);
+    SharedPtr<Document> doc = unwrapNative<Document>(env, this_arg, kDocumentMagic);
+    return createNapiUint32(env, doc ? doc->lineCount() : 0);
+  }
+
+  napi_value Document_SetText(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+    SharedPtr<Document> doc = unwrapNative<Document>(env, this_arg, kDocumentMagic);
+    if (doc && argc >= 1) {
+      U8String text;
+      if (getNapiString(env, args[0], text)) {
+        doc->setText(text);
+      }
+    }
+    return getNapiUndefined(env);
+  }
+
+  napi_value Document_GetText(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, nullptr);
+    SharedPtr<Document> doc = unwrapNative<Document>(env, this_arg, kDocumentMagic);
+    if (!doc) {
+      return createNapiString(env, "");
+    }
+    return createNapiString(env, doc->getText());
+  }
+
+  napi_value Document_LineText(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+    SharedPtr<Document> doc = unwrapNative<Document>(env, this_arg, kDocumentMagic);
+    if (!doc || argc < 1) {
+      return createNapiString(env, "");
+    }
+    uint32_t line = getNapiClampedUint32(env, args[0], 0);
+    return createNapiString(env, doc->lineText(line));
+  }
+
+  napi_value Document_Patch(napi_env env, napi_callback_info info) {
+    size_t argc = 6;
+    napi_value args[6] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    int32_t* out_data = nullptr;
+    napi_value result = nullptr;
+    if (!createInt32TypedArray(env, 3, &out_data, &result)) {
+      return nullptr;
+    }
+    out_data[0] = 0;
+    out_data[1] = 0;
+    out_data[2] = 0;
+
+    SharedPtr<Document> doc = unwrapNative<Document>(env, this_arg, kDocumentMagic);
+    if (!doc || argc < 5) {
+      return result;
+    }
+    Range range;
+    range.start.line = getNapiClampedUint32(env, args[0], 0);
+    range.start.column = getNapiClampedUint32(env, args[1], 0);
+    range.end.line = getNapiClampedUint32(env, args[2], 0);
+    range.end.column = getNapiClampedUint32(env, args[3], 0);
+    U8String new_text;
+    getNapiString(env, args[4], new_text);
+    ColumnUnit unit = argc >= 6
+      ? toColumnUnit(getNapiInt32(env, args[5], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+
+    LineEdit edit = doc->patch(range, new_text, unit);
+    out_data[0] = static_cast<int32_t>(edit.start_line);
+    out_data[1] = static_cast<int32_t>(edit.old_end_line);
+    out_data[2] = static_cast<int32_t>(edit.new_end_line);
+    return result;
+  }
+
+  napi_value Document_Close(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, nullptr);
+    if (auto* wrapper = unwrapNativeWrapper<Document>(env, this_arg, kDocumentMagic)) {
+      wrapper->ptr.reset();
+    }
+    return getNapiUndefined(env);
+  }
+
+  // Analyzer N-API class bindings
+
+  napi_value Analyzer_Constructor(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<NativeAnalyzerHolder> holder;
+    if (argc == 1) {
+      napi_valuetype type = napi_undefined;
+      if (napi_typeof(env, args[0], &type) == napi_ok && type == napi_external) {
+        void* raw = nullptr;
+        if (napi_get_value_external(env, args[0], &raw) == napi_ok && raw != nullptr) {
+          auto* wrap_arg = static_cast<InternalWrapArg<NativeAnalyzerHolder>*>(raw);
+          if (wrap_arg->magic == kAnalyzerMagic && wrap_arg->ptr) {
+            holder = std::move(wrap_arg->ptr);
+          }
+        }
+      }
+    }
+    if (!holder) {
+      napi_throw_type_error(env, nullptr, "Analyzer cannot be constructed directly; use Engine.createAnalyzer()");
+      return nullptr;
+    }
+
+    auto* wrapper = new NativeWrapper<NativeAnalyzerHolder> {kAnalyzerMagic, std::move(holder)};
+    if (napi_wrap(env, this_arg, wrapper, finalizeNativeWrapper<NativeAnalyzerHolder>, nullptr, nullptr) != napi_ok) {
+      delete wrapper;
+      napi_throw_error(env, nullptr, "Failed to wrap Analyzer instance");
+      return nullptr;
+    }
+    return this_arg;
+  }
+
+  napi_value Analyzer_ApplyEdits(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<NativeAnalyzerHolder> holder = unwrapNative<NativeAnalyzerHolder>(env, this_arg, kAnalyzerMagic);
+    if (!holder || !holder->analyzer) {
+      return packEditResult(env, EditResult {});
+    }
+
+    List<LineEdit> edits;
+    if (argc >= 1 && !isNullOrUndefined(env, args[0])) {
+      bool is_typed = false;
+      bool is_arr = false;
+      if (napi_is_typedarray(env, args[0], &is_typed) == napi_ok && is_typed) {
+        napi_typedarray_type ta_type = napi_int32_array;
+        size_t ta_len = 0;
+        void* ta_data = nullptr;
+        napi_value ta_ab = nullptr;
+        size_t ta_offset = 0;
+        if (napi_get_typedarray_info(env, args[0], &ta_type, &ta_len, &ta_data, &ta_ab, &ta_offset) == napi_ok
+            && ta_type == napi_int32_array && ta_data != nullptr && ta_len >= 3) {
+          const auto* ints = static_cast<const int32_t*>(ta_data);
+          const size_t count = ta_len / 3;
+          edits.reserve(count);
+          for (size_t i = 0; i < count; ++i) {
+            LineEdit e;
+            e.start_line = ints[i * 3] > 0 ? static_cast<uint32_t>(ints[i * 3]) : 0;
+            e.old_end_line = ints[i * 3 + 1] > 0 ? static_cast<uint32_t>(ints[i * 3 + 1]) : 0;
+            e.new_end_line = ints[i * 3 + 2] > 0 ? static_cast<uint32_t>(ints[i * 3 + 2]) : 0;
+            edits.push_back(e);
+          }
+        }
+      } else if (napi_is_array(env, args[0], &is_arr) == napi_ok && is_arr) {
+        uint32_t arr_len = 0;
+        if (napi_get_array_length(env, args[0], &arr_len) == napi_ok && arr_len > 0) {
+          edits.reserve(arr_len);
+          for (uint32_t i = 0; i < arr_len; ++i) {
+            napi_value elem = nullptr;
+            if (napi_get_element(env, args[0], i, &elem) == napi_ok && !isNullOrUndefined(env, elem)) {
+              LineEdit e;
+              e.start_line = getNamedUint32(env, elem, "startLine", 0);
+              e.old_end_line = getNamedUint32(env, elem, "oldEndLine", 0);
+              e.new_end_line = getNamedUint32(env, elem, "newEndLine", 0);
+              edits.push_back(e);
+            }
+          }
+        }
+      }
+    }
+
+    const Budget default_local_budget {16, 0, 150, nullptr};
+    Budget local_budget = argc >= 2 ? parseBudget(env, args[1], default_local_budget) : default_local_budget;
+
+    EditResult res = holder->analyzer->applyEdits(edits.data(), edits.size(), local_budget);
+    if (isExceptionPending(env)) {
+      return nullptr;
+    }
+    return packEditResult(env, res);
+  }
+
+  napi_value Analyzer_AdvanceHighlight(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<NativeAnalyzerHolder> holder = unwrapNative<NativeAnalyzerHolder>(env, this_arg, kAnalyzerMagic);
+    if (!holder || !holder->analyzer) {
+      return packAdvanceResult(env, AdvanceResult {});
+    }
+    uint32_t target_line = argc >= 1 ? getNapiClampedUint32(env, args[0], 0) : 0;
+    Budget budget = argc >= 2 ? parseBudget(env, args[1]) : Budget {};
+
+    AdvanceResult res = holder->analyzer->advanceHighlight(target_line, budget);
+    if (isExceptionPending(env)) {
+      return nullptr;
+    }
+    return packAdvanceResult(env, res);
+  }
+
+  napi_value Analyzer_AdvanceStructure(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<NativeAnalyzerHolder> holder = unwrapNative<NativeAnalyzerHolder>(env, this_arg, kAnalyzerMagic);
+    if (!holder || !holder->analyzer) {
+      return packAdvanceResult(env, AdvanceResult {});
+    }
+    uint32_t target_line = argc >= 1 ? getNapiClampedUint32(env, args[0], 0) : 0;
+    Budget budget = argc >= 2 ? parseBudget(env, args[1]) : Budget {};
+
+    AdvanceResult res = holder->analyzer->advanceStructure(target_line, budget);
+    if (isExceptionPending(env)) {
+      return nullptr;
+    }
+    return packAdvanceResult(env, res);
+  }
+
+  napi_value Analyzer_QueryHighlight(napi_env env, napi_callback_info info) {
+    size_t argc = 5;
+    napi_value args[5] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<NativeAnalyzerHolder> holder = unwrapNative<NativeAnalyzerHolder>(env, this_arg, kAnalyzerMagic);
+    if (!holder || !holder->analyzer) {
+      return packHighlightResult(env, HighlightResult {});
+    }
+    uint32_t start_line = argc >= 1 ? getNapiClampedUint32(env, args[0], 0) : 0;
+    uint32_t line_count = argc >= 2 ? getNapiClampedUint32(env, args[1], 0) : 0;
+    HighlightQueryOptions opts;
+    opts.column_unit = argc >= 3
+      ? toColumnUnit(getNapiInt32(env, args[2], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+    opts.mode = argc >= 4
+      ? toHighlightMode(getNapiInt32(env, args[3], static_cast<int32_t>(HighlightMode::APPROXIMATE)))
+      : HighlightMode::APPROXIMATE;
+    if (argc >= 5) {
+      opts.budget = parseBudget(env, args[4]);
+    }
+
+    holder->analyzer->queryHighlight(start_line, line_count, holder->highlight_scratch, opts);
+    if (isExceptionPending(env)) {
+      return nullptr;
+    }
+    return packHighlightResult(env, holder->highlight_scratch);
+  }
+
+  napi_value Analyzer_QueryIndentGuides(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value args[3] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<NativeAnalyzerHolder> holder = unwrapNative<NativeAnalyzerHolder>(env, this_arg, kAnalyzerMagic);
+    if (!holder || !holder->analyzer) {
+      return packIndentGuideResult(env, IndentGuideResult {});
+    }
+    uint32_t start_line = argc >= 1 ? getNapiClampedUint32(env, args[0], 0) : 0;
+    uint32_t line_count = argc >= 2 ? getNapiClampedUint32(env, args[1], 0) : 0;
+    Budget budget = argc >= 3 ? parseBudget(env, args[2]) : Budget {};
+
+    holder->analyzer->queryIndentGuides(start_line, line_count, holder->indent_scratch, budget);
+    if (isExceptionPending(env)) {
+      return nullptr;
+    }
+    return packIndentGuideResult(env, holder->indent_scratch);
+  }
+
+  napi_value Analyzer_QueryBracketPairs(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value args[4] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<NativeAnalyzerHolder> holder = unwrapNative<NativeAnalyzerHolder>(env, this_arg, kAnalyzerMagic);
+    if (!holder || !holder->analyzer) {
+      return packBracketResult(env, BracketResult {});
+    }
+    uint32_t start_line = argc >= 1 ? getNapiClampedUint32(env, args[0], 0) : 0;
+    uint32_t line_count = argc >= 2 ? getNapiClampedUint32(env, args[1], 0) : 0;
+    ColumnUnit unit = argc >= 3
+      ? toColumnUnit(getNapiInt32(env, args[2], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+    Budget budget = argc >= 4 ? parseBudget(env, args[3]) : Budget {};
+
+    holder->analyzer->queryBracketPairs(start_line, line_count, holder->bracket_scratch, unit, budget);
+    if (isExceptionPending(env)) {
+      return nullptr;
+    }
+    return packBracketResult(env, holder->bracket_scratch);
+  }
+
+  napi_value Analyzer_FindMatchingBracket(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value args[4] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<NativeAnalyzerHolder> holder = unwrapNative<NativeAnalyzerHolder>(env, this_arg, kAnalyzerMagic);
+    if (!holder || !holder->analyzer || argc < 2) {
+      return getNapiNull(env);
+    }
+    uint32_t line = getNapiClampedUint32(env, args[0], 0);
+    uint32_t col = getNapiClampedUint32(env, args[1], 0);
+    ColumnUnit unit = argc >= 3
+      ? toColumnUnit(getNapiInt32(env, args[2], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+    Budget budget = argc >= 4 ? parseBudget(env, args[3]) : Budget {};
+
+    Range self_range;
+    Range partner_range;
+    bool found = holder->analyzer->findMatchingBracket(line, col, self_range, partner_range, unit, budget);
+    if (isExceptionPending(env)) {
+      return nullptr;
+    }
+    if (!found) {
+      return getNapiNull(env);
+    }
+    return packBracketMatch(env, self_range, partner_range);
+  }
+
+  napi_value Analyzer_HighlightFrontier(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, nullptr);
+    SharedPtr<NativeAnalyzerHolder> holder = unwrapNative<NativeAnalyzerHolder>(env, this_arg, kAnalyzerMagic);
+    return createNapiUint32(env, (holder && holder->analyzer) ? holder->analyzer->highlightFrontier() : 0);
+  }
+
+  napi_value Analyzer_StructureFrontier(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, nullptr);
+    SharedPtr<NativeAnalyzerHolder> holder = unwrapNative<NativeAnalyzerHolder>(env, this_arg, kAnalyzerMagic);
+    return createNapiUint32(env, (holder && holder->analyzer) ? holder->analyzer->structureFrontier() : 0);
+  }
+
+  napi_value Analyzer_Close(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, nullptr);
+    if (auto* wrapper = unwrapNativeWrapper<NativeAnalyzerHolder>(env, this_arg, kAnalyzerMagic)) {
+      wrapper->ptr.reset();
+    }
+    return getNapiUndefined(env);
+  }
+
+  // DocumentAnalyzer N-API class bindings
+
+  napi_value DocumentAnalyzer_Constructor(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<DocumentAnalyzer> doc_analyzer;
+    if (argc == 1) {
+      napi_valuetype type = napi_undefined;
+      if (napi_typeof(env, args[0], &type) == napi_ok && type == napi_external) {
+        void* raw = nullptr;
+        if (napi_get_value_external(env, args[0], &raw) == napi_ok && raw != nullptr) {
+          auto* wrap_arg = static_cast<InternalWrapArg<DocumentAnalyzer>*>(raw);
+          if (wrap_arg->magic == kDocumentAnalyzerMagic && wrap_arg->ptr) {
+            doc_analyzer = std::move(wrap_arg->ptr);
+          }
+        }
+      }
+    }
+    if (!doc_analyzer) {
+      napi_throw_type_error(
+        env, nullptr, "DocumentAnalyzer cannot be constructed directly; use Engine.createDocumentAnalyzer()");
+      return nullptr;
+    }
+
+    auto* wrapper = new NativeWrapper<DocumentAnalyzer> {kDocumentAnalyzerMagic, std::move(doc_analyzer)};
+    if (napi_wrap(env, this_arg, wrapper, finalizeNativeWrapper<DocumentAnalyzer>, nullptr, nullptr) != napi_ok) {
+      delete wrapper;
+      napi_throw_error(env, nullptr, "Failed to wrap DocumentAnalyzer instance");
+      return nullptr;
+    }
+    return this_arg;
+  }
+
+  napi_value DocumentAnalyzer_Analyze(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<DocumentAnalyzer> da = unwrapNative<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic);
+    if (!da) {
+      return packHighlightResult(env, HighlightResult {});
+    }
+    ColumnUnit unit = argc >= 1
+      ? toColumnUnit(getNapiInt32(env, args[0], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+    HighlightResult res = da->analyze(unit);
+    return packHighlightResult(env, res);
+  }
+
+  napi_value DocumentAnalyzer_AnalyzeRange(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value args[4] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<DocumentAnalyzer> da = unwrapNative<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic);
+    if (!da) {
+      return packHighlightResult(env, HighlightResult {});
+    }
+    LineRange range;
+    range.start_line = argc >= 1 ? getNapiClampedUint32(env, args[0], 0) : 0;
+    range.line_count = argc >= 2 ? getNapiClampedUint32(env, args[1], 0) : 0;
+    ColumnUnit unit = argc >= 3
+      ? toColumnUnit(getNapiInt32(env, args[2], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+    HighlightMode mode = argc >= 4
+      ? toHighlightMode(getNapiInt32(env, args[3], static_cast<int32_t>(HighlightMode::EXACT)))
+      : HighlightMode::EXACT;
+    HighlightResult res = da->analyzeRange(range, unit, mode);
+    return packHighlightResult(env, res);
+  }
+
+  napi_value DocumentAnalyzer_PatchAndAnalyze(napi_env env, napi_callback_info info) {
+    size_t argc = 6;
+    napi_value args[6] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<DocumentAnalyzer> da = unwrapNative<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic);
+    if (!da || argc < 5) {
+      return packHighlightResult(env, HighlightResult {});
+    }
+    Range range;
+    range.start.line = getNapiClampedUint32(env, args[0], 0);
+    range.start.column = getNapiClampedUint32(env, args[1], 0);
+    range.end.line = getNapiClampedUint32(env, args[2], 0);
+    range.end.column = getNapiClampedUint32(env, args[3], 0);
+    U8String new_text;
+    getNapiString(env, args[4], new_text);
+    ColumnUnit unit = argc >= 6
+      ? toColumnUnit(getNapiInt32(env, args[5], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+
+    HighlightResult res = da->patchAndAnalyze(range, new_text, unit);
+    return packHighlightResult(env, res);
+  }
+
+  napi_value DocumentAnalyzer_PatchAndAnalyzeRange(napi_env env, napi_callback_info info) {
+    size_t argc = 8;
+    napi_value args[8] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<DocumentAnalyzer> da = unwrapNative<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic);
+    if (!da || argc < 7) {
+      return packHighlightResult(env, HighlightResult {});
+    }
+    Range range;
+    range.start.line = getNapiClampedUint32(env, args[0], 0);
+    range.start.column = getNapiClampedUint32(env, args[1], 0);
+    range.end.line = getNapiClampedUint32(env, args[2], 0);
+    range.end.column = getNapiClampedUint32(env, args[3], 0);
+    U8String new_text;
+    getNapiString(env, args[4], new_text);
+    LineRange visible_range;
+    visible_range.start_line = getNapiClampedUint32(env, args[5], 0);
+    visible_range.line_count = getNapiClampedUint32(env, args[6], 0);
+    ColumnUnit unit = argc >= 8
+      ? toColumnUnit(getNapiInt32(env, args[7], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+
+    HighlightResult res = da->patchAndAnalyzeRange(range, new_text, visible_range, unit);
+    return packHighlightResult(env, res);
+  }
+
+  napi_value DocumentAnalyzer_AnalyzeIndentGuides(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, nullptr);
+    SharedPtr<DocumentAnalyzer> da = unwrapNative<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic);
+    if (!da) {
+      return packIndentGuideResult(env, IndentGuideResult {});
+    }
+    return packIndentGuideResult(env, da->analyzeIndentGuides());
+  }
+
+  napi_value DocumentAnalyzer_AnalyzeIndentGuidesRange(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<DocumentAnalyzer> da = unwrapNative<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic);
+    if (!da) {
+      return packIndentGuideResult(env, IndentGuideResult {});
+    }
+    LineRange range;
+    range.start_line = argc >= 1 ? getNapiClampedUint32(env, args[0], 0) : 0;
+    range.line_count = argc >= 2 ? getNapiClampedUint32(env, args[1], 0) : 0;
+    return packIndentGuideResult(env, da->analyzeIndentGuides(range));
+  }
+
+  napi_value DocumentAnalyzer_AnalyzeBracketPairs(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<DocumentAnalyzer> da = unwrapNative<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic);
+    if (!da) {
+      return packBracketResult(env, BracketResult {});
+    }
+    ColumnUnit unit = argc >= 1
+      ? toColumnUnit(getNapiInt32(env, args[0], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+    return packBracketResult(env, da->analyzeBracketPairs(unit));
+  }
+
+  napi_value DocumentAnalyzer_AnalyzeBracketPairsRange(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value args[4] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<DocumentAnalyzer> da = unwrapNative<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic);
+    if (!da) {
+      return packBracketResult(env, BracketResult {});
+    }
+    LineRange range;
+    range.start_line = argc >= 1 ? getNapiClampedUint32(env, args[0], 0) : 0;
+    range.line_count = argc >= 2 ? getNapiClampedUint32(env, args[1], 0) : 0;
+    ColumnUnit unit = argc >= 3
+      ? toColumnUnit(getNapiInt32(env, args[2], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+    Budget budget = argc >= 4 ? parseBudget(env, args[3]) : Budget {};
+    return packBracketResult(env, da->analyzeBracketPairs(range, unit, budget));
+  }
+
+  napi_value DocumentAnalyzer_FindMatchingBracket(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value args[3] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<DocumentAnalyzer> da = unwrapNative<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic);
+    if (!da || argc < 2) {
+      return getNapiNull(env);
+    }
+    uint32_t line = getNapiClampedUint32(env, args[0], 0);
+    uint32_t col = getNapiClampedUint32(env, args[1], 0);
+    ColumnUnit unit = argc >= 3
+      ? toColumnUnit(getNapiInt32(env, args[2], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+
+    Range self_range;
+    Range partner_range;
+    if (!da->findMatchingBracket(line, col, self_range, partner_range, unit)) {
+      return getNapiNull(env);
+    }
+    return packBracketMatch(env, self_range, partner_range);
+  }
+
+  napi_value DocumentAnalyzer_Document(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    void* data = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, &data);
+    SharedPtr<DocumentAnalyzer> da = unwrapNative<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic);
+    auto* state = static_cast<ModuleState*>(data);
+    if (!da || state == nullptr) {
+      return getNapiNull(env);
+    }
+    return createJsDocument(env, state, da->documentPtr());
+  }
+
+  napi_value DocumentAnalyzer_Core(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    void* data = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, &data);
+    SharedPtr<DocumentAnalyzer> da = unwrapNative<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic);
+    auto* state = static_cast<ModuleState*>(data);
+    if (!da || state == nullptr) {
+      return getNapiNull(env);
+    }
+    // Aliasing SharedPtr keeps DocumentAnalyzer alive for as long as the core Analyzer handle lives.
+    SharedPtr<Analyzer> core_ptr(da, &da->core());
+    return createJsAnalyzer(env, state, std::move(core_ptr));
+  }
+
+  napi_value DocumentAnalyzer_Close(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, nullptr);
+    if (auto* wrapper = unwrapNativeWrapper<DocumentAnalyzer>(env, this_arg, kDocumentAnalyzerMagic)) {
+      wrapper->ptr.reset();
+    }
+    return getNapiUndefined(env);
+  }
+
+  // Engine N-API class bindings
+
+  napi_value Engine_Constructor(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, nullptr);
+
+    auto* wrapper = new NativeWrapper<Engine> {kEngineMagic, makeSharedPtr<Engine>()};
+    if (napi_wrap(env, this_arg, wrapper, finalizeNativeWrapper<Engine>, nullptr, nullptr) != napi_ok) {
+      delete wrapper;
+      napi_throw_error(env, nullptr, "Failed to wrap Engine instance");
+      return nullptr;
+    }
+    return this_arg;
+  }
+
+  napi_value Engine_DefineMacro(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    U8String name;
+    if (engine && argc >= 1 && getNapiString(env, args[0], name)) {
+      engine->defineMacro(name);
+    }
+    return getNapiUndefined(env);
+  }
+
+  napi_value Engine_UndefineMacro(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    U8String name;
+    if (engine && argc >= 1 && getNapiString(env, args[0], name)) {
+      engine->undefineMacro(name);
+    }
+    return getNapiUndefined(env);
+  }
+
+  napi_value Engine_IsMacroDefined(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    U8String name;
+    if (!engine || argc < 1 || !getNapiString(env, args[0], name)) {
+      return createNapiBool(env, false);
+    }
+    return createNapiBool(env, engine->isMacroDefined(name));
+  }
+
+  napi_value Engine_RegisterStyle(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    U8String name;
+    if (engine && argc >= 2 && getNapiString(env, args[0], name)) {
+      int32_t style_id = getNapiInt32(env, args[1], 0);
+      engine->registerStyle(name, style_id);
+    }
+    return getNapiUndefined(env);
+  }
+
+  napi_value Engine_StyleName(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    if (!engine || argc < 1) {
+      return createNapiString(env, "default");
+    }
+    int32_t style_id = getNapiInt32(env, args[0], 0);
+    return createNapiString(env, engine->styleName(style_id));
+  }
+
+  napi_value Engine_CompileJson(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    U8String json;
+    if (!engine || argc < 1 || !getNapiString(env, args[0], json)) {
+      return createNapiString(env, "");
+    }
+    bool inline_style = argc >= 2 ? getNapiBool(env, args[1], false) : false;
+    try {
+      SharedPtr<const Syntax> syn = engine->compileJson(json, inline_style);
+      return createNapiString(env, syn ? syn->name() : "");
+    } catch (const SyntaxCompileError& error) {
+      throwSyntaxCompileError(env, error);
+      return nullptr;
+    }
+  }
+
+  napi_value Engine_CompileFile(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    U8String path;
+    if (!engine || argc < 1 || !getNapiString(env, args[0], path)) {
+      return createNapiString(env, "");
+    }
+    bool inline_style = argc >= 2 ? getNapiBool(env, args[1], false) : false;
+    try {
+      SharedPtr<const Syntax> syn = engine->compileFile(path, inline_style);
+      return createNapiString(env, syn ? syn->name() : "");
+    } catch (const SyntaxCompileError& error) {
+      throwSyntaxCompileError(env, error);
+      return nullptr;
+    }
+  }
+
+  napi_value Engine_GetPalette(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    U8String syntax_name;
+    if (!engine || argc < 1 || !getNapiString(env, args[0], syntax_name)) {
+      return getNapiNull(env);
+    }
+    SharedPtr<const Syntax> syn = engine->findSyntaxByName(syntax_name);
+    if (!syn) {
+      return getNapiNull(env);
+    }
+    return packStylePalette(env, syn->palette());
+  }
+
+  napi_value Engine_HighlightText(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value args[3] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    U8String syntax_or_file;
+    U8String text;
+    if (!engine || argc < 2 || !getNapiString(env, args[0], syntax_or_file) || !getNapiString(env, args[1], text)) {
+      return packHighlightResult(env, HighlightResult {});
+    }
+    ColumnUnit unit = argc >= 3
+      ? toColumnUnit(getNapiInt32(env, args[2], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+    HighlightResult res = engine->highlightText(syntax_or_file, text, unit);
+    return packHighlightResult(env, res);
+  }
+
+  napi_value Engine_AnalyzeLine(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value args[4] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    U8String syntax_or_file;
+    U8String line_text;
+    List<Token> tokens;
+    if (!engine || argc < 2 || !getNapiString(env, args[0], syntax_or_file) || !getNapiString(env, args[1], line_text)) {
+      return packLineAnalyzeResult(env, LineEntry {}, tokens);
+    }
+    uint32_t start_state = argc >= 3 ? getNapiClampedUint32(env, args[2], 0) : 0;
+    ColumnUnit unit = argc >= 4
+      ? toColumnUnit(getNapiInt32(env, args[3], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+
+    LineEntry entry = engine->analyzeLine(syntax_or_file, line_text, start_state, tokens, unit);
+    return packLineAnalyzeResult(env, entry, tokens);
+  }
+
+  napi_value Engine_AnalyzeIndentGuides(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value args[3] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    U8String syntax_or_file;
+    U8String text;
+    if (!engine || argc < 2 || !getNapiString(env, args[0], syntax_or_file) || !getNapiString(env, args[1], text)) {
+      return packIndentGuideResult(env, IndentGuideResult {});
+    }
+    AnalyzerConfig cfg;
+    if (argc >= 3) {
+      int32_t tab_size = getNapiInt32(env, args[2], 4);
+      cfg.tab_size = tab_size > 0 ? tab_size : 4;
+    }
+    return packIndentGuideResult(env, engine->analyzeIndentGuides(syntax_or_file, text, cfg));
+  }
+
+  napi_value Engine_AnalyzeBracketPairs(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value args[3] = {nullptr};
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, nullptr);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    U8String syntax_or_file;
+    U8String text;
+    if (!engine || argc < 2 || !getNapiString(env, args[0], syntax_or_file) || !getNapiString(env, args[1], text)) {
+      return packBracketResult(env, BracketResult {});
+    }
+    ColumnUnit unit = argc >= 3
+      ? toColumnUnit(getNapiInt32(env, args[2], static_cast<int32_t>(ColumnUnit::UTF16_CODE_UNITS)))
+      : ColumnUnit::UTF16_CODE_UNITS;
+    return packBracketResult(env, engine->analyzeBracketPairs(syntax_or_file, text, unit));
+  }
+
+  napi_value createAnalyzerImpl(napi_env env, napi_callback_info info, bool by_syntax_name) {
+    size_t argc = 3;
+    napi_value args[3] = {nullptr};
+    napi_value this_arg = nullptr;
+    void* data = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, &data);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    auto* state = static_cast<ModuleState*>(data);
+    U8String route_key;
+    if (!engine || state == nullptr || argc < 2 || !getNapiString(env, args[0], route_key)) {
+      return getNapiNull(env);
+    }
+
+    SharedPtr<ArkLineSource> source = ArkLineSource::create(env, args[1], state->env_alive);
+    if (!source) {
+      napi_throw_type_error(env, nullptr, "lineSource must implement lineCount() and readLine(line)");
+      return nullptr;
+    }
+
+    AnalyzerConfig cfg = argc >= 3 ? parseAnalyzerConfig(env, args[2]) : AnalyzerConfig {};
+    UniquePtr<Analyzer> analyzer = by_syntax_name
+      ? engine->createAnalyzerByName(route_key, std::move(source), cfg)
+      : engine->createAnalyzerByFileName(route_key, std::move(source), cfg);
+    if (isExceptionPending(env)) {
+      return nullptr;
+    }
+    if (!analyzer) {
+      return getNapiNull(env);
+    }
+    return createJsAnalyzer(env, state, SharedPtr<Analyzer>(std::move(analyzer)));
+  }
+
+  napi_value Engine_CreateAnalyzer(napi_env env, napi_callback_info info) {
+    return createAnalyzerImpl(env, info, false);
+  }
+
+  napi_value Engine_CreateAnalyzerBySyntax(napi_env env, napi_callback_info info) {
+    return createAnalyzerImpl(env, info, true);
+  }
+
+  napi_value Engine_CreateDocumentAnalyzer(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value args[3] = {nullptr};
+    napi_value this_arg = nullptr;
+    void* data = nullptr;
+    napi_get_cb_info(env, info, &argc, args, &this_arg, &data);
+
+    SharedPtr<Engine> engine = unwrapNative<Engine>(env, this_arg, kEngineMagic);
+    auto* state = static_cast<ModuleState*>(data);
+    if (!engine || state == nullptr || argc < 1) {
+      return getNapiNull(env);
+    }
+    SharedPtr<Document> doc = unwrapNative<Document>(env, args[0], kDocumentMagic);
+    if (!doc) {
+      return getNapiNull(env);
+    }
+
+    U8String syntax_or_file;
+    bool has_syntax_arg = false;
+    napi_value config_val = nullptr;
+    if (argc >= 2 && !isNullOrUndefined(env, args[1])) {
+      napi_valuetype arg1_type = napi_undefined;
+      if (napi_typeof(env, args[1], &arg1_type) == napi_ok && arg1_type == napi_string) {
+        has_syntax_arg = getNapiString(env, args[1], syntax_or_file) && !syntax_or_file.empty();
+        if (argc >= 3) {
+          config_val = args[2];
+        }
+      } else if (argc == 2 && arg1_type == napi_object) {
+        config_val = args[1];
+      } else if (argc >= 3) {
+        config_val = args[2];
+      }
+    } else if (argc >= 3) {
+      config_val = args[2];
+    }
+
+    AnalyzerConfig cfg = parseAnalyzerConfig(env, config_val);
+    SharedPtr<DocumentAnalyzer> doc_analyzer;
+    if (has_syntax_arg) {
+      SharedPtr<const Syntax> syn = engine->findSyntaxByName(syntax_or_file);
+      if (!syn) {
+        syn = engine->findSyntaxByFileName(syntax_or_file);
+      }
+      if (syn) {
+        doc_analyzer = makeSharedPtr<DocumentAnalyzer>(std::move(syn), std::move(doc), cfg);
+      }
+    } else {
+      UniquePtr<DocumentAnalyzer> created = engine->createDocumentAnalyzer(std::move(doc), cfg);
+      if (created) {
+        doc_analyzer = SharedPtr<DocumentAnalyzer>(std::move(created));
+      }
+    }
+
+    if (!doc_analyzer) {
+      return getNapiNull(env);
+    }
+    return createJsDocumentAnalyzer(env, state, std::move(doc_analyzer));
+  }
+
+  napi_value Engine_Close(napi_env env, napi_callback_info info) {
+    napi_value this_arg = nullptr;
+    napi_get_cb_info(env, info, nullptr, nullptr, &this_arg, nullptr);
+    if (auto* wrapper = unwrapNativeWrapper<Engine>(env, this_arg, kEngineMagic)) {
+      wrapper->ptr.reset();
+    }
+    return getNapiUndefined(env);
+  }
+
+  napi_value Init(napi_env env, napi_value exports) {
+    auto* state = new ModuleState();
+    state->env = env;
+    state->env_alive = makeSharedPtr<bool>(true);
+    napi_add_env_cleanup_hook(env, cleanupModuleState, state);
+
+    napi_property_descriptor doc_props[] = {
+      {"uri", nullptr, Document_Uri, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"lineCount", nullptr, Document_LineCount, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"setText", nullptr, Document_SetText, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"getText", nullptr, Document_GetText, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"lineText", nullptr, Document_LineText, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"patch", nullptr, Document_Patch, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"close", nullptr, Document_Close, nullptr, nullptr, nullptr, napi_default, nullptr},
+    };
+    napi_value doc_ctor = nullptr;
+    napi_define_class(env, "Document", NAPI_AUTO_LENGTH, Document_Constructor, nullptr,
+                      sizeof(doc_props) / sizeof(doc_props[0]), doc_props, &doc_ctor);
+    napi_create_reference(env, doc_ctor, 1, &state->document_ctor);
+
+    napi_property_descriptor analyzer_props[] = {
+      {"applyEdits", nullptr, Analyzer_ApplyEdits, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"advanceHighlight", nullptr, Analyzer_AdvanceHighlight, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"advanceStructure", nullptr, Analyzer_AdvanceStructure, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"queryHighlight", nullptr, Analyzer_QueryHighlight, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"queryIndentGuides", nullptr, Analyzer_QueryIndentGuides, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"queryBracketPairs", nullptr, Analyzer_QueryBracketPairs, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"findMatchingBracket", nullptr, Analyzer_FindMatchingBracket, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"highlightFrontier", nullptr, Analyzer_HighlightFrontier, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"structureFrontier", nullptr, Analyzer_StructureFrontier, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"close", nullptr, Analyzer_Close, nullptr, nullptr, nullptr, napi_default, nullptr},
+    };
+    napi_value analyzer_ctor = nullptr;
+    napi_define_class(env, "Analyzer", NAPI_AUTO_LENGTH, Analyzer_Constructor, nullptr,
+                      sizeof(analyzer_props) / sizeof(analyzer_props[0]), analyzer_props, &analyzer_ctor);
+    napi_create_reference(env, analyzer_ctor, 1, &state->analyzer_ctor);
+
+    napi_property_descriptor doc_analyzer_props[] = {
+      {"analyze", nullptr, DocumentAnalyzer_Analyze, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"analyzeRange", nullptr, DocumentAnalyzer_AnalyzeRange, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"patchAndAnalyze", nullptr, DocumentAnalyzer_PatchAndAnalyze, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"patchAndAnalyzeRange", nullptr, DocumentAnalyzer_PatchAndAnalyzeRange, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"analyzeIndentGuides", nullptr, DocumentAnalyzer_AnalyzeIndentGuides, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"analyzeIndentGuidesRange", nullptr, DocumentAnalyzer_AnalyzeIndentGuidesRange, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"analyzeBracketPairs", nullptr, DocumentAnalyzer_AnalyzeBracketPairs, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"analyzeBracketPairsRange", nullptr, DocumentAnalyzer_AnalyzeBracketPairsRange, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"findMatchingBracket", nullptr, DocumentAnalyzer_FindMatchingBracket, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"document", nullptr, DocumentAnalyzer_Document, nullptr, nullptr, nullptr, napi_default, state},
+      {"core", nullptr, DocumentAnalyzer_Core, nullptr, nullptr, nullptr, napi_default, state},
+      {"close", nullptr, DocumentAnalyzer_Close, nullptr, nullptr, nullptr, napi_default, nullptr},
+    };
+    napi_value doc_analyzer_ctor = nullptr;
+    napi_define_class(env, "DocumentAnalyzer", NAPI_AUTO_LENGTH, DocumentAnalyzer_Constructor, nullptr,
+                      sizeof(doc_analyzer_props) / sizeof(doc_analyzer_props[0]), doc_analyzer_props,
+                      &doc_analyzer_ctor);
+    napi_create_reference(env, doc_analyzer_ctor, 1, &state->doc_analyzer_ctor);
+
+    napi_property_descriptor engine_props[] = {
+      {"defineMacro", nullptr, Engine_DefineMacro, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"undefineMacro", nullptr, Engine_UndefineMacro, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"isMacroDefined", nullptr, Engine_IsMacroDefined, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"registerStyle", nullptr, Engine_RegisterStyle, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"styleName", nullptr, Engine_StyleName, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"compileJson", nullptr, Engine_CompileJson, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"compileFile", nullptr, Engine_CompileFile, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"getPalette", nullptr, Engine_GetPalette, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"highlightText", nullptr, Engine_HighlightText, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"analyzeLine", nullptr, Engine_AnalyzeLine, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"analyzeIndentGuides", nullptr, Engine_AnalyzeIndentGuides, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"analyzeBracketPairs", nullptr, Engine_AnalyzeBracketPairs, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"createAnalyzer", nullptr, Engine_CreateAnalyzer, nullptr, nullptr, nullptr, napi_default, state},
+      {"createAnalyzerBySyntax", nullptr, Engine_CreateAnalyzerBySyntax, nullptr, nullptr, nullptr, napi_default, state},
+      {"createDocumentAnalyzer", nullptr, Engine_CreateDocumentAnalyzer, nullptr, nullptr, nullptr, napi_default, state},
+      {"close", nullptr, Engine_Close, nullptr, nullptr, nullptr, napi_default, nullptr},
+    };
+    napi_value engine_ctor = nullptr;
+    napi_define_class(env, "Engine", NAPI_AUTO_LENGTH, Engine_Constructor, nullptr,
+                      sizeof(engine_props) / sizeof(engine_props[0]), engine_props, &engine_ctor);
+
+    napi_property_descriptor module_exports[] = {
+      {"Document", nullptr, nullptr, nullptr, nullptr, doc_ctor, napi_default, nullptr},
+      {"Engine", nullptr, nullptr, nullptr, nullptr, engine_ctor, napi_default, nullptr},
+      {"Analyzer", nullptr, nullptr, nullptr, nullptr, analyzer_ctor, napi_default, nullptr},
+      {"DocumentAnalyzer", nullptr, nullptr, nullptr, nullptr, doc_analyzer_ctor, napi_default, nullptr},
+    };
+    napi_define_properties(env, exports, sizeof(module_exports) / sizeof(module_exports[0]), module_exports);
+    return exports;
+  }
+
+} // namespace
 
 static napi_module libModule = {
-  .nm_version = 1,
-  .nm_flags = 0,
-  .nm_filename = nullptr,
-  .nm_register_func = Init,
-  .nm_modname = "sweetline",
-  .nm_priv = ((void *)0),
-  .reserved = {0},
+  1,
+  0,
+  nullptr,
+  Init,
+  "sweetline",
+  nullptr,
+  {nullptr},
 };
 
-extern "C" __attribute__((constructor)) void RegisterSweetlineModule(void) { 
+extern "C" __attribute__((constructor)) void RegisterSweetlineModule(void) {
   napi_module_register(&libModule);
 }

@@ -1,28 +1,41 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace SweetLine;
 
 /// <summary>
-/// Managed document with incremental update support.
+/// External line provider interface implemented by host editors for zero-copy incremental analysis.
 /// </summary>
-/// <remarks>
-/// Use <see cref="Dispose"/> (or <c>using</c>) to deterministically release native resources.
-/// </remarks>
-public sealed class Document : IDisposable {
-	private IntPtr _handle;
-	private bool _disposed;
+public interface ILineSource {
+	/// <summary>Current total number of lines in the host document.</summary>
+	uint LineCount { get; }
 
 	/// <summary>
-	/// Creates a managed document.
+	/// Returns the text of zero-based <paramref name="line"/> excluding trailing <c>\r</c> and <c>\n</c>,
+	/// or <see langword="null"/> if <paramref name="line"/> is out of range.
 	/// </summary>
-	/// <param name="uri">Document URI.</param>
-	/// <param name="content">Document content.</param>
-	public Document(string uri, string content) {
+	string? ReadLine(uint line);
+}
+
+/// <summary>
+/// Built-in chunked document with O(1) local patching and preserved line endings.
+/// </summary>
+public sealed class Document : IDisposable {
+	private IntPtr _handle;
+	private int _disposed;
+
+	/// <summary>
+	/// Creates a built-in document with the given URI and initial content.
+	/// </summary>
+	/// <param name="uri">Document URI or file name used for syntax routing.</param>
+	/// <param name="content">Initial text content.</param>
+	public Document(string uri, string content = "") {
 		ArgumentNullException.ThrowIfNull(uri);
 		ArgumentNullException.ThrowIfNull(content);
 
 		SweetLineNative.Initialize();
-		_handle = SweetLineNative.CreateDocument(uri, content);
+		byte[]? utf8 = Utf8Helper.Encode(content, out nuint byteLen);
+		_handle = SweetLineNative.DocumentCreate(uri, utf8, byteLen);
 		if (_handle == IntPtr.Zero) {
 			throw new InvalidOperationException("Failed to create SweetLine document.");
 		}
@@ -33,11 +46,108 @@ public sealed class Document : IDisposable {
 	}
 
 	/// <summary>
+	/// Gets the document URI or file name.
+	/// </summary>
+	public string Uri {
+		get {
+			EnsureOpen();
+			IntPtr ptr = SweetLineNative.DocumentGetUri(_handle);
+			return ptr == IntPtr.Zero ? string.Empty : Marshal.PtrToStringUTF8(ptr) ?? string.Empty;
+		}
+	}
+
+	/// <summary>
+	/// Gets the current total line count of the document.
+	/// </summary>
+	public uint LineCount {
+		get {
+			EnsureOpen();
+			return SweetLineNative.DocumentLineCount(_handle);
+		}
+	}
+
+	/// <summary>
+	/// Replaces the entire text content of the document.
+	/// </summary>
+	public void SetText(string content) {
+		ArgumentNullException.ThrowIfNull(content);
+		EnsureOpen();
+
+		byte[]? utf8 = Utf8Helper.Encode(content, out nuint byteLen);
+		int error = SweetLineNative.DocumentSetText(_handle, utf8, byteLen);
+		SweetLineNative.ThrowIfError(error, "set document text");
+	}
+
+	/// <summary>
+	/// Returns the complete text of the document including preserved line endings.
+	/// </summary>
+	public string GetText() {
+		EnsureOpen();
+
+		int error = SweetLineNative.DocumentGetText(_handle, null, 0, out nuint requiredLen);
+		if (error == SweetLineNative.Ok && requiredLen == 0) {
+			return string.Empty;
+		}
+
+		if (error != SweetLineNative.ErrBufferTooSmall) {
+			SweetLineNative.ThrowIfError(error, "probe document text length");
+		}
+
+		byte[] buffer = new byte[(int)requiredLen];
+		error = SweetLineNative.DocumentGetText(_handle, buffer, (nuint)buffer.Length, out nuint actualLen);
+		SweetLineNative.ThrowIfError(error, "get document text");
+		return Encoding.UTF8.GetString(buffer, 0, (int)actualLen);
+	}
+
+	/// <summary>
+	/// Returns the text of a single zero-based line excluding trailing line endings.
+	/// </summary>
+	public string GetLine(uint line) {
+		EnsureOpen();
+
+		int error = SweetLineNative.DocumentGetLine(_handle, line, null, 0, out nuint requiredLen);
+		if (error == SweetLineNative.ErrInvalidArg) {
+			throw new ArgumentOutOfRangeException(nameof(line), line, "Line index is out of range.");
+		}
+
+		if (error == SweetLineNative.Ok && requiredLen == 0) {
+			return string.Empty;
+		}
+
+		if (error != SweetLineNative.ErrBufferTooSmall) {
+			SweetLineNative.ThrowIfError(error, "probe document line length");
+		}
+
+		byte[] buffer = new byte[(int)requiredLen];
+		error = SweetLineNative.DocumentGetLine(_handle, line, buffer, (nuint)buffer.Length, out nuint actualLen);
+		SweetLineNative.ThrowIfError(error, "get document line");
+		return Encoding.UTF8.GetString(buffer, 0, (int)actualLen);
+	}
+
+	/// <summary>
+	/// Replaces the half-open text range <paramref name="range"/> with <paramref name="newText"/>
+	/// and returns the resulting <see cref="LineEdit"/> descriptor for <see cref="Analyzer.ApplyEdit"/>.
+	/// </summary>
+	public LineEdit Patch(TextRange range, string newText, ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits) {
+		ArgumentNullException.ThrowIfNull(newText);
+		EnsureOpen();
+
+		SweetLineNative.SlRange nativeRange = new() {
+			StartLine = range.Start.Line,
+			StartCol = range.Start.Column,
+			EndLine = range.End.Line,
+			EndCol = range.End.Column
+		};
+		byte[]? utf8 = Utf8Helper.Encode(newText, out nuint byteLen);
+		int error = SweetLineNative.DocumentPatch(_handle, nativeRange, utf8, byteLen, columnUnit, out SweetLineNative.SlLineEdit edit);
+		SweetLineNative.ThrowIfError(error, "patch document");
+		return new LineEdit(edit.StartLine, edit.OldEndLine, edit.NewEndLine);
+	}
+
+	/// <summary>
 	/// Closes and releases the native document handle.
 	/// </summary>
-	public void Close() {
-		Dispose();
-	}
+	public void Close() => Dispose();
 
 	/// <summary>
 	/// Releases native resources associated with this document.
@@ -53,194 +163,380 @@ public sealed class Document : IDisposable {
 	}
 
 	private void Dispose(bool disposing) {
-		if (_disposed) {
+		if (Interlocked.Exchange(ref _disposed, 1) != 0) {
 			return;
 		}
 
-		_disposed = true;
-		if (_handle != IntPtr.Zero) {
+		IntPtr handle = Interlocked.Exchange(ref _handle, IntPtr.Zero);
+		if (handle != IntPtr.Zero) {
 			try {
-				SweetLineNative.FreeDocument(_handle);
+				SweetLineNative.DocumentDestroy(handle);
 			} catch when (!disposing) {
-				// Do not allow finalizer path to throw.
 			}
-
-			_handle = IntPtr.Zero;
 		}
 	}
 
 	private void EnsureOpen() {
-		if (_disposed) {
+		if (Volatile.Read(ref _disposed) != 0 || _handle == IntPtr.Zero) {
 			throw new ObjectDisposedException(nameof(Document));
 		}
 	}
 }
 
 /// <summary>
-/// SweetLine highlight engine.
+/// SweetLine grammar compiler, style registry, analyzer factory, and one-shot highlighting facade.
 /// </summary>
-/// <remarks>
-/// The engine compiles syntax rules, creates analyzers, and manages document analyzers.
-/// </remarks>
-public sealed class HighlightEngine : IDisposable {
+public sealed class Engine : IDisposable {
 	private IntPtr _handle;
-	private bool _disposed;
+	private int _disposed;
 
 	/// <summary>
-	/// Creates a highlight engine with the given configuration.
+	/// Creates a new SweetLine engine instance.
 	/// </summary>
-	/// <param name="config">Highlight configuration.</param>
-	public HighlightEngine(HighlightConfig config) {
+	public Engine() {
 		SweetLineNative.Initialize();
-		_handle = SweetLineNative.CreateEngine(config.ShowIndex, config.InlineStyle, config.TabSize);
+		_handle = SweetLineNative.EngineCreate();
 		if (_handle == IntPtr.Zero) {
 			throw new InvalidOperationException("Failed to create SweetLine engine.");
 		}
 	}
 
-	/// <summary>
-	/// Creates a highlight engine with default configuration.
-	/// </summary>
-	public HighlightEngine()
-		: this(new HighlightConfig()) {
-	}
-
-	~HighlightEngine() {
+	~Engine() {
 		Dispose(false);
 	}
 
 	/// <summary>
-	/// Registers a style name mapping.
+	/// Defines a compile-time macro evaluated by <c>#ifdef</c> directives in syntax <c>importSyntax</c> rules.
 	/// </summary>
-	/// <param name="styleName">Style name.</param>
-	/// <param name="styleId">Style ID.</param>
-	public void RegisterStyleName(string styleName, int styleId) {
-		ArgumentNullException.ThrowIfNull(styleName);
+	public void DefineMacro(string name) {
+		ArgumentNullException.ThrowIfNull(name);
 		EnsureOpen();
 
-		int error = SweetLineNative.EngineRegisterStyleName(_handle, styleName, styleId);
-		SweetLineNative.ThrowIfError(error, "register style name");
-	}
-
-	/// <summary>
-	/// Gets the registered style name by style ID.
-	/// </summary>
-	/// <param name="styleId">Style ID.</param>
-	/// <returns>Style name, or <see langword="null"/> if not found.</returns>
-	public string? GetStyleName(int styleId) {
-		EnsureOpen();
-
-		IntPtr valuePtr = SweetLineNative.EngineGetStyleName(_handle, styleId);
-		return valuePtr == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(valuePtr);
-	}
-
-	/// <summary>
-	/// Defines a macro for <c>#ifdef</c> conditional compilation in syntax import.
-	/// </summary>
-	/// <param name="macroName">Macro name.</param>
-	public void DefineMacro(string macroName) {
-		ArgumentNullException.ThrowIfNull(macroName);
-		EnsureOpen();
-
-		int error = SweetLineNative.EngineDefineMacro(_handle, macroName);
+		int error = SweetLineNative.EngineDefineMacro(_handle, name);
 		SweetLineNative.ThrowIfError(error, "define macro");
 	}
 
 	/// <summary>
-	/// Undefines a macro.
+	/// Undefines a previously defined compile-time macro.
 	/// </summary>
-	/// <param name="macroName">Macro name.</param>
-	public void UndefineMacro(string macroName) {
-		ArgumentNullException.ThrowIfNull(macroName);
+	public void UndefineMacro(string name) {
+		ArgumentNullException.ThrowIfNull(name);
 		EnsureOpen();
 
-		int error = SweetLineNative.EngineUndefineMacro(_handle, macroName);
+		int error = SweetLineNative.EngineUndefineMacro(_handle, name);
 		SweetLineNative.ThrowIfError(error, "undefine macro");
 	}
 
 	/// <summary>
-	/// Compiles a syntax rule from JSON content.
+	/// Registers a style name-to-ID mapping in the engine's shared style table.
 	/// </summary>
-	/// <param name="syntaxJson">Syntax JSON content.</param>
-	/// <exception cref="SyntaxCompileError">Thrown if compilation fails.</exception>
-	public void CompileSyntaxFromJson(string syntaxJson) {
-		ArgumentNullException.ThrowIfNull(syntaxJson);
+	public void RegisterStyle(string name, int styleId) {
+		ArgumentNullException.ThrowIfNull(name);
 		EnsureOpen();
 
-		SweetLineNative.SyntaxErrorNative syntaxError = SweetLineNative.EngineCompileJson(_handle, syntaxJson);
-		SweetLineNative.ThrowIfSyntaxError(syntaxError);
+		int error = SweetLineNative.EngineRegisterStyle(_handle, name, styleId);
+		SweetLineNative.ThrowIfError(error, "register style");
 	}
 
 	/// <summary>
-	/// Compiles a syntax rule from a JSON file.
+	/// Looks up the style name registered for <paramref name="styleId"/>.
 	/// </summary>
-	/// <param name="path">Path to syntax JSON file.</param>
-	/// <exception cref="SyntaxCompileError">Thrown if compilation fails.</exception>
-	public void CompileSyntaxFromFile(string path) {
+	public string? GetStyleName(int styleId) {
+		EnsureOpen();
+
+		IntPtr ptr = SweetLineNative.EngineStyleName(_handle, styleId);
+		return ptr == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(ptr);
+	}
+
+	/// <summary>
+	/// Compiles and registers a syntax definition from JSON text.
+	/// </summary>
+	/// <param name="json">Syntax rule JSON content.</param>
+	/// <param name="inlineStyle">True to compile embedded <c>styles[]</c> into the syntax palette.</param>
+	/// <exception cref="SyntaxCompileError">Thrown when syntax compilation fails.</exception>
+	public void CompileJson(string json, bool inlineStyle = false) {
+		ArgumentNullException.ThrowIfNull(json);
+		EnsureOpen();
+
+		int error = SweetLineNative.EngineCompileJson(_handle, json, inlineStyle, out SweetLineNative.SlErrorInfo errorInfo);
+		SweetLineNative.ThrowIfCompileError(error, in errorInfo);
+	}
+
+	/// <summary>
+	/// Compiles and registers a syntax definition from a JSON file on disk.
+	/// </summary>
+	/// <param name="path">File system path to the syntax JSON file.</param>
+	/// <param name="inlineStyle">True to compile embedded <c>styles[]</c> into the syntax palette.</param>
+	/// <exception cref="SyntaxCompileError">Thrown when syntax compilation fails.</exception>
+	public void CompileFile(string path, bool inlineStyle = false) {
 		ArgumentNullException.ThrowIfNull(path);
 		EnsureOpen();
 
-		SweetLineNative.SyntaxErrorNative syntaxError = SweetLineNative.EngineCompileFile(_handle, path);
-		SweetLineNative.ThrowIfSyntaxError(syntaxError);
+		int error = SweetLineNative.EngineCompileFile(_handle, path, inlineStyle, out SweetLineNative.SlErrorInfo errorInfo);
+		SweetLineNative.ThrowIfCompileError(error, in errorInfo);
 	}
 
 	/// <summary>
-	/// Creates a text analyzer by syntax rule name.
+	/// Copies the static inline style palette of a compiled syntax, or returns <see langword="null"/> if not found.
 	/// </summary>
-	/// <param name="syntaxName">Syntax name (for example, <c>java</c>).</param>
-	/// <returns>Text analyzer, or <see langword="null"/> if syntax is not found.</returns>
-	public TextAnalyzer? CreateAnalyzerBySyntaxName(string syntaxName) {
+	public StylePalette? GetPalette(string syntaxName) {
 		ArgumentNullException.ThrowIfNull(syntaxName);
 		EnsureOpen();
 
-		IntPtr analyzerHandle = SweetLineNative.EngineCreateTextAnalyzer(_handle, syntaxName);
-		return analyzerHandle == IntPtr.Zero ? null : new TextAnalyzer(this, analyzerHandle);
+		int error = SweetLineNative.EngineGetPalette(_handle, syntaxName, null, 0, out uint count, out bool hasInline);
+		if (error == SweetLineNative.ErrSyntaxNotFound) {
+			return null;
+		}
+
+		SweetLineNative.ThrowIfError(error, "query syntax palette");
+		if (count == 0) {
+			return new StylePalette([], hasInline);
+		}
+
+		SweetLineNative.SlStyle[] rawStyles = new SweetLineNative.SlStyle[count];
+		error = SweetLineNative.EngineGetPalette(_handle, syntaxName, rawStyles, count, out count, out hasInline);
+		SweetLineNative.ThrowIfError(error, "get syntax palette");
+
+		Style[] styles = new Style[count];
+		for (int i = 0; i < styles.Length; i++) {
+			SweetLineNative.SlStyle raw = rawStyles[i];
+			styles[i] = new Style(raw.Foreground, raw.Background, raw.Flags);
+		}
+
+		return new StylePalette(styles, hasInline);
 	}
 
 	/// <summary>
-	/// Creates a text analyzer by file name.
+	/// Highlights raw text in a single call using a syntax name (checked first) or file name.
 	/// </summary>
-	/// <param name="fileName">File name or basename (for example, <c>main.cs</c> or <c>build.gradle.kts</c>).</param>
-	/// <returns>Text analyzer, or <see langword="null"/> if syntax is not found.</returns>
-	public TextAnalyzer? CreateAnalyzerByFileName(string fileName) {
-		ArgumentNullException.ThrowIfNull(fileName);
+	public HighlightResult HighlightText(string syntaxOrFile, string text, ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits) {
+		ArgumentNullException.ThrowIfNull(syntaxOrFile);
+		ArgumentNullException.ThrowIfNull(text);
 		EnsureOpen();
 
-		IntPtr analyzerHandle = SweetLineNative.EngineCreateTextAnalyzerByFileName(_handle, fileName);
-		return analyzerHandle == IntPtr.Zero ? null : new TextAnalyzer(this, analyzerHandle);
+		byte[]? utf8 = Utf8Helper.Encode(text, out nuint byteLen);
+		SweetLineNative.SlLineEntry[] linesScratch = GC.AllocateArray<SweetLineNative.SlLineEntry>(64, pinned: true);
+		SweetLineNative.SlToken[] tokensScratch = GC.AllocateArray<SweetLineNative.SlToken>(256, pinned: true);
+
+		while (true) {
+			SweetLineNative.SlHighlightOut outBuf = new() {
+				Lines = Marshal.UnsafeAddrOfPinnedArrayElement(linesScratch, 0),
+				LinesCapacity = (uint)linesScratch.Length,
+				Tokens = Marshal.UnsafeAddrOfPinnedArrayElement(tokensScratch, 0),
+				TokensCapacity = (uint)tokensScratch.Length
+			};
+
+			int error = SweetLineNative.EngineHighlightText(_handle, syntaxOrFile, utf8, byteLen, columnUnit, ref outBuf);
+			GC.KeepAlive(linesScratch);
+			GC.KeepAlive(tokensScratch);
+
+			if (error == SweetLineNative.ErrSyntaxNotFound) {
+				return HighlightResult.Empty(columnUnit);
+			}
+
+			if (error == SweetLineNative.ErrBufferTooSmall) {
+				if (outBuf.LinesCount > linesScratch.Length) {
+					linesScratch = GC.AllocateArray<SweetLineNative.SlLineEntry>((int)outBuf.LinesCount, pinned: true);
+				}
+
+				if (outBuf.TokensCount > tokensScratch.Length) {
+					tokensScratch = GC.AllocateArray<SweetLineNative.SlToken>((int)outBuf.TokensCount, pinned: true);
+				}
+
+				continue;
+			}
+
+			SweetLineNative.ThrowIfError(error, "highlight text");
+			return BufferParser.BuildHighlightResult(in outBuf, linesScratch, tokensScratch, columnUnit);
+		}
 	}
 
 	/// <summary>
-	/// Loads a managed document and creates a document analyzer for incremental analysis.
+	/// Analyzes a single line starting from <paramref name="startState"/> without maintaining document state.
 	/// </summary>
-	/// <param name="document">Managed document.</param>
-	/// <returns>Document analyzer, or <see langword="null"/> if load fails.</returns>
-	public DocumentAnalyzer? LoadDocument(Document document) {
+	public LineAnalyzeResult AnalyzeLine(string syntaxOrFile, string lineText, uint startState = 0,
+		ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits) {
+		ArgumentNullException.ThrowIfNull(syntaxOrFile);
+		ArgumentNullException.ThrowIfNull(lineText);
+		EnsureOpen();
+
+		byte[]? utf8 = Utf8Helper.Encode(lineText, out nuint byteLen);
+		SweetLineNative.SlToken[] tokensScratch = new SweetLineNative.SlToken[32];
+
+		while (true) {
+			int error = SweetLineNative.EngineAnalyzeLine(_handle, syntaxOrFile, utf8, byteLen, startState, columnUnit,
+				tokensScratch, (uint)tokensScratch.Length, out uint tokenCount, out uint endState, out bool truncated);
+
+			if (error == SweetLineNative.ErrSyntaxNotFound) {
+				return new LineAnalyzeResult([], startState, false);
+			}
+
+			if (error == SweetLineNative.ErrBufferTooSmall) {
+				tokensScratch = new SweetLineNative.SlToken[tokenCount];
+				continue;
+			}
+
+			SweetLineNative.ThrowIfError(error, "analyze line");
+			Token[] tokens = tokenCount == 0
+				? []
+				: MemoryMarshal.Cast<SweetLineNative.SlToken, Token>(tokensScratch.AsSpan(0, (int)tokenCount)).ToArray();
+			return new LineAnalyzeResult(tokens, endState, truncated);
+		}
+	}
+
+	/// <summary>
+	/// Computes indent guides for raw text in a single call.
+	/// </summary>
+	public IndentGuideResult AnalyzeIndentGuides(string syntaxOrFile, string text, int tabSize = 4) {
+		ArgumentNullException.ThrowIfNull(syntaxOrFile);
+		ArgumentNullException.ThrowIfNull(text);
+		EnsureOpen();
+
+		byte[]? utf8 = Utf8Helper.Encode(text, out nuint byteLen);
+		int[] scratch = GC.AllocateArray<int>(256, pinned: true);
+
+		while (true) {
+			SweetLineNative.SlIntBuffer outBuf = new() {
+				Data = Marshal.UnsafeAddrOfPinnedArrayElement(scratch, 0),
+				Capacity = (uint)scratch.Length
+			};
+
+			int error = SweetLineNative.EngineAnalyzeIndentGuides(_handle, syntaxOrFile, utf8, byteLen, tabSize, ref outBuf);
+			GC.KeepAlive(scratch);
+
+			if (error == SweetLineNative.ErrSyntaxNotFound) {
+				return IndentGuideResult.Empty();
+			}
+
+			if (error == SweetLineNative.ErrBufferTooSmall) {
+				scratch = GC.AllocateArray<int>((int)outBuf.Length, pinned: true);
+				continue;
+			}
+
+			SweetLineNative.ThrowIfError(error, "analyze indent guides");
+			return BufferParser.ParseIndentGuides(scratch.AsSpan(0, (int)outBuf.Length));
+		}
+	}
+
+	/// <summary>
+	/// Computes bracket pairs for raw text in a single call.
+	/// </summary>
+	public BracketResult AnalyzeBracketPairs(string syntaxOrFile, string text, ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits) {
+		ArgumentNullException.ThrowIfNull(syntaxOrFile);
+		ArgumentNullException.ThrowIfNull(text);
+		EnsureOpen();
+
+		byte[]? utf8 = Utf8Helper.Encode(text, out nuint byteLen);
+		int[] scratch = GC.AllocateArray<int>(256, pinned: true);
+
+		while (true) {
+			SweetLineNative.SlIntBuffer outBuf = new() {
+				Data = Marshal.UnsafeAddrOfPinnedArrayElement(scratch, 0),
+				Capacity = (uint)scratch.Length
+			};
+
+			int error = SweetLineNative.EngineAnalyzeBracketPairs(_handle, syntaxOrFile, utf8, byteLen, columnUnit, ref outBuf);
+			GC.KeepAlive(scratch);
+
+			if (error == SweetLineNative.ErrSyntaxNotFound) {
+				return BracketResult.Empty();
+			}
+
+			if (error == SweetLineNative.ErrBufferTooSmall) {
+				scratch = GC.AllocateArray<int>((int)outBuf.Length, pinned: true);
+				continue;
+			}
+
+			SweetLineNative.ThrowIfError(error, "analyze bracket pairs");
+			return BufferParser.ParseBracketPairs(scratch.AsSpan(0, (int)outBuf.Length));
+		}
+	}
+
+	/// <summary>
+	/// Creates an incremental <see cref="Analyzer"/> by routing <paramref name="fileName"/> and binding an external <see cref="ILineSource"/>.
+	/// </summary>
+	/// <returns>The created analyzer, or <see langword="null"/> if no compiled syntax matches <paramref name="fileName"/>.</returns>
+	public Analyzer? CreateAnalyzer(string fileName, ILineSource source, AnalyzerConfig? config = null) {
+		ArgumentNullException.ThrowIfNull(fileName);
+		ArgumentNullException.ThrowIfNull(source);
+		EnsureOpen();
+
+		LineSourceBridge bridge = new(source);
+		SweetLineNative.SlLineSource nativeSource = bridge.ToNative();
+		IntPtr analyzerHandle;
+		if (config.HasValue) {
+			SweetLineNative.SlAnalyzerConfig nativeConfig = config.Value.ToNative();
+			analyzerHandle = SweetLineNative.AnalyzerCreate(_handle, fileName, in nativeSource, in nativeConfig);
+		} else {
+			analyzerHandle = SweetLineNative.AnalyzerCreate(_handle, fileName, in nativeSource, IntPtr.Zero);
+		}
+
+		if (analyzerHandle == IntPtr.Zero) {
+			bridge.Dispose();
+			return null;
+		}
+
+		return new Analyzer(analyzerHandle, bridge);
+	}
+
+	/// <summary>
+	/// Creates an incremental <see cref="Analyzer"/> using an explicit syntax name and an external <see cref="ILineSource"/>.
+	/// </summary>
+	/// <returns>The created analyzer, or <see langword="null"/> if <paramref name="syntaxName"/> is not compiled.</returns>
+	public Analyzer? CreateAnalyzerBySyntax(string syntaxName, ILineSource source, AnalyzerConfig? config = null) {
+		ArgumentNullException.ThrowIfNull(syntaxName);
+		ArgumentNullException.ThrowIfNull(source);
+		EnsureOpen();
+
+		LineSourceBridge bridge = new(source);
+		SweetLineNative.SlLineSource nativeSource = bridge.ToNative();
+		IntPtr analyzerHandle;
+		if (config.HasValue) {
+			SweetLineNative.SlAnalyzerConfig nativeConfig = config.Value.ToNative();
+			analyzerHandle = SweetLineNative.AnalyzerCreateBySyntax(_handle, syntaxName, in nativeSource, in nativeConfig);
+		} else {
+			analyzerHandle = SweetLineNative.AnalyzerCreateBySyntax(_handle, syntaxName, in nativeSource, IntPtr.Zero);
+		}
+
+		if (analyzerHandle == IntPtr.Zero) {
+			bridge.Dispose();
+			return null;
+		}
+
+		return new Analyzer(analyzerHandle, bridge);
+	}
+
+	/// <summary>
+	/// Creates a <see cref="DocumentAnalyzer"/> bound directly to a built-in <see cref="Document"/>.
+	/// </summary>
+	/// <param name="document">Managed built-in document.</param>
+	/// <param name="syntaxOrFile">Optional explicit syntax name or file name; when <see langword="null"/>, routes by <see cref="Document.Uri"/>.</param>
+	/// <param name="config">Optional analyzer configuration.</param>
+	/// <returns>The created document analyzer, or <see langword="null"/> if no syntax matches.</returns>
+	public DocumentAnalyzer? CreateDocumentAnalyzer(Document document, string? syntaxOrFile = null, AnalyzerConfig? config = null) {
 		ArgumentNullException.ThrowIfNull(document);
 		EnsureOpen();
 
-		IntPtr analyzerHandle = SweetLineNative.EngineLoadDocument(_handle, document.GetHandleOrThrow());
-		return analyzerHandle == IntPtr.Zero ? null : new DocumentAnalyzer(this, analyzerHandle);
-	}
+		IntPtr docHandle = document.GetHandleOrThrow();
+		IntPtr analyzerHandle;
+		if (config.HasValue) {
+			SweetLineNative.SlAnalyzerConfig nativeConfig = config.Value.ToNative();
+			analyzerHandle = SweetLineNative.AnalyzerCreateForDocument(_handle, syntaxOrFile, docHandle, in nativeConfig);
+		} else {
+			analyzerHandle = SweetLineNative.AnalyzerCreateForDocument(_handle, syntaxOrFile, docHandle, IntPtr.Zero);
+		}
 
-	/// <summary>
-	/// Removes a managed document and its cached analyzer from this engine.
-	/// </summary>
-	/// <param name="uri">Document URI used when the document was created.</param>
-	public void RemoveDocument(string uri) {
-		ArgumentNullException.ThrowIfNull(uri);
-		EnsureOpen();
+		if (analyzerHandle == IntPtr.Zero) {
+			return null;
+		}
 
-		int error = SweetLineNative.EngineRemoveDocument(_handle, uri);
-		SweetLineNative.ThrowIfError(error, "remove document");
+		return new DocumentAnalyzer(document, new Analyzer(analyzerHandle, null));
 	}
 
 	/// <summary>
 	/// Closes and releases the native engine handle.
 	/// </summary>
-	public void Close() {
-		Dispose();
-	}
+	public void Close() => Dispose();
 
 	/// <summary>
 	/// Releases native resources associated with this engine.
@@ -250,144 +546,293 @@ public sealed class HighlightEngine : IDisposable {
 		GC.SuppressFinalize(this);
 	}
 
-	internal bool IsDisposed => _disposed;
-
 	private void Dispose(bool disposing) {
-		if (_disposed) {
+		if (Interlocked.Exchange(ref _disposed, 1) != 0) {
 			return;
 		}
 
-		_disposed = true;
-		if (_handle != IntPtr.Zero) {
+		IntPtr handle = Interlocked.Exchange(ref _handle, IntPtr.Zero);
+		if (handle != IntPtr.Zero) {
 			try {
-				SweetLineNative.FreeEngine(_handle);
+				SweetLineNative.EngineDestroy(handle);
 			} catch when (!disposing) {
-				// Do not allow finalizer path to throw.
 			}
-
-			_handle = IntPtr.Zero;
 		}
 	}
 
 	private void EnsureOpen() {
-		if (_disposed) {
-			throw new ObjectDisposedException(nameof(HighlightEngine));
+		if (Volatile.Read(ref _disposed) != 0 || _handle == IntPtr.Zero) {
+			throw new ObjectDisposedException(nameof(Engine));
 		}
 	}
 }
 
 /// <summary>
-/// Plain text highlight analyzer.
+/// Incremental document analyzer bound to a compiled syntax and a line source.
 /// </summary>
-/// <remarks>
-/// This analyzer does not support managed document incremental updates.
-/// </remarks>
-public sealed class TextAnalyzer : IDisposable {
-	private readonly HighlightEngine _owner;
+public sealed class Analyzer : IDisposable {
 	private IntPtr _handle;
-	private bool _disposed;
+	private LineSourceBridge? _lineSourceBridge;
+	private int _disposed;
 
-	internal TextAnalyzer(HighlightEngine owner, IntPtr handle) {
-		_owner = owner;
+	private SweetLineNative.SlLineEntry[]? _lineScratch;
+	private IntPtr _lineScratchPtr;
+	private SweetLineNative.SlToken[]? _tokenScratch;
+	private IntPtr _tokenScratchPtr;
+	private int[]? _intScratch;
+	private IntPtr _intScratchPtr;
+
+	internal Analyzer(IntPtr handle, LineSourceBridge? lineSourceBridge) {
 		_handle = handle;
+		_lineSourceBridge = lineSourceBridge;
 	}
 
-	~TextAnalyzer() {
+	~Analyzer() {
 		Dispose(false);
 	}
 
 	/// <summary>
-	/// Analyzes full text and returns full document highlight result.
+	/// Gets the current exact lexical state frontier (exclusive line index).
 	/// </summary>
-	/// <param name="text">Full text content.</param>
-	/// <returns>Highlight result.</returns>
-	public DocumentHighlight AnalyzeText(string text) {
-		ArgumentNullException.ThrowIfNull(text);
-		EnsureOpen();
-
-		IntPtr resultPtr = SweetLineNative.TextAnalyze(_handle, text);
-		if (resultPtr == IntPtr.Zero) {
-			return new DocumentHighlight();
-		}
-
-		try {
-			return BufferParser.ReadDocumentHighlight(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
+	public uint HighlightFrontier {
+		get {
+			EnsureOpen();
+			return SweetLineNative.AnalyzerHighlightFrontier(_handle);
 		}
 	}
 
 	/// <summary>
-	/// Analyzes a single line of text.
+	/// Gets the current structural Dyck B-Tree frontier (exclusive line index).
 	/// </summary>
-	/// <param name="text">Line text content.</param>
-	/// <param name="info">Line metadata.</param>
-	/// <returns>Single-line analysis result.</returns>
-	public LineAnalyzeResult AnalyzeLine(string text, TextLineInfo info) {
-		ArgumentNullException.ThrowIfNull(text);
-		EnsureOpen();
-
-		int[] packedLineInfo = [info.Line, info.StartState, info.StartCharOffset];
-		IntPtr resultPtr = SweetLineNative.TextAnalyzeLine(_handle, text, packedLineInfo);
-		if (resultPtr == IntPtr.Zero) {
-			return new LineAnalyzeResult(new LineHighlight(), 0, 0);
-		}
-
-		try {
-			return BufferParser.ReadLineAnalyzeResult(resultPtr, info.Line);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
+	public uint StructureFrontier {
+		get {
+			EnsureOpen();
+			return SweetLineNative.AnalyzerStructureFrontier(_handle);
 		}
 	}
 
 	/// <summary>
-	/// Performs indent guide analysis on text.
+	/// Applies a single line-topology edit after the host has mutated its line source.
 	/// </summary>
-	/// <param name="text">Full text content.</param>
-	/// <returns>Indent guide analysis result.</returns>
-	public IndentGuideResult AnalyzeIndentGuides(string text) {
-		ArgumentNullException.ThrowIfNull(text);
+	public EditResult ApplyEdit(LineEdit edit, Budget? localBudget = null) {
+		return ApplyEdits([edit], localBudget);
+	}
+
+	/// <summary>
+	/// Applies a batch of line-topology edits after the host has mutated its line source.
+	/// </summary>
+	public EditResult ApplyEdits(IReadOnlyList<LineEdit> edits, Budget? localBudget = null) {
+		ArgumentNullException.ThrowIfNull(edits);
 		EnsureOpen();
 
-		IntPtr resultPtr = SweetLineNative.TextAnalyzeIndentGuides(_handle, text);
-		if (resultPtr == IntPtr.Zero) {
-			return new IndentGuideResult();
+		SweetLineNative.SlLineEdit[]? nativeEdits = null;
+		if (edits.Count > 0) {
+			nativeEdits = new SweetLineNative.SlLineEdit[edits.Count];
+			for (int i = 0; i < edits.Count; i++) {
+				LineEdit edit = edits[i];
+				nativeEdits[i] = new SweetLineNative.SlLineEdit {
+					StartLine = edit.StartLine,
+					OldEndLine = edit.OldEndLine,
+					NewEndLine = edit.NewEndLine
+				};
+			}
 		}
 
-		try {
-			return BufferParser.ReadIndentGuideResult(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
+		int error;
+		SweetLineNative.SlEditResult result;
+		if (localBudget.HasValue) {
+			SweetLineNative.SlBudget nativeBudget = localBudget.Value.ToNative();
+			error = SweetLineNative.AnalyzerApplyEdits(_handle, nativeEdits, (nuint)edits.Count, in nativeBudget, out result);
+			GC.KeepAlive(localBudget.Value.CancelToken);
+		} else {
+			error = SweetLineNative.AnalyzerApplyEdits(_handle, nativeEdits, (nuint)edits.Count, IntPtr.Zero, out result);
+		}
+
+		SweetLineNative.ThrowIfError(error, "apply analyzer edits");
+		return new EditResult(result.Converged, result.DirtyStartLine, result.DirtyLineCount, result.ExactFrontierLine);
+	}
+
+	/// <summary>
+	/// Incrementally advances the exact lexical frontier through <paramref name="targetLine"/> (inclusive).
+	/// </summary>
+	public AdvanceResult AdvanceHighlight(uint targetLine, Budget? budget = null) {
+		EnsureOpen();
+
+		int error;
+		SweetLineNative.SlAdvanceResult result;
+		if (budget.HasValue) {
+			SweetLineNative.SlBudget nativeBudget = budget.Value.ToNative();
+			error = SweetLineNative.AnalyzerAdvanceHighlight(_handle, targetLine, in nativeBudget, out result);
+			GC.KeepAlive(budget.Value.CancelToken);
+		} else {
+			error = SweetLineNative.AnalyzerAdvanceHighlight(_handle, targetLine, IntPtr.Zero, out result);
+		}
+
+		SweetLineNative.ThrowIfError(error, "advance highlight");
+		return ToAdvanceResult(in result);
+	}
+
+	/// <summary>
+	/// Incrementally advances the structural Dyck B-Tree through <paramref name="targetLine"/> (inclusive).
+	/// </summary>
+	public AdvanceResult AdvanceStructure(uint targetLine, Budget? budget = null) {
+		EnsureOpen();
+
+		int error;
+		SweetLineNative.SlAdvanceResult result;
+		if (budget.HasValue) {
+			SweetLineNative.SlBudget nativeBudget = budget.Value.ToNative();
+			error = SweetLineNative.AnalyzerAdvanceStructure(_handle, targetLine, in nativeBudget, out result);
+			GC.KeepAlive(budget.Value.CancelToken);
+		} else {
+			error = SweetLineNative.AnalyzerAdvanceStructure(_handle, targetLine, IntPtr.Zero, out result);
+		}
+
+		SweetLineNative.ThrowIfError(error, "advance structure");
+		return ToAdvanceResult(in result);
+	}
+
+	/// <summary>
+	/// Queries highlight tokens for <c>[startLine, startLine + lineCount)</c>.
+	/// </summary>
+	public HighlightResult QueryHighlight(uint startLine, uint lineCount, ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits,
+		HighlightMode mode = HighlightMode.Approximate, Budget? budget = null) {
+		EnsureOpen();
+		int initialLines = (int)Math.Clamp(lineCount, 64u, 1024u);
+		EnsureHighlightScratch(initialLines, 256);
+
+		SweetLineNative.SlHighlightOptions options = new() {
+			ColumnUnit = columnUnit,
+			Mode = mode,
+			Budget = budget.HasValue ? budget.Value.ToNative() : default
+		};
+
+		while (true) {
+			SweetLineNative.SlHighlightOut outBuf = new() {
+				Lines = _lineScratchPtr,
+				LinesCapacity = (uint)_lineScratch!.Length,
+				Tokens = _tokenScratchPtr,
+				TokensCapacity = (uint)_tokenScratch!.Length
+			};
+
+			int error = SweetLineNative.AnalyzerQueryHighlight(_handle, startLine, lineCount, in options, ref outBuf);
+			GC.KeepAlive(budget?.CancelToken);
+			GC.KeepAlive(_lineScratch);
+			GC.KeepAlive(_tokenScratch);
+
+			if (error == SweetLineNative.ErrBufferTooSmall) {
+				EnsureHighlightScratch((int)outBuf.LinesCount, (int)outBuf.TokensCount);
+				continue;
+			}
+
+			SweetLineNative.ThrowIfError(error, "query highlight");
+			return BufferParser.BuildHighlightResult(in outBuf, _lineScratch, _tokenScratch, columnUnit);
 		}
 	}
 
 	/// <summary>
-	/// Performs bracket pair analysis on text.
+	/// Queries indent guides for <c>[startLine, startLine + lineCount)</c>.
 	/// </summary>
-	/// <param name="text">Full text content.</param>
-	/// <returns>Bracket pair analysis result.</returns>
-	public BracketPairResult AnalyzeBracketPairs(string text) {
-		ArgumentNullException.ThrowIfNull(text);
+	public IndentGuideResult QueryIndentGuides(uint startLine, uint lineCount, Budget? budget = null) {
+		EnsureOpen();
+		EnsureIntScratch(256);
+
+		while (true) {
+			SweetLineNative.SlIntBuffer outBuf = new() {
+				Data = _intScratchPtr,
+				Capacity = (uint)_intScratch!.Length
+			};
+
+			int error;
+			if (budget.HasValue) {
+				SweetLineNative.SlBudget nativeBudget = budget.Value.ToNative();
+				error = SweetLineNative.AnalyzerQueryIndentGuides(_handle, startLine, lineCount, in nativeBudget, ref outBuf);
+				GC.KeepAlive(budget.Value.CancelToken);
+			} else {
+				error = SweetLineNative.AnalyzerQueryIndentGuides(_handle, startLine, lineCount, IntPtr.Zero, ref outBuf);
+			}
+
+			GC.KeepAlive(_intScratch);
+
+			if (error == SweetLineNative.ErrBufferTooSmall) {
+				EnsureIntScratch((int)outBuf.Length);
+				continue;
+			}
+
+			SweetLineNative.ThrowIfError(error, "query indent guides");
+			return BufferParser.ParseIndentGuides(_intScratch.AsSpan(0, (int)outBuf.Length));
+		}
+	}
+
+	/// <summary>
+	/// Queries bracket pairs for <c>[startLine, startLine + lineCount)</c>.
+	/// </summary>
+	public BracketResult QueryBracketPairs(uint startLine, uint lineCount, ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits,
+		Budget? budget = null) {
+		EnsureOpen();
+		EnsureIntScratch(256);
+
+		while (true) {
+			SweetLineNative.SlIntBuffer outBuf = new() {
+				Data = _intScratchPtr,
+				Capacity = (uint)_intScratch!.Length
+			};
+
+			int error;
+			if (budget.HasValue) {
+				SweetLineNative.SlBudget nativeBudget = budget.Value.ToNative();
+				error = SweetLineNative.AnalyzerQueryBracketPairs(_handle, startLine, lineCount, columnUnit, in nativeBudget, ref outBuf);
+				GC.KeepAlive(budget.Value.CancelToken);
+			} else {
+				error = SweetLineNative.AnalyzerQueryBracketPairs(_handle, startLine, lineCount, columnUnit, IntPtr.Zero, ref outBuf);
+			}
+
+			GC.KeepAlive(_intScratch);
+
+			if (error == SweetLineNative.ErrBufferTooSmall) {
+				EnsureIntScratch((int)outBuf.Length);
+				continue;
+			}
+
+			SweetLineNative.ThrowIfError(error, "query bracket pairs");
+			return BufferParser.ParseBracketPairs(_intScratch.AsSpan(0, (int)outBuf.Length));
+		}
+	}
+
+	/// <summary>
+	/// Finds the matching partner bracket at <c>(line, column)</c>, or returns <see langword="null"/> if none matches.
+	/// </summary>
+	public BracketMatch? FindMatchingBracket(uint line, uint column, ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits,
+		Budget? budget = null) {
 		EnsureOpen();
 
-		IntPtr resultPtr = SweetLineNative.TextAnalyzeBracketPairs(_handle, text);
-		if (resultPtr == IntPtr.Zero) {
-			return new BracketPairResult();
+		bool matched;
+		SweetLineNative.SlBracketMatch nativeMatch;
+		if (budget.HasValue) {
+			SweetLineNative.SlBudget nativeBudget = budget.Value.ToNative();
+			matched = SweetLineNative.AnalyzerFindMatchingBracket(_handle, line, column, columnUnit, in nativeBudget, out nativeMatch);
+			GC.KeepAlive(budget.Value.CancelToken);
+		} else {
+			matched = SweetLineNative.AnalyzerFindMatchingBracket(_handle, line, column, columnUnit, IntPtr.Zero, out nativeMatch);
 		}
 
-		try {
-			return BufferParser.ReadBracketPairResult(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
+		if (!matched) {
+			return null;
 		}
+
+		TextRange self = new(
+			new Position(nativeMatch.SelfLine, nativeMatch.SelfCol),
+			new Position(nativeMatch.SelfLine, nativeMatch.SelfCol + nativeMatch.SelfLen));
+		TextRange partner = new(
+			new Position(nativeMatch.PartnerLine, nativeMatch.PartnerCol),
+			new Position(nativeMatch.PartnerLine, nativeMatch.PartnerCol + nativeMatch.PartnerLen));
+		return new BracketMatch(self, partner);
 	}
 
 	/// <summary>
 	/// Closes and releases the native analyzer handle.
 	/// </summary>
-	public void Close() {
-		Dispose();
-	}
+	public void Close() => Dispose();
 
 	/// <summary>
 	/// Releases native resources associated with this analyzer.
@@ -397,660 +842,447 @@ public sealed class TextAnalyzer : IDisposable {
 		GC.SuppressFinalize(this);
 	}
 
-	private void Dispose(bool disposing) {
-		if (_disposed) {
-			return;
+	private void EnsureHighlightScratch(int requiredLines, int requiredTokens) {
+		if (_lineScratch is null || _lineScratch.Length < requiredLines) {
+			int capacity = GrowCapacity(_lineScratch?.Length ?? 0, Math.Max(requiredLines, 64));
+			_lineScratch = GC.AllocateArray<SweetLineNative.SlLineEntry>(capacity, pinned: true);
+			_lineScratchPtr = Marshal.UnsafeAddrOfPinnedArrayElement(_lineScratch, 0);
 		}
 
-		_disposed = true;
-		if (_handle != IntPtr.Zero) {
-			IntPtr handle = _handle;
-			_handle = IntPtr.Zero;
-			try {
-				int error = SweetLineNative.FreeTextAnalyzer(handle);
-				if (disposing) {
-					SweetLineNative.ThrowIfError(error, "free text analyzer");
-				}
-			} catch when (!disposing) {
-				// Do not allow finalizer path to throw.
-			}
+		if (_tokenScratch is null || _tokenScratch.Length < requiredTokens) {
+			int capacity = GrowCapacity(_tokenScratch?.Length ?? 0, Math.Max(requiredTokens, 256));
+			_tokenScratch = GC.AllocateArray<SweetLineNative.SlToken>(capacity, pinned: true);
+			_tokenScratchPtr = Marshal.UnsafeAddrOfPinnedArrayElement(_tokenScratch, 0);
 		}
 	}
 
+	private void EnsureIntScratch(int requiredLength) {
+		if (_intScratch is null || _intScratch.Length < requiredLength) {
+			int capacity = GrowCapacity(_intScratch?.Length ?? 0, Math.Max(requiredLength, 256));
+			_intScratch = GC.AllocateArray<int>(capacity, pinned: true);
+			_intScratchPtr = Marshal.UnsafeAddrOfPinnedArrayElement(_intScratch, 0);
+		}
+	}
+
+	private static int GrowCapacity(int current, int required) {
+		int doubled = current > 0 && current <= int.MaxValue / 2 ? current * 2 : required;
+		return Math.Max(required, doubled);
+	}
+
+	private static AdvanceResult ToAdvanceResult(in SweetLineNative.SlAdvanceResult result) {
+		return new AdvanceResult(
+			result.Status,
+			result.ExactFrontierLine,
+			result.ProcessedLines,
+			result.HasStateChange,
+			result.ChangedStartLine,
+			result.ChangedLineCount);
+	}
+
+	private void Dispose(bool disposing) {
+		if (Interlocked.Exchange(ref _disposed, 1) != 0) {
+			return;
+		}
+
+		IntPtr handle = Interlocked.Exchange(ref _handle, IntPtr.Zero);
+		if (handle != IntPtr.Zero) {
+			try {
+				SweetLineNative.AnalyzerDestroy(handle);
+			} catch when (!disposing) {
+			}
+		}
+
+		LineSourceBridge? bridge = Interlocked.Exchange(ref _lineSourceBridge, null);
+		bridge?.Dispose();
+		_lineScratch = null;
+		_tokenScratch = null;
+		_intScratch = null;
+	}
+
 	private void EnsureOpen() {
-		if (_disposed) {
-			throw new ObjectDisposedException(nameof(TextAnalyzer));
-		}
-
-		if (_owner.IsDisposed) {
-			throw new InvalidOperationException("HighlightEngine has already been disposed.");
-		}
-
-		if (_handle == IntPtr.Zero) {
-			throw new InvalidOperationException("Analyzer handle is invalid.");
+		if (Volatile.Read(ref _disposed) != 0 || _handle == IntPtr.Zero) {
+			throw new ObjectDisposedException(nameof(Analyzer));
 		}
 	}
 }
 
 /// <summary>
-/// Managed document analyzer with incremental update support.
+/// High-level facade combining a built-in <see cref="Document"/> with an incremental <see cref="Analyzer"/>.
+/// Defaults column coordinates to <see cref="ColumnUnit.Utf16CodeUnits"/> to match .NET <see cref="string"/> indexing.
 /// </summary>
 public sealed class DocumentAnalyzer : IDisposable {
-	private readonly HighlightEngine _owner;
-	private IntPtr _handle;
-	private bool _disposed;
+	private int _disposed;
 
-	internal DocumentAnalyzer(HighlightEngine owner, IntPtr handle) {
-		_owner = owner;
-		_handle = handle;
-	}
+	/// <summary>Underlying built-in document.</summary>
+	public Document Document { get; }
 
-	~DocumentAnalyzer() {
-		Dispose(false);
+	/// <summary>Underlying incremental core analyzer.</summary>
+	public Analyzer Core { get; }
+
+	internal DocumentAnalyzer(Document document, Analyzer core) {
+		Document = document;
+		Core = core;
 	}
 
 	/// <summary>
-	/// Performs full highlight analysis on the managed document.
+	/// Highlights the entire document synchronously in exact mode.
 	/// </summary>
-	/// <returns>Full document highlight result.</returns>
-	public DocumentHighlight Analyze() {
+	public HighlightResult Analyze(ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits) {
 		EnsureOpen();
-
-		IntPtr resultPtr = SweetLineNative.DocumentAnalyze(_handle);
-		if (resultPtr == IntPtr.Zero) {
-			return new DocumentHighlight();
-		}
-
-		try {
-			return BufferParser.ReadDocumentHighlight(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
-		}
+		return Core.QueryHighlight(0, Document.LineCount, columnUnit, HighlightMode.Exact);
 	}
 
 	/// <summary>
-	/// Performs highlight analysis and returns highlight slice in visible range.
+	/// Highlights a specific line range of the document.
 	/// </summary>
-	/// <param name="visibleRange">Visible line range (<c>startLine + lineCount</c>).</param>
-	/// <returns>Highlight slice for visible lines.</returns>
-	public DocumentHighlightSlice AnalyzeLineRange(LineRange visibleRange) {
+	public HighlightResult AnalyzeRange(LineRange range, ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits,
+		HighlightMode mode = HighlightMode.Exact, Budget? budget = null) {
 		EnsureOpen();
-
-		int[] packedVisibleRange = [visibleRange.StartLine, visibleRange.LineCount];
-		IntPtr resultPtr = SweetLineNative.DocumentAnalyzeLineRange(_handle, packedVisibleRange);
-		if (resultPtr == IntPtr.Zero) {
-			return new DocumentHighlightSlice();
-		}
-
-		try {
-			return BufferParser.ReadDocumentHighlightSlice(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
-		}
+		return Core.QueryHighlight(range.StartLine, range.LineCount, columnUnit, mode, budget);
 	}
 
 	/// <summary>
-	/// Performs incremental highlight analysis and returns full document result.
+	/// Patches the underlying document and returns the updated full-document highlight.
 	/// </summary>
-	/// <param name="range">Change range (line/column).</param>
-	/// <param name="newText">Replacement text.</param>
-	/// <returns>Full document highlight result.</returns>
-	public DocumentHighlight AnalyzeIncremental(TextRange range, string newText) {
-		ArgumentNullException.ThrowIfNull(newText);
+	public HighlightResult PatchAndAnalyze(TextRange range, string newText, ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits) {
 		EnsureOpen();
-
-		int[] changesRange =
-		[
-			range.Start.Line,
-			range.Start.Column,
-			range.End.Line,
-			range.End.Column
-		];
-
-		IntPtr resultPtr = SweetLineNative.DocumentAnalyzeIncremental(_handle, changesRange, newText);
-		if (resultPtr == IntPtr.Zero) {
-			return new DocumentHighlight();
-		}
-
-		try {
-			return BufferParser.ReadDocumentHighlight(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
-		}
+		LineEdit edit = Document.Patch(range, newText, columnUnit);
+		Core.ApplyEdit(edit, Budget.Unlimited);
+		return Analyze(columnUnit);
 	}
 
 	/// <summary>
-	/// Performs incremental analysis and returns highlight slice in visible range.
+	/// Patches the underlying document and returns the updated highlight for <paramref name="visibleRange"/>.
 	/// </summary>
-	/// <param name="range">Change range (line/column).</param>
-	/// <param name="newText">Replacement text.</param>
-	/// <param name="visibleRange">Visible line range (<c>startLine + lineCount</c>).</param>
-	/// <returns>Highlight slice for visible lines.</returns>
-	public DocumentHighlightSlice AnalyzeIncrementalInLineRange(TextRange range, string newText, LineRange visibleRange) {
-		ArgumentNullException.ThrowIfNull(newText);
+	public HighlightResult PatchAndAnalyzeRange(TextRange range, string newText, LineRange visibleRange,
+		ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits, HighlightMode mode = HighlightMode.Exact, Budget? budget = null) {
 		EnsureOpen();
-
-		int[] changesRange =
-		[
-			range.Start.Line,
-			range.Start.Column,
-			range.End.Line,
-			range.End.Column
-		];
-		int[] packedVisibleRange = [visibleRange.StartLine, visibleRange.LineCount];
-
-		IntPtr resultPtr = SweetLineNative.DocumentAnalyzeIncrementalInLineRange(
-			_handle,
-			changesRange,
-			newText,
-			packedVisibleRange);
-
-		if (resultPtr == IntPtr.Zero) {
-			return new DocumentHighlightSlice();
-		}
-
-		try {
-			return BufferParser.ReadDocumentHighlightSlice(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
-		}
+		LineEdit edit = Document.Patch(range, newText, columnUnit);
+		Core.ApplyEdit(edit, Budget.Unlimited);
+		return AnalyzeRange(visibleRange, columnUnit, mode, budget);
 	}
 
 	/// <summary>
-	/// Gets highlight slice from the current cached result.
+	/// Computes indent guides for the entire document.
 	/// </summary>
-	/// <param name="visibleRange">Visible line range (<c>startLine + lineCount</c>).</param>
-	/// <returns>Highlight slice for visible lines.</returns>
-	/// <remarks>
-	/// Requires a prior call to <see cref="Analyze"/> or <see cref="AnalyzeIncremental(TextRange, string)"/>.
-	/// </remarks>
-	public DocumentHighlightSlice GetHighlightSlice(LineRange visibleRange) {
-		EnsureOpen();
-
-		int[] packedVisibleRange = [visibleRange.StartLine, visibleRange.LineCount];
-		IntPtr resultPtr = SweetLineNative.DocumentGetHighlightSlice(_handle, packedVisibleRange);
-		if (resultPtr == IntPtr.Zero) {
-			return new DocumentHighlightSlice();
-		}
-
-		try {
-			return BufferParser.ReadDocumentHighlightSlice(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
-		}
-	}
-
-	/// <summary>
-	/// Performs indent guide analysis on the managed document.
-	/// </summary>
-	/// <returns>Indent guide analysis result.</returns>
 	public IndentGuideResult AnalyzeIndentGuides() {
 		EnsureOpen();
-
-		IntPtr resultPtr = SweetLineNative.DocumentAnalyzeIndentGuides(_handle);
-		if (resultPtr == IntPtr.Zero) {
-			return new IndentGuideResult();
-		}
-
-		try {
-			return BufferParser.ReadIndentGuideResult(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
-		}
+		return Core.QueryIndentGuides(0, Document.LineCount);
 	}
 
 	/// <summary>
-	/// Performs indent guide analysis for the specified visible line range.
+	/// Computes indent guides for a specific line range.
 	/// </summary>
-	/// <param name="visibleRange">Visible line range (<c>startLine + lineCount</c>).</param>
-	/// <returns>Indent guide analysis result for the specified line range.</returns>
-	public IndentGuideResult AnalyzeIndentGuidesInLineRange(LineRange visibleRange) {
+	public IndentGuideResult AnalyzeIndentGuides(LineRange range, Budget? budget = null) {
 		EnsureOpen();
-
-		int[] packedVisibleRange = [visibleRange.StartLine, visibleRange.LineCount];
-		IntPtr resultPtr = SweetLineNative.DocumentAnalyzeIndentGuidesInLineRange(_handle, packedVisibleRange);
-		if (resultPtr == IntPtr.Zero) {
-			return new IndentGuideResult();
-		}
-
-		try {
-			return BufferParser.ReadIndentGuideResult(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
-		}
+		return Core.QueryIndentGuides(range.StartLine, range.LineCount, budget);
 	}
 
 	/// <summary>
-	/// Performs bracket pair analysis on the managed document.
+	/// Computes bracket pairs for the entire document.
 	/// </summary>
-	/// <returns>Bracket pair analysis result.</returns>
-	public BracketPairResult AnalyzeBracketPairs() {
+	public BracketResult AnalyzeBracketPairs(ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits) {
 		EnsureOpen();
-
-		IntPtr resultPtr = SweetLineNative.DocumentAnalyzeBracketPairs(_handle);
-		if (resultPtr == IntPtr.Zero) {
-			return new BracketPairResult();
-		}
-
-		try {
-			return BufferParser.ReadBracketPairResult(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
-		}
+		return Core.QueryBracketPairs(0, Document.LineCount, columnUnit);
 	}
 
 	/// <summary>
-	/// Performs bracket pair analysis for the specified visible line range.
+	/// Computes bracket pairs for a specific line range.
 	/// </summary>
-	/// <param name="visibleRange">Visible line range (<c>startLine + lineCount</c>).</param>
-	/// <returns>Bracket pair analysis result for the specified line range.</returns>
-	public BracketPairResult AnalyzeBracketPairsInLineRange(LineRange visibleRange) {
+	public BracketResult AnalyzeBracketPairs(LineRange range, ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits,
+		Budget? budget = null) {
 		EnsureOpen();
-
-		int[] packedVisibleRange = [visibleRange.StartLine, visibleRange.LineCount];
-		IntPtr resultPtr = SweetLineNative.DocumentAnalyzeBracketPairsInLineRange(_handle, packedVisibleRange);
-		if (resultPtr == IntPtr.Zero) {
-			return new BracketPairResult();
-		}
-
-		try {
-			return BufferParser.ReadBracketPairResultSlice(resultPtr);
-		} finally {
-			SweetLineNative.FreeBuffer(resultPtr);
-		}
+		return Core.QueryBracketPairs(range.StartLine, range.LineCount, columnUnit, budget);
 	}
 
 	/// <summary>
-	/// Closes and releases the native analyzer handle.
+	/// Finds the matching partner bracket at <c>(line, column)</c>.
 	/// </summary>
-	public void Close() {
-		Dispose();
+	public BracketMatch? FindMatchingBracket(uint line, uint column, ColumnUnit columnUnit = ColumnUnit.Utf16CodeUnits,
+		Budget? budget = null) {
+		EnsureOpen();
+		return Core.FindMatchingBracket(line, column, columnUnit, budget);
 	}
 
 	/// <summary>
-	/// Releases native resources associated with this analyzer.
+	/// Closes and releases the underlying analyzer (does not dispose <see cref="Document"/>).
+	/// </summary>
+	public void Close() => Dispose();
+
+	/// <summary>
+	/// Releases native resources owned by <see cref="Core"/> (does not dispose <see cref="Document"/>).
 	/// </summary>
 	public void Dispose() {
-		Dispose(true);
-		GC.SuppressFinalize(this);
-	}
-
-	private void Dispose(bool disposing) {
-		if (_disposed) {
+		if (Interlocked.Exchange(ref _disposed, 1) != 0) {
 			return;
 		}
 
-		_disposed = true;
-		if (_handle != IntPtr.Zero) {
-			IntPtr handle = _handle;
-			_handle = IntPtr.Zero;
-			try {
-				int error = SweetLineNative.FreeDocumentAnalyzer(handle);
-				if (disposing) {
-					SweetLineNative.ThrowIfError(error, "free document analyzer");
-				}
-			} catch when (!disposing) {
-				// Do not allow finalizer path to throw.
-			}
-		}
+		Core.Dispose();
 	}
 
 	private void EnsureOpen() {
-		if (_disposed) {
+		if (Volatile.Read(ref _disposed) != 0) {
 			throw new ObjectDisposedException(nameof(DocumentAnalyzer));
-		}
-
-		if (_owner.IsDisposed) {
-			throw new InvalidOperationException("HighlightEngine has already been disposed.");
-		}
-
-		if (_handle == IntPtr.Zero) {
-			throw new InvalidOperationException("Analyzer handle is invalid.");
 		}
 	}
 }
 
 /// <summary>
-/// Parses <c>int32_t*</c> buffers returned by SweetLine C API.
+/// Native callback bridge adapting <see cref="ILineSource"/> to <c>sl_line_source_t</c>.
 /// </summary>
+internal sealed class LineSourceBridge : IDisposable {
+	private static readonly SweetLineNative.SlLineCountCallback s_lineCountCallback = HandleLineCount;
+	private static readonly SweetLineNative.SlReadLineCallback s_readLineCallback = HandleReadLine;
+	private static readonly IntPtr s_lineCountPtr = Marshal.GetFunctionPointerForDelegate(s_lineCountCallback);
+	private static readonly IntPtr s_readLinePtr = Marshal.GetFunctionPointerForDelegate(s_readLineCallback);
+
+	private readonly ILineSource _source;
+	private GCHandle _selfHandle;
+	private byte[] _utf8Buffer;
+	private IntPtr _utf8BufferPtr;
+	private int _disposed;
+
+	internal LineSourceBridge(ILineSource source) {
+		_source = source;
+		_utf8Buffer = GC.AllocateArray<byte>(256, pinned: true);
+		_utf8BufferPtr = Marshal.UnsafeAddrOfPinnedArrayElement(_utf8Buffer, 0);
+		_selfHandle = GCHandle.Alloc(this);
+	}
+
+	internal SweetLineNative.SlLineSource ToNative() {
+		return new SweetLineNative.SlLineSource {
+			UserData = GCHandle.ToIntPtr(_selfHandle),
+			LineCount = s_lineCountPtr,
+			ReadLine = s_readLinePtr
+		};
+	}
+
+	public void Dispose() {
+		if (Interlocked.Exchange(ref _disposed, 1) != 0) {
+			return;
+		}
+
+		if (_selfHandle.IsAllocated) {
+			_selfHandle.Free();
+		}
+
+		_utf8Buffer = [];
+		_utf8BufferPtr = IntPtr.Zero;
+	}
+
+	private bool ReadLineCore(uint line, out IntPtr outPtr, out nuint outLen) {
+		string? text = _source.ReadLine(line);
+		if (text is null) {
+			outPtr = IntPtr.Zero;
+			outLen = 0;
+			return false;
+		}
+
+		if (text.Length == 0) {
+			outPtr = IntPtr.Zero;
+			outLen = 0;
+			return true;
+		}
+
+		int byteCount = Encoding.UTF8.GetByteCount(text);
+		if (byteCount > _utf8Buffer.Length) {
+			int newCapacity = Math.Max(byteCount, _utf8Buffer.Length <= int.MaxValue / 2 ? _utf8Buffer.Length * 2 : byteCount);
+			_utf8Buffer = GC.AllocateArray<byte>(newCapacity, pinned: true);
+			_utf8BufferPtr = Marshal.UnsafeAddrOfPinnedArrayElement(_utf8Buffer, 0);
+		}
+
+		Encoding.UTF8.GetBytes(text, 0, text.Length, _utf8Buffer, 0);
+		outPtr = _utf8BufferPtr;
+		outLen = (nuint)byteCount;
+		return true;
+	}
+
+	private static uint HandleLineCount(IntPtr userData) {
+		if (userData == IntPtr.Zero) {
+			return 0;
+		}
+
+		try {
+			GCHandle handle = GCHandle.FromIntPtr(userData);
+			return handle.Target is LineSourceBridge bridge ? bridge._source.LineCount : 0;
+		} catch {
+			return 0;
+		}
+	}
+
+	private static bool HandleReadLine(IntPtr userData, uint line, out IntPtr outPtr, out nuint outLen) {
+		outPtr = IntPtr.Zero;
+		outLen = 0;
+		if (userData == IntPtr.Zero) {
+			return false;
+		}
+
+		try {
+			GCHandle handle = GCHandle.FromIntPtr(userData);
+			if (handle.Target is not LineSourceBridge bridge) {
+				return false;
+			}
+
+			return bridge.ReadLineCore(line, out outPtr, out outLen);
+		} catch {
+			outPtr = IntPtr.Zero;
+			outLen = 0;
+			return false;
+		}
+	}
+}
+
+internal static class Utf8Helper {
+	internal static byte[]? Encode(string text, out nuint length) {
+		if (text.Length == 0) {
+			length = 0;
+			return null;
+		}
+
+		byte[] bytes = Encoding.UTF8.GetBytes(text);
+		length = (nuint)bytes.Length;
+		return bytes;
+	}
+}
+
 internal static class BufferParser {
-	/// <summary>
-	/// Parses full document highlight from native buffer.
-	/// </summary>
-	/// <remarks>
-	/// Layout:
-	/// <code>
-	/// buffer[0] = flags
-	/// buffer[1] = stride
-	/// buffer[2] = lineCount
-	/// followed by lineCount line entries:
-	/// lineEntry[0] = spanCount of current line
-	/// followed by spanCount * stride int32 fields
-	/// </code>
-	/// </remarks>
-	internal static DocumentHighlight ReadDocumentHighlight(IntPtr bufferPtr) {
-		DocumentHighlight highlight = new();
-		if (bufferPtr == IntPtr.Zero) {
-			return highlight;
-		}
+	internal static HighlightResult BuildHighlightResult(in SweetLineNative.SlHighlightOut outBuf,
+		SweetLineNative.SlLineEntry[] lineScratch, SweetLineNative.SlToken[] tokenScratch, ColumnUnit columnUnit) {
+		int lineCount = (int)outBuf.LinesCount;
+		int tokenCount = (int)outBuf.TokensCount;
 
-		int flags = ReadInt(bufferPtr, 0);
-		int stride = Math.Max(ReadInt(bufferPtr, 1), 0);
-		int lineCount = Math.Max(ReadInt(bufferPtr, 2), 0);
-		bool hasStartIndex = FlagsHasStartIndex(flags);
-		bool inlineStyle = FlagsUsesInlineStyle(flags);
-		if (!IsValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-			return highlight;
-		}
-
-		int index = 3;
-		for (int line = 0; line < lineCount; line++) {
-			LineHighlight lineHighlight = new();
-			highlight.Lines.Add(lineHighlight);
-			int spanCount = Math.Max(ReadInt(bufferPtr, index++), 0);
-			for (int i = 0; i < spanCount; i++) {
-				int startColumn = ReadInt(bufferPtr, index++);
-				int length = ReadInt(bufferPtr, index++);
-				int startIndex = hasStartIndex ? ReadInt(bufferPtr, index++) : 0;
-				int endColumn = startColumn + length;
-				int endIndex = hasStartIndex ? startIndex + length : 0;
-				TextRange range = new(
-					new TextPosition(line, startColumn, startIndex),
-					new TextPosition(line, endColumn, endIndex));
-				if (inlineStyle) {
-					int foreground = ReadInt(bufferPtr, index++);
-					int background = ReadInt(bufferPtr, index++);
-					int fontAttributes = ReadInt(bufferPtr, index++);
-					lineHighlight.Spans.Add(new TokenSpan(range, new InlineStyle(foreground, background, fontAttributes)));
-				} else {
-					int styleId = ReadInt(bufferPtr, index++);
-					lineHighlight.Spans.Add(new TokenSpan(range, styleId));
-				}
-			}
-		}
-
-		return highlight;
-	}
-
-	/// <summary>
-	/// Parses document highlight slice from native buffer.
-	/// </summary>
-	/// <remarks>
-	/// Layout:
-	/// <code>
-	/// buffer[0] = flags
-	/// buffer[1] = stride
-	/// buffer[2] = startLine
-	/// buffer[3] = totalLineCount
-	/// buffer[4] = lineCount
-	/// followed by lineCount line entries:
-	/// lineEntry[0] = spanCount of current line
-	/// followed by spanCount * stride int32 fields
-	/// </code>
-	/// </remarks>
-	internal static DocumentHighlightSlice ReadDocumentHighlightSlice(IntPtr bufferPtr) {
-		if (bufferPtr == IntPtr.Zero) {
-			return new DocumentHighlightSlice();
-		}
-
-		int flags = ReadInt(bufferPtr, 0);
-		int stride = Math.Max(ReadInt(bufferPtr, 1), 0);
-		int startLine = ReadInt(bufferPtr, 2);
-		int totalLineCount = ReadInt(bufferPtr, 3);
-		int lineCount = Math.Max(ReadInt(bufferPtr, 4), 0);
-		bool hasStartIndex = FlagsHasStartIndex(flags);
-		bool inlineStyle = FlagsUsesInlineStyle(flags);
-		if (!IsValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-			return new DocumentHighlightSlice(startLine, totalLineCount, []);
-		}
-
-		List<LineHighlight> lines = new(lineCount);
+		LineEntry[] lines = lineCount == 0 ? [] : new LineEntry[lineCount];
 		for (int i = 0; i < lineCount; i++) {
-			lines.Add(new LineHighlight());
+			SweetLineNative.SlLineEntry raw = lineScratch[i];
+			lines[i] = new LineEntry(raw.TokenOffset, raw.TokenCount, raw.EndState, raw.Flags);
 		}
 
-		int index = 5;
-		for (int i = 0; i < lineCount; i++) {
-			LineHighlight lineHighlight = lines[i];
-			int line = startLine + i;
-			int spanCount = Math.Max(ReadInt(bufferPtr, index++), 0);
-			for (int s = 0; s < spanCount; s++) {
-				int startColumn = ReadInt(bufferPtr, index++);
-				int length = ReadInt(bufferPtr, index++);
-				int startIndex = hasStartIndex ? ReadInt(bufferPtr, index++) : 0;
-				int endColumn = startColumn + length;
-				int endIndex = hasStartIndex ? startIndex + length : 0;
-				TextRange range = new(
-					new TextPosition(line, startColumn, startIndex),
-					new TextPosition(line, endColumn, endIndex));
-				if (inlineStyle) {
-					int foreground = ReadInt(bufferPtr, index++);
-					int background = ReadInt(bufferPtr, index++);
-					int fontAttributes = ReadInt(bufferPtr, index++);
-					lineHighlight.Spans.Add(new TokenSpan(range, new InlineStyle(foreground, background, fontAttributes)));
-				} else {
-					int styleId = ReadInt(bufferPtr, index++);
-					lineHighlight.Spans.Add(new TokenSpan(range, styleId));
-				}
-			}
-		}
+		Token[] tokens = tokenCount == 0
+			? []
+			: MemoryMarshal.Cast<SweetLineNative.SlToken, Token>(tokenScratch.AsSpan(0, tokenCount)).ToArray();
 
-		return new DocumentHighlightSlice(startLine, totalLineCount, lines);
+		return new HighlightResult(
+			outBuf.StartLine,
+			outBuf.TotalLineCount,
+			outBuf.ExactFrontierLine,
+			columnUnit,
+			outBuf.Status,
+			outBuf.IsApproximate,
+			lines,
+			tokens);
 	}
 
-	/// <summary>
-	/// Parses single-line analysis result from native buffer.
-	/// </summary>
-	/// <remarks>
-	/// Layout:
-	/// <code>
-	/// buffer[0] = flags
-	/// buffer[1] = stride
-	/// buffer[2] = spanCount
-	/// buffer[3] = endState
-	/// buffer[4] = charCount
-	/// followed by spanCount * stride int32 fields
-	/// </code>
-	/// </remarks>
-	internal static LineAnalyzeResult ReadLineAnalyzeResult(IntPtr bufferPtr) {
-		return ReadLineAnalyzeResult(bufferPtr, 0);
-	}
-
-	internal static LineAnalyzeResult ReadLineAnalyzeResult(IntPtr bufferPtr, int lineNumber) {
-		if (bufferPtr == IntPtr.Zero) {
-			return new LineAnalyzeResult(new LineHighlight(), 0, 0);
+	internal static IndentGuideResult ParseIndentGuides(ReadOnlySpan<int> data) {
+		if (data.Length < 4) {
+			return IndentGuideResult.Empty();
 		}
 
-		int flags = ReadInt(bufferPtr, 0);
-		int stride = Math.Max(ReadInt(bufferPtr, 1), 0);
-		int spanCount = Math.Max(ReadInt(bufferPtr, 2), 0);
-		int endState = ReadInt(bufferPtr, 3);
-		int charCount = ReadInt(bufferPtr, 4);
-		bool hasStartIndex = FlagsHasStartIndex(flags);
-		bool inlineStyle = FlagsUsesInlineStyle(flags);
-		if (!IsValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-			return new LineAnalyzeResult(new LineHighlight(), endState, charCount);
-		}
+		int guideCount = Math.Max(data[0], 0);
+		int lineStateCount = Math.Max(data[1], 0);
+		uint startLine = (uint)Math.Max(data[2], 0);
+		uint totalLineCount = (uint)Math.Max(data[3], 0);
 
-		LineHighlight lineHighlight = new();
-		int index = 5;
-		for (int i = 0; i < spanCount; i++) {
-			int startColumn = ReadInt(bufferPtr, index++);
-			int length = ReadInt(bufferPtr, index++);
-			int startIndex = hasStartIndex ? ReadInt(bufferPtr, index++) : 0;
-			int endColumn = startColumn + length;
-			int endIndex = hasStartIndex ? startIndex + length : 0;
-			TextRange range = new(
-				new TextPosition(lineNumber, startColumn, startIndex),
-				new TextPosition(lineNumber, endColumn, endIndex));
-			if (inlineStyle) {
-				int foreground = ReadInt(bufferPtr, index++);
-				int background = ReadInt(bufferPtr, index++);
-				int fontAttributes = ReadInt(bufferPtr, index++);
-				lineHighlight.Spans.Add(new TokenSpan(range, new InlineStyle(foreground, background, fontAttributes)));
-			} else {
-				int styleId = ReadInt(bufferPtr, index++);
-				lineHighlight.Spans.Add(new TokenSpan(range, styleId));
-			}
-		}
-
-		return new LineAnalyzeResult(lineHighlight, endState, charCount);
-	}
-
-	/// <summary>
-	/// Parses indent guide analysis result from native buffer.
-	/// </summary>
-	/// <remarks>
-	/// Layout:
-	/// <code>
-	/// buffer[0] = startLine
-	/// buffer[1] = lineStateCount
-	/// buffer[2] = guideCount
-	/// followed by guide data and line-state data
-	/// </code>
-	/// </remarks>
-	internal static IndentGuideResult ReadIndentGuideResult(IntPtr bufferPtr) {
-		IndentGuideResult result = new();
-		if (bufferPtr == IntPtr.Zero) {
-			return result;
-		}
-
-		result.StartLine = ReadInt(bufferPtr, 0);
-		int lineStateCount = Math.Max(ReadInt(bufferPtr, 1), 0);
-		int guideCount = Math.Max(ReadInt(bufferPtr, 2), 0);
-
-		int index = 3;
+		int offset = 4;
+		IndentGuideLine[] guides = guideCount == 0 ? [] : new IndentGuideLine[guideCount];
 		for (int i = 0; i < guideCount; i++) {
-			int column = ReadInt(bufferPtr, index++);
-			int startLine = ReadInt(bufferPtr, index++);
-			int endLine = ReadInt(bufferPtr, index++);
-			int flags = ReadInt(bufferPtr, index++);
-			bool continuesBefore = (flags & 1) != 0;
-			bool continuesAfter = (flags & (1 << 1)) != 0;
-			int branchCount = Math.Max(ReadInt(bufferPtr, index++), 0);
-
-			IndentGuideLine line = new(column, startLine, endLine, continuesBefore, continuesAfter);
-			for (int j = 0; j < branchCount; j++) {
-				int branchLine = ReadInt(bufferPtr, index++);
-				int branchColumn = ReadInt(bufferPtr, index++);
-				line.Branches.Add(new IndentGuideLine.BranchPoint(branchLine, branchColumn));
+			if (offset + 8 > data.Length) {
+				guides = guides[..i];
+				break;
 			}
 
-			result.GuideLines.Add(line);
+			int column = data[offset++];
+			int guideStartLine = data[offset++];
+			int guideEndLine = data[offset++];
+			int nestingLevel = data[offset++];
+			int scopeRuleId = data[offset++];
+			bool continuesBefore = data[offset++] != 0;
+			bool continuesAfter = data[offset++] != 0;
+			int branchCount = Math.Max(data[offset++], 0);
+
+			BranchPoint[] branches = branchCount == 0 ? [] : new BranchPoint[branchCount];
+			for (int b = 0; b < branchCount; b++) {
+				if (offset + 2 > data.Length) {
+					branches = branches[..b];
+					break;
+				}
+
+				int branchLine = data[offset++];
+				int branchColumn = data[offset++];
+				branches[b] = new BranchPoint(branchLine, branchColumn);
+			}
+
+			guides[i] = new IndentGuideLine(column, guideStartLine, guideEndLine, nestingLevel, scopeRuleId,
+				continuesBefore, continuesAfter, branches);
 		}
 
+		LineScopeState[] lineStates = lineStateCount == 0 ? [] : new LineScopeState[lineStateCount];
 		for (int i = 0; i < lineStateCount; i++) {
-			int nestingLevel = ReadInt(bufferPtr, index++);
-			int scopeState = ReadInt(bufferPtr, index++);
-			int scopeColumn = ReadInt(bufferPtr, index++);
-			int indentLevel = ReadInt(bufferPtr, index++);
-			result.LineStates.Add(new LineScopeState(nestingLevel, scopeState, scopeColumn, indentLevel));
-		}
-
-		return result;
-	}
-
-	internal static BracketPairResult ReadBracketPairResult(IntPtr bufferPtr) {
-		if (bufferPtr == IntPtr.Zero) {
-			return new BracketPairResult();
-		}
-
-		int flags = ReadInt(bufferPtr, 0);
-		int stride = Math.Max(ReadInt(bufferPtr, 1), 0);
-		int lineCount = Math.Max(ReadInt(bufferPtr, 2), 0);
-		bool hasStartIndex = FlagsHasStartIndex(flags);
-		if (!IsValidBracketTokenStride(stride, hasStartIndex)) {
-			return new BracketPairResult();
-		}
-
-		List<LineBracketPairs> lines = ReadBracketLines(bufferPtr, 3, 0, lineCount, hasStartIndex);
-		return new BracketPairResult(0, lineCount, lines);
-	}
-
-	internal static BracketPairResult ReadBracketPairResultSlice(IntPtr bufferPtr) {
-		if (bufferPtr == IntPtr.Zero) {
-			return new BracketPairResult();
-		}
-
-		int flags = ReadInt(bufferPtr, 0);
-		int stride = Math.Max(ReadInt(bufferPtr, 1), 0);
-		int startLine = ReadInt(bufferPtr, 2);
-		int totalLineCount = ReadInt(bufferPtr, 3);
-		int lineCount = Math.Max(ReadInt(bufferPtr, 4), 0);
-		bool hasStartIndex = FlagsHasStartIndex(flags);
-		if (!IsValidBracketTokenStride(stride, hasStartIndex)) {
-			return new BracketPairResult(startLine, totalLineCount);
-		}
-
-		List<LineBracketPairs> lines = ReadBracketLines(bufferPtr, 5, startLine, lineCount, hasStartIndex);
-		return new BracketPairResult(startLine, totalLineCount, lines);
-	}
-
-	private static int ReadInt(IntPtr bufferPtr, int index) {
-		return Marshal.ReadInt32(bufferPtr, index * sizeof(int));
-	}
-
-	private static List<LineBracketPairs> ReadBracketLines(
-		IntPtr bufferPtr,
-		int startIndex,
-		int startLine,
-		int lineCount,
-		bool hasStartIndex) {
-		List<LineBracketPairs> lines = new(lineCount);
-		for (int i = 0; i < lineCount; i++) {
-			lines.Add(new LineBracketPairs());
-		}
-
-		int index = startIndex;
-		for (int i = 0; i < lineCount; i++) {
-			int line = startLine + i;
-			int tokenCount = Math.Max(ReadInt(bufferPtr, index++), 0);
-			for (int t = 0; t < tokenCount; t++) {
-				int column = ReadInt(bufferPtr, index++);
-				int length = ReadInt(bufferPtr, index++);
-				int tokenStartIndex = hasStartIndex ? ReadInt(bufferPtr, index++) : 0;
-				int depth = ReadInt(bufferPtr, index++);
-				int kind = ReadInt(bufferPtr, index++);
-				int matchState = ReadInt(bufferPtr, index++);
-				int partnerLine = ReadInt(bufferPtr, index++);
-				int partnerColumn = ReadInt(bufferPtr, index++);
-				int partnerLength = ReadInt(bufferPtr, index++);
-				int partnerStartIndex = hasStartIndex ? ReadInt(bufferPtr, index++) : 0;
-
-				TextRange range = new(
-					new TextPosition(line, column, tokenStartIndex),
-					new TextPosition(line, column + length, hasStartIndex ? tokenStartIndex + length : 0));
-				TextRange? partnerRange = partnerLine >= 0 && partnerColumn >= 0 && partnerLength >= 0
-					? new TextRange(
-						new TextPosition(partnerLine, partnerColumn, partnerStartIndex),
-						new TextPosition(partnerLine, partnerColumn + partnerLength, hasStartIndex ? partnerStartIndex + partnerLength : 0))
-					: null;
-				lines[i].Tokens.Add(new BracketToken(
-					range,
-					depth,
-					(BracketTokenKind)kind,
-					(BracketMatchState)matchState,
-					partnerRange));
+			if (offset + 4 > data.Length) {
+				lineStates = lineStates[..i];
+				break;
 			}
+
+			int nestingLevel = data[offset++];
+			ScopeState scopeState = (ScopeState)data[offset++];
+			int scopeColumn = data[offset++];
+			int indentLevel = data[offset++];
+			lineStates[i] = new LineScopeState(nestingLevel, scopeState, scopeColumn, indentLevel);
 		}
-		return lines;
+
+		return new IndentGuideResult(startLine, totalLineCount, guides, lineStates);
 	}
 
-	private static bool IsValidSpanStride(int stride, bool hasStartIndex, bool inlineStyle) {
-		int expected = 2 + (hasStartIndex ? 1 : 0) + (inlineStyle ? 3 : 1);
-		return stride == expected;
-	}
+	internal static BracketResult ParseBracketPairs(ReadOnlySpan<int> data) {
+		if (data.Length < 4) {
+			return BracketResult.Empty();
+		}
 
-	private static bool IsValidBracketTokenStride(int stride, bool hasStartIndex) {
-		int expected = 8 + (hasStartIndex ? 2 : 0);
-		return stride == expected;
-	}
+		uint startLine = (uint)Math.Max(data[0], 0);
+		uint totalLineCount = (uint)Math.Max(data[1], 0);
+		int visibleLineCount = Math.Max(data[2], 0);
+		int tokenStride = data[3];
+		if (tokenStride < 8 || visibleLineCount == 0) {
+			return new BracketResult(startLine, totalLineCount, []);
+		}
 
-	private static bool FlagsUsesInlineStyle(int flags) {
-		return (flags & (1 << 1)) != 0;
-	}
+		int offset = 4;
+		LineBrackets[] lines = new LineBrackets[visibleLineCount];
+		for (int i = 0; i < visibleLineCount; i++) {
+			if (offset >= data.Length) {
+				lines[i] = new LineBrackets();
+				continue;
+			}
 
-	private static bool FlagsHasStartIndex(int flags) {
-		return (flags & 1) != 0;
+			uint line = startLine + (uint)i;
+			int tokenCount = Math.Max(data[offset++], 0);
+			BracketToken[] tokens = tokenCount == 0 ? [] : new BracketToken[tokenCount];
+			for (int t = 0; t < tokenCount; t++) {
+				if (offset + tokenStride > data.Length) {
+					tokens = tokens[..t];
+					break;
+				}
+
+				int startCol = data[offset];
+				int endCol = data[offset + 1];
+				int depth = data[offset + 2];
+				BracketKind kind = (BracketKind)data[offset + 3];
+				BracketMatchState state = (BracketMatchState)data[offset + 4];
+				int partnerLine = data[offset + 5];
+				int partnerStartCol = data[offset + 6];
+				int partnerEndCol = data[offset + 7];
+				offset += tokenStride;
+
+				TextRange range = new(new Position(line, (uint)Math.Max(startCol, 0)),
+					new Position(line, (uint)Math.Max(endCol, 0)));
+				TextRange? partnerRange = state == BracketMatchState.Matched && partnerLine >= 0 && partnerStartCol >= 0 && partnerEndCol >= 0
+					? new TextRange(new Position((uint)partnerLine, (uint)partnerStartCol), new Position((uint)partnerLine, (uint)partnerEndCol))
+					: null;
+				tokens[t] = new BracketToken(range, partnerRange, depth, kind, state);
+			}
+
+			lines[i] = new LineBrackets(tokens);
+		}
+
+		return new BracketResult(startLine, totalLineCount, lines);
 	}
 }

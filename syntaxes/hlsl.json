@@ -6,31 +6,132 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
-  "fragments": {
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
+  "keywords": {
+    "keyword": [
+      "break", "case", "continue", "default", "do", "else", "for", "if", "return", "switch",
+      "while", "struct", "discard", "clip"
     ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ]
+    "keyword2": {
+      "style": "keyword",
+      "words": [
+        "const", "static", "inline", "in", "out", "inout", "extern", "uniform", "volatile",
+        "shared", "groupshared", "precise", "nointerpolation", "linear", "centroid", "sample",
+        "row_major", "column_major", "pack_matrix", "flatten", "branch", "loop", "unroll",
+        "fastopt", "allow_uav_condition", "domain", "partitioning", "outputtopology",
+        "outputcontrolpoints", "patchconstantfunc", "maxvertexcount", "maxtessfactor",
+        "instance", "earlydepthstencil"
+      ]
+    },
+    "builtin": [
+      "void", "bool", "int", "uint", "dword", "half", "float", "double", "min10float",
+      "min16float", "min12int", "min16int", "min16uint", "int64_t", "uint64_t"
+    ],
+    "builtin2": {
+      "style": "builtin",
+      "words": [
+        "Texture1D", "Texture1DArray", "Texture1DMS", "Texture1DMSArray", "Texture2D",
+        "Texture2DArray", "Texture2DMS", "Texture2DMSArray", "Texture3D", "TextureCube",
+        "TextureCubeArray", "RWTexture1D", "RWTexture1DArray", "RWTexture2D", "RWTexture2DArray",
+        "RWTexture2DMS", "RWTexture2DMSArray", "RWTexture3D", "RasterizerOrderedTexture1D",
+        "RasterizerOrderedTexture1DArray", "RasterizerOrderedTexture2D",
+        "RasterizerOrderedTexture2DArray", "RasterizerOrderedTexture3D"
+      ]
+    },
+    "builtin3": {
+      "style": "builtin",
+      "words": [
+        "Buffer", "StructuredBuffer", "AppendStructuredBuffer", "ConsumeStructuredBuffer",
+        "ByteAddressBuffer", "RWBuffer", "RWStructuredBuffer", "RWByteAddressBuffer",
+        "RasterizerOrderedBuffer", "RasterizerOrderedStructuredBuffer",
+        "RasterizerOrderedByteAddressBuffer", "ConstantBuffer"
+      ]
+    },
+    "builtin4": {
+      "style": "builtin",
+      "words": [
+        "PointStream", "LineStream", "TriangleStream", "InputPatch", "OutputPatch",
+        "RaytracingAccelerationStructure"
+      ]
+    },
+    "builtin5": {
+      "style": "builtin",
+      "words": [
+        "sampler", "sampler1D", "sampler2D", "sampler3D", "samplerCUBE", "SamplerState",
+        "SamplerComparisonState"
+      ]
+    },
+    "keyword3": {
+      "style": "keyword",
+      "words": ["cbuffer", "tbuffer", "technique", "technique10", "technique11", "pass"]
+    },
+    "method": [
+      "abs", "acos", "all", "any", "asin", "atan", "atan2", "ceil", "clamp", "clip", "cos",
+      "cosh", "cross", "ddx", "ddx_coarse", "ddx_fine", "ddy", "ddy_coarse", "ddy_fine",
+      "degrees", "determinant", "distance", "dot", "dst", "exp", "exp2", "faceforward",
+      "firstbithigh", "firstbitlow", "floor", "fma", "fmod", "frac", "frexp", "fwidth",
+      "isfinite", "isinf", "isnan", "ldexp", "length", "lerp", "lit", "log", "log10", "log2",
+      "mad", "max", "min", "modf", "msad4", "mul", "normalize", "pow", "radians", "rcp",
+      "reflect", "refract", "reversebits", "round", "rsqrt", "saturate", "sign", "sin", "sincos",
+      "smoothstep", "sqrt", "step", "tan", "tanh", "transpose", "trunc", "countbits",
+      "EvaluateAttributeAtCentroid", "EvaluateAttributeAtSample", "EvaluateAttributeSnapped",
+      "Process2DQuadTessFactorsAvg", "Process2DQuadTessFactorsMax",
+      "Process2DQuadTessFactorsMin", "ProcessIsolineTessFactors", "ProcessQuadTessFactorsAvg",
+      "ProcessQuadTessFactorsMax", "ProcessQuadTessFactorsMin", "ProcessTriTessFactorsAvg",
+      "ProcessTriTessFactorsMax", "ProcessTriTessFactorsMin"
+    ],
+    "method2": {
+      "style": "method",
+      "words": [
+        "InterlockedAdd", "InterlockedAnd", "InterlockedCompareExchange",
+        "InterlockedCompareStore", "InterlockedExchange", "InterlockedMax", "InterlockedMin",
+        "InterlockedOr", "InterlockedXor", "AllMemoryBarrier", "AllMemoryBarrierWithGroupSync",
+        "DeviceMemoryBarrier", "DeviceMemoryBarrierWithGroupSync", "GroupMemoryBarrier",
+        "GroupMemoryBarrierWithGroupSync"
+      ]
+    },
+    "method3": {
+      "style": "method",
+      "words": [
+        "CalculateLevelOfDetail", "CalculateLevelOfDetailUnclamped", "Gather", "GatherRed",
+        "GatherGreen", "GatherBlue", "GatherAlpha", "GetDimensions", "GetSamplePosition", "Load",
+        "Sample", "SampleBias", "SampleCmp", "SampleCmpLevelZero", "SampleGrad", "SampleLevel",
+        "Append", "Consume", "IncrementCounter", "DecrementCounter", "RestartStrip"
+      ]
+    },
+    "builtin6": {
+      "style": "builtin",
+      "words": ["true", "false", "NULL"]
+    }
   },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment"
+    }
+  ],
   "states": {
     "default": [
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "(?m)^[ \\t]*(#)([ \\t]*)(include)\\b(\\s*)(<[^>]+>|\"(?:[^\"\\\\]|\\\\.)*\")",
@@ -69,16 +170,7 @@
         "styles": [1, "keyword", 2, "punctuation", 3, "class"]
       },
       {
-        "pattern": "\\b(break|case|continue|default|do|else|for|if|return|switch|while|struct|discard|clip)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(const|static|inline|in|out|inout|extern|uniform|volatile|shared|groupshared|precise|nointerpolation|linear|centroid|sample|row_major|column_major|pack_matrix|flatten|branch|loop|unroll|fastopt|allow_uav_condition|domain|partitioning|outputtopology|outputcontrolpoints|patchconstantfunc|maxvertexcount|maxtessfactor|instance|earlydepthstencil)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(void|bool|int|uint|dword|half|float|double|min10float|min16float|min12int|min16int|min16uint|int64_t|uint64_t)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["keyword", "keyword2", "builtin"]
       },
       {
         "pattern": "\\b(bool[1-4]|int[1-4]|uint[1-4]|dword[1-4]|half[1-4]|float[1-4]|double[1-4]|min16float[1-4]|min12int[1-4]|min16int[1-4]|min16uint[1-4])\\b",
@@ -89,20 +181,7 @@
         "styles": [1, "builtin"]
       },
       {
-        "pattern": "\\b(Texture1D|Texture1DArray|Texture1DMS|Texture1DMSArray|Texture2D|Texture2DArray|Texture2DMS|Texture2DMSArray|Texture3D|TextureCube|TextureCubeArray|RWTexture1D|RWTexture1DArray|RWTexture2D|RWTexture2DArray|RWTexture2DMS|RWTexture2DMSArray|RWTexture3D|RasterizerOrderedTexture1D|RasterizerOrderedTexture1DArray|RasterizerOrderedTexture2D|RasterizerOrderedTexture2DArray|RasterizerOrderedTexture3D)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(Buffer|StructuredBuffer|AppendStructuredBuffer|ConsumeStructuredBuffer|ByteAddressBuffer|RWBuffer|RWStructuredBuffer|RWByteAddressBuffer|RasterizerOrderedBuffer|RasterizerOrderedStructuredBuffer|RasterizerOrderedByteAddressBuffer|ConstantBuffer)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(PointStream|LineStream|TriangleStream|InputPatch|OutputPatch|RaytracingAccelerationStructure)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(sampler|sampler1D|sampler2D|sampler3D|samplerCUBE|SamplerState|SamplerComparisonState)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["builtin2", "builtin3", "builtin4", "builtin5"]
       },
       {
         "pattern": "\\b([A-Z][A-Za-z0-9_]*)\\b([ \\t]+)(${identifier})([ \\t]*)(\\()",
@@ -113,8 +192,7 @@
         "styles": [1, "class", 2, "punctuation", 3, "variable"]
       },
       {
-        "pattern": "\\b(cbuffer|tbuffer|technique|technique10|technique11|pass)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "keyword3"
       },
       {
         "pattern": "\\b(register|packoffset)\\b(\\s*)(\\()([A-Za-z][A-Za-z0-9_]*(?:\\.[xyzwrgba]+)?)(\\s*)(\\))",
@@ -145,20 +223,7 @@
         "styles": [1, "punctuation", 2, "property"]
       },
       {
-        "pattern": "\\b(abs|acos|all|any|asin|atan|atan2|ceil|clamp|clip|cos|cosh|cross|ddx|ddx_coarse|ddx_fine|ddy|ddy_coarse|ddy_fine|degrees|determinant|distance|dot|dst|exp|exp2|faceforward|firstbithigh|firstbitlow|floor|fma|fmod|frac|frexp|fwidth|isfinite|isinf|isnan|ldexp|length|lerp|lit|log|log10|log2|mad|max|min|modf|msad4|mul|normalize|pow|radians|rcp|reflect|refract|reversebits|round|rsqrt|saturate|sign|sin|sincos|smoothstep|sqrt|step|tan|tanh|transpose|trunc|countbits|EvaluateAttributeAtCentroid|EvaluateAttributeAtSample|EvaluateAttributeSnapped|Process2DQuadTessFactorsAvg|Process2DQuadTessFactorsMax|Process2DQuadTessFactorsMin|ProcessIsolineTessFactors|ProcessQuadTessFactorsAvg|ProcessQuadTessFactorsMax|ProcessQuadTessFactorsMin|ProcessTriTessFactorsAvg|ProcessTriTessFactorsMax|ProcessTriTessFactorsMin)\\b",
-        "styles": [1, "method"]
-      },
-      {
-        "pattern": "\\b(InterlockedAdd|InterlockedAnd|InterlockedCompareExchange|InterlockedCompareStore|InterlockedExchange|InterlockedMax|InterlockedMin|InterlockedOr|InterlockedXor|AllMemoryBarrier|AllMemoryBarrierWithGroupSync|DeviceMemoryBarrier|DeviceMemoryBarrierWithGroupSync|GroupMemoryBarrier|GroupMemoryBarrierWithGroupSync)\\b",
-        "styles": [1, "method"]
-      },
-      {
-        "pattern": "\\b(CalculateLevelOfDetail|CalculateLevelOfDetailUnclamped|Gather|GatherRed|GatherGreen|GatherBlue|GatherAlpha|GetDimensions|GetSamplePosition|Load|Sample|SampleBias|SampleCmp|SampleCmpLevelZero|SampleGrad|SampleLevel|Append|Consume|IncrementCounter|DecrementCounter|RestartStrip)\\b",
-        "styles": [1, "method"]
-      },
-      {
-        "pattern": "\\b(true|false|NULL)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["method", "method2", "method3", "builtin6"]
       },
       {
         "pattern": "(${identifier})(\\()",
@@ -181,7 +246,7 @@
         "style": "number"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "\\b${identifier}\\b",
@@ -195,40 +260,10 @@
         "pattern": "<<=|>>=|\\+\\+|--|<<|>>|<=|>=|==|!=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|[+\\-*/%&|^!<>?=:~]",
         "style": "punctuation"
       }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "stringContent": [
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
       { "kind": "string", "start": "`", "end": "`", "multiLine": true }
     ],

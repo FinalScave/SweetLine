@@ -6,18 +6,27 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "if", "elif", "else", "endif", "foreach", "endforeach", "break", "continue", "and", "or",
+      "not", "in"
+    ],
+    "builtin": ["true", "false"]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "stringFormatPlaceholderRule": [
@@ -56,12 +65,7 @@
   "states": {
     "default": [
       {
-        "pattern": "\\b(?:if|elif|else|endif|foreach|endforeach|break|continue|and|or|not|in)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "builtin"]
       },
       {
         "pattern": "\\b(?:meson|build_machine|host_machine|target_machine|fs)\\b(?!\\.)",
@@ -108,7 +112,7 @@
         "style": "number"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "include": "tripleSingleQuotedStringRule"
@@ -162,24 +166,24 @@
         "onLineEndState": "tripleString"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "#" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" }
     ],
     "rules": [
-      { "kind": "word", "start": "if", "end": "endif", "branches": ["elif","else"] },
+      {
+        "kind": "word",
+        "start": "if",
+        "end": "endif",
+        "branches": ["elif", "else"]
+      },
       { "kind": "word", "start": "foreach", "end": "endforeach" }
     ]
   },

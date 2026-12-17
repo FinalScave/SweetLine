@@ -7,18 +7,70 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "builtin": ["true", "false", "null", "yes", "no", "on", "off"],
+    "yamlValueRulesBuiltin": {
+      "style": "builtin",
+      "words": [
+        "string", "integer", "float", "boolean", "array", "object", "thread", "image", "file",
+        "audio", "function", "mcp", "openapi", "custom", "key", "reference", "chat", "responses",
+        "embedding", "jinja2", "mustache", "handlebars"
+      ]
+    },
+    "keyword": ["if", "else", "for", "in", "is", "not", "and", "or"],
+    "templateExpressionBuiltin": {
+      "style": "builtin",
+      "words": ["true", "false", "none", "null", "loop"]
+    },
+    "templateStatementKeyword": {
+      "style": "keyword",
+      "words": [
+        "if", "elif", "else", "endif", "for", "endfor", "in", "set", "endset", "include",
+        "import", "from", "macro", "endmacro", "call", "endcall", "filter", "endfilter", "with",
+        "endwith", "raw", "endraw", "do", "break", "continue", "is", "not", "and", "or", "as"
+      ]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "htmlComment",
+      "kind": "blockComment",
+      "start": "<!--",
+      "end": "-->",
+      "multiLine": true,
+      "style": "comment"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "yamlCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "commentContent"]
       }
     ],
     "referenceRule": [
@@ -35,20 +87,14 @@
         "include": "urlRule"
       },
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "'(?:[^']*(?:''[^']*)*)'",
         "style": "string"
       },
       {
-        "pattern": "\\b(?:true|false|null|yes|no|on|off)\\b",
-        "style": "builtin"
-      },
-      {
-        "pattern": "\\b(?:string|integer|float|boolean|array|object|thread|image|file|audio|function|mcp|openapi|custom|key|reference|chat|responses|embedding|jinja2|mustache|handlebars)\\b",
-        "style": "builtin"
+        "useKeywords": ["builtin", "yamlValueRulesBuiltin"]
       },
       {
         "pattern": "\\b\\d{4}-\\d{2}-\\d{2}(?:[T ]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})?)?\\b",
@@ -158,9 +204,7 @@
         "style": "comment"
       },
       {
-        "pattern": "<!--",
-        "style": "comment",
-        "state": "htmlComment"
+        "useDelimited": "htmlComment"
       },
       {
         "pattern": "(</?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)(>)",
@@ -197,7 +241,7 @@
         "state": "body"
       },
       {
-        "include": "yamlCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "^${whiteSpace}*(-)${whiteSpace}+(${propertyName})${whiteSpace}*(:)",
@@ -274,37 +318,16 @@
         "style": "string"
       }
     ],
-    "htmlComment": [
-      {
-        "pattern": "-->",
-        "style": "comment",
-        "state": "body"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
     "templateExpression": [
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
-      },
-      {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
+        "useDelimited": ["doubleString", "singleString"]
       },
       {
         "pattern": "(\\|)(${identifier})",
         "styles": [1, "punctuation", 2, "method"]
       },
       {
-        "pattern": "\\b(?:if|else|for|in|is|not|and|or)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false|none|null|loop)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "templateExpressionBuiltin"]
       },
       {
         "pattern": "\\b(?:[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?)\\b",
@@ -321,24 +344,14 @@
     ],
     "templateStatement": [
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
-      },
-      {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
+        "useDelimited": ["doubleString", "singleString"]
       },
       {
         "pattern": "(\\|)(${identifier})",
         "styles": [1, "punctuation", 2, "method"]
       },
       {
-        "pattern": "\\b(?:if|elif|else|endif|for|endfor|in|set|endset|include|import|from|macro|endmacro|call|endcall|filter|endfilter|with|endwith|raw|endraw|do|break|continue|is|not|and|or|as)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false|none|null|loop)\\b",
-        "style": "builtin"
+        "useKeywords": ["templateStatementKeyword", "templateExpressionBuiltin"]
       },
       {
         "pattern": "\\b(?:[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?)\\b",
@@ -353,13 +366,9 @@
         "style": "punctuation"
       }
     ],
-    "commentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

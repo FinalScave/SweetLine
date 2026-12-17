@@ -7,18 +7,91 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
+      "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is",
+      "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with",
+      "yield", "where", "distribution"
+    ],
+    "builtin": ["True", "False", "None"],
+    "pythonExpressionRulesBuiltin": {
+      "style": "builtin",
+      "words": [
+        "str", "int", "float", "bool", "list", "dict", "tuple", "set", "len", "range",
+        "enumerate", "zip", "map", "filter", "sorted", "sum", "min", "max", "any", "all",
+        "print", "TOKENS", "STOPS_AT", "STOPS_BEFORE", "INT", "REGEX"
+      ]
+    },
+    "keyword2": {
+      "style": "keyword",
+      "words": ["where", "from", "distribution"]
+    },
+    "keyword3": {
+      "style": "keyword",
+      "words": [
+        "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
+        "elif", "else", "except", "finally", "for", "global", "if", "import", "in", "is",
+        "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with",
+        "yield"
+      ]
+    },
+    "builtin2": {
+      "style": "builtin",
+      "words": [
+        "str", "int", "float", "bool", "list", "dict", "tuple", "set", "frozenset", "bytes",
+        "bytearray", "memoryview", "complex", "range", "type", "object"
+      ]
+    },
+    "builtin3": {
+      "style": "builtin",
+      "words": [
+        "TOKENS", "STOPS_AT", "STOPS_BEFORE", "INT", "REGEX", "len", "set", "super", "print",
+        "enumerate", "zip", "map", "filter", "sorted", "reversed", "isinstance", "hasattr",
+        "getattr", "setattr", "abs", "all", "any", "min", "max", "sum", "open", "repr", "round"
+      ]
+    },
+    "placeholderContentBuiltin": {
+      "style": "builtin",
+      "words": ["str", "int", "float", "bool", "list", "dict", "set", "tuple"]
+    },
+    "placeholderContentKeyword": {
+      "style": "keyword",
+      "words": ["and", "or", "not", "if", "else", "lambda", "in", "is"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "queryEscapedDelimiterRule": [
@@ -65,24 +138,10 @@
     ],
     "pythonExpressionRules": [
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
+        "useDelimited": ["doubleString", "singleString"]
       },
       {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
-      },
-      {
-        "pattern": "\\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield|where|distribution)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:True|False|None)\\b",
-        "style": "builtin"
-      },
-      {
-        "pattern": "\\b(?:str|int|float|bool|list|dict|tuple|set|len|range|enumerate|zip|map|filter|sorted|sum|min|max|any|all|print|TOKENS|STOPS_AT|STOPS_BEFORE|INT|REGEX)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "builtin", "pythonExpressionRulesBuiltin"]
       },
       {
         "pattern": "(${qualifiedIdentifier})${whiteSpace}*(\\()",
@@ -131,7 +190,7 @@
   "states": {
     "default": [
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\\b(class)\\b${whiteSpace}+(${identifier})${whiteSpace}*(\\()",
@@ -168,24 +227,7 @@
         "styles": [1, "keyword"]
       },
       {
-        "pattern": "\\b(where|from|distribution)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(True|False|None)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(str|int|float|bool|list|dict|tuple|set|frozenset|bytes|bytearray|memoryview|complex|range|type|object)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(TOKENS|STOPS_AT|STOPS_BEFORE|INT|REGEX|len|set|super|print|enumerate|zip|map|filter|sorted|reversed|isinstance|hasattr|getattr|setattr|abs|all|any|min|max|sum|open|repr|round)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["keyword2", "keyword3", "builtin", "builtin2", "builtin3"]
       },
       {
         "pattern": "(@)(${qualifiedIdentifier})",
@@ -279,8 +321,7 @@
         "styles": [1, "variable", 2, "punctuation"]
       },
       {
-        "pattern": "\\b(True|False|None)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "builtin"
       },
       {
         "pattern": "\\b(?:[0-9][0-9_]*\\.?[0-9_]*(?:[eE][+-]?[0-9_]+)?)\\b",
@@ -359,20 +400,10 @@
         "include": "placeholderDecoratorRule"
       },
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
+        "useDelimited": ["doubleString", "singleString"]
       },
       {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
-      },
-      {
-        "pattern": "\\b(?:str|int|float|bool|list|dict|set|tuple)\\b",
-        "style": "builtin"
-      },
-      {
-        "pattern": "\\b(?:and|or|not|if|else|lambda|in|is)\\b",
-        "style": "keyword"
+        "useKeywords": ["placeholderContentBuiltin", "placeholderContentKeyword"]
       },
       {
         "pattern": "(${qualifiedIdentifier})${whiteSpace}*(\\()",
@@ -396,13 +427,9 @@
         "includes": ["pythonExpressionRules"]
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

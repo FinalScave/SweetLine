@@ -1,7 +1,8 @@
+#include <filesystem>
 #include <unordered_set>
 #include <vector>
 #include <catch2/catch_amalgamated.hpp>
-#include "sweetline/highlight.h"
+#include "sweetline/sweetline.h"
 #include "sweetline/util.h"
 #include "test_helpers.h"
 
@@ -15,7 +16,7 @@ namespace {
 }
 
 TEST_CASE("Compile built-in syntaxes from syntaxes directory") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const List<U8String> files = {
     "abnf.json", "asm-aarch64.json", "asm-att.json", "asm-intel.json", "batch.json", "brainfuck.json", "c.json",
     "cangjie.json", "cpp.json", "csharp.json", "csv.json", "dart.json", "dts.json", "glsl.json", "go.json", "groovy.json",
@@ -35,21 +36,21 @@ TEST_CASE("Compile built-in syntaxes from syntaxes directory") {
 
   for (const U8String& file_name : files) {
     CAPTURE(file_name);
-    SharedPtr<SyntaxRule> rule;
-    REQUIRE_NOTHROW(rule = engine->compileSyntaxFromFile(syntaxPath(file_name)));
+    SharedPtr<const Syntax> rule;
+    REQUIRE_NOTHROW(rule = engine->compileFile(syntaxPath(file_name)));
     REQUIRE(rule != nullptr);
-    REQUIRE(rule->containsRule(SyntaxRule::kDefaultStateId));
-    REQUIRE_FALSE(rule->name.empty());
+    REQUIRE(rule->hasDefaultState());
+    REQUIRE_FALSE(rule->name().empty());
   }
 
-  SharedPtr<SyntaxRule> markdown_rule;
-  REQUIRE_NOTHROW(markdown_rule = engine->compileSyntaxFromFile(syntaxPath("markdown.json")));
+  SharedPtr<const Syntax> markdown_rule;
+  REQUIRE_NOTHROW(markdown_rule = engine->compileFile(syntaxPath("markdown.json")));
   REQUIRE(markdown_rule != nullptr);
-  REQUIRE(markdown_rule->containsRule(SyntaxRule::kDefaultStateId));
+  REQUIRE(markdown_rule->hasDefaultState());
 }
 
 TEST_CASE("Create analyzers by file name for sample files") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const List<U8String> files = {
     "abnf.json", "asm-aarch64.json", "asm-att.json", "asm-intel.json", "batch.json", "brainfuck.json", "c.json",
     "cangjie.json", "cpp.json", "csharp.json", "csv.json", "dart.json", "dts.json", "glsl.json", "go.json", "groovy.json",
@@ -67,14 +68,14 @@ TEST_CASE("Create analyzers by file name for sample files") {
   };
   for (const U8String& file_name : files) {
     CAPTURE(file_name);
-    REQUIRE_NOTHROW(engine->compileSyntaxFromFile(syntaxPath(file_name)));
+    REQUIRE_NOTHROW(engine->compileFile(syntaxPath(file_name)));
   }
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(syntaxPath("markdown.json")));
-  REQUIRE(engine->getSyntaxRuleByFileName("README.mbt.md") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("README.mbt.md")->name == "markdown");
-  REQUIRE(engine->getSyntaxRuleByFileName("summary.genai.md") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("summary.genai.md")->name == "markdown");
+  REQUIRE_NOTHROW(engine->compileFile(syntaxPath("markdown.json")));
+  REQUIRE(engine->findSyntaxByFileName("README.mbt.md") != nullptr);
+  CHECK(engine->findSyntaxByFileName("README.mbt.md")->name() == "markdown");
+  REQUIRE(engine->findSyntaxByFileName("summary.genai.md") != nullptr);
+  CHECK(engine->findSyntaxByFileName("summary.genai.md")->name() == "markdown");
 
   const List<U8String> sample_files = {
     TESTS_DIR"/files/example.abnf",
@@ -172,13 +173,13 @@ TEST_CASE("Create analyzers by file name for sample files") {
   for (const U8String& file_path : sample_files) {
     CAPTURE(file_path);
     std::filesystem::path path = std::filesystem::u8path(file_path);
-    SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerByFileName(path.filename().u8string());
+    SharedPtr<const Syntax> analyzer = engine->findSyntaxByFileName(path.filename().u8string());
     REQUIRE(analyzer != nullptr);
   }
 }
 
 TEST_CASE("New syntax routes avoid suffix collisions with existing families") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const List<U8String> files = {
     "shell.json", "groovy.json", "hlsl.json", "xml.json", "svg.json", "objc.json", "tiecode.json",
     "kotlin.json", "asm-aarch64.json", "asm-att.json", "asm-intel.json", "asm-riscv.json",
@@ -186,38 +187,38 @@ TEST_CASE("New syntax routes avoid suffix collisions with existing families") {
   };
   for (const U8String& file_name : files) {
     CAPTURE(file_name);
-    REQUIRE_NOTHROW(engine->compileSyntaxFromFile(syntaxPath(file_name)));
+    REQUIRE_NOTHROW(engine->compileFile(syntaxPath(file_name)));
   }
 
-  CHECK(engine->createAnalyzerByFileName("script.csh") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("pipeline.gsh") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("shader.hlsl") != nullptr);
+  CHECK(engine->findSyntaxByFileName("script.csh") != nullptr);
+  CHECK(engine->findSyntaxByFileName("pipeline.gsh") != nullptr);
+  CHECK(engine->findSyntaxByFileName("shader.hlsl") != nullptr);
 
-  CHECK(engine->createAnalyzerByFileName("icon.svg") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("layout.xml") != nullptr);
+  CHECK(engine->findSyntaxByFileName("icon.svg") != nullptr);
+  CHECK(engine->findSyntaxByFileName("layout.xml") != nullptr);
 
-  CHECK(engine->createAnalyzerByFileName("example.nasm") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.s") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.aarch64") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("module.arm64.S") != nullptr);
-  REQUIRE(engine->getSyntaxRuleByFileName("module.rv64.s") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("module.rv64.s")->name == "asm-riscv");
-  REQUIRE(engine->getSyntaxRuleByFileName("example.bzl") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("example.bzl")->name == "starlark");
-  REQUIRE(engine->getSyntaxRuleByFileName("BUILD.bazel") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("BUILD.bazel")->name == "bazel");
-  REQUIRE(engine->getSyntaxRuleByFileName("build.gradle.kts") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("build.gradle.kts")->name == "gradle-kts");
-  REQUIRE(engine->getSyntaxRuleByFileName("example.m") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("example.m")->name == "objc");
-  REQUIRE(engine->getSyntaxRuleByFileName("example.t") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("example.t")->name == "tiecode");
-  REQUIRE(engine->getSyntaxRuleByFileName("example.pl") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("example.pl")->name == "perl");
+  CHECK(engine->findSyntaxByFileName("example.nasm") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.s") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.aarch64") != nullptr);
+  CHECK(engine->findSyntaxByFileName("module.arm64.S") != nullptr);
+  REQUIRE(engine->findSyntaxByFileName("module.rv64.s") != nullptr);
+  CHECK(engine->findSyntaxByFileName("module.rv64.s")->name() == "asm-riscv");
+  REQUIRE(engine->findSyntaxByFileName("example.bzl") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.bzl")->name() == "starlark");
+  REQUIRE(engine->findSyntaxByFileName("BUILD.bazel") != nullptr);
+  CHECK(engine->findSyntaxByFileName("BUILD.bazel")->name() == "bazel");
+  REQUIRE(engine->findSyntaxByFileName("build.gradle.kts") != nullptr);
+  CHECK(engine->findSyntaxByFileName("build.gradle.kts")->name() == "gradle-kts");
+  REQUIRE(engine->findSyntaxByFileName("example.m") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.m")->name() == "objc");
+  REQUIRE(engine->findSyntaxByFileName("example.t") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.t")->name() == "tiecode");
+  REQUIRE(engine->findSyntaxByFileName("example.pl") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.pl")->name() == "perl");
 }
 
 TEST_CASE("New syntaxes create analyzers for exact-name and safe-suffix routes") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const List<U8String> files = {
     "r.json", "julia.json", "perl.json", "clojure.json", "elixir.json", "erlang.json",
     "asm-riscv.json", "starlark.json", "bazel.json", "gradle.json", "gradle-kts.json", "qsharp.json",
@@ -228,66 +229,66 @@ TEST_CASE("New syntaxes create analyzers for exact-name and safe-suffix routes")
   };
   for (const U8String& file_name : files) {
     CAPTURE(file_name);
-    REQUIRE_NOTHROW(engine->compileSyntaxFromFile(syntaxPath(file_name)));
+    REQUIRE_NOTHROW(engine->compileFile(syntaxPath(file_name)));
   }
 
-  CHECK(engine->createAnalyzerByFileName("example.r") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.jl") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.pl") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.clj") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.ex") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.erl") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.hs") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("Setup.hs") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.sv") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.sol") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("meson.build") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("meson_options.txt") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("Justfile") != nullptr);
-  CHECK(engine->createAnalyzerByFileName(".justfile") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("module.just") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.bzl") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("BUILD.bazel") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("build.gradle") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("build.gradle.kts") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.qs") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.riscv.s") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.mbt") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("interface.mbti") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("script.mbtx") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("proof.mbtp") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.mojo") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.bend") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.baml") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.lmql") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("example.prompty") != nullptr);
-  REQUIRE(engine->getSyntaxRuleByFileName("example.cj") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("example.cj")->name == "cangjie");
-  REQUIRE(engine->getSyntaxRuleByFileName("proofreader.genai.mjs") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("proofreader.genai.mjs")->name == "javascript");
-  REQUIRE(engine->getSyntaxRuleByFileName("audit.genai.js") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("audit.genai.js")->name == "javascript");
-  REQUIRE(engine->getSyntaxRuleByFileName("review.genai.mts") != nullptr);
-  CHECK(engine->getSyntaxRuleByFileName("review.genai.mts")->name == "typescript");
+  CHECK(engine->findSyntaxByFileName("example.r") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.jl") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.pl") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.clj") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.ex") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.erl") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.hs") != nullptr);
+  CHECK(engine->findSyntaxByFileName("Setup.hs") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.sv") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.sol") != nullptr);
+  CHECK(engine->findSyntaxByFileName("meson.build") != nullptr);
+  CHECK(engine->findSyntaxByFileName("meson_options.txt") != nullptr);
+  CHECK(engine->findSyntaxByFileName("Justfile") != nullptr);
+  CHECK(engine->findSyntaxByFileName(".justfile") != nullptr);
+  CHECK(engine->findSyntaxByFileName("module.just") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.bzl") != nullptr);
+  CHECK(engine->findSyntaxByFileName("BUILD.bazel") != nullptr);
+  CHECK(engine->findSyntaxByFileName("build.gradle") != nullptr);
+  CHECK(engine->findSyntaxByFileName("build.gradle.kts") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.qs") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.riscv.s") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.mbt") != nullptr);
+  CHECK(engine->findSyntaxByFileName("interface.mbti") != nullptr);
+  CHECK(engine->findSyntaxByFileName("script.mbtx") != nullptr);
+  CHECK(engine->findSyntaxByFileName("proof.mbtp") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.mojo") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.bend") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.baml") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.lmql") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.prompty") != nullptr);
+  REQUIRE(engine->findSyntaxByFileName("example.cj") != nullptr);
+  CHECK(engine->findSyntaxByFileName("example.cj")->name() == "cangjie");
+  REQUIRE(engine->findSyntaxByFileName("proofreader.genai.mjs") != nullptr);
+  CHECK(engine->findSyntaxByFileName("proofreader.genai.mjs")->name() == "javascript");
+  REQUIRE(engine->findSyntaxByFileName("audit.genai.js") != nullptr);
+  CHECK(engine->findSyntaxByFileName("audit.genai.js")->name() == "javascript");
+  REQUIRE(engine->findSyntaxByFileName("review.genai.mts") != nullptr);
+  CHECK(engine->findSyntaxByFileName("review.genai.mts")->name() == "typescript");
 }
 
 TEST_CASE("Exact file names take priority over suffix routing") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(syntaxPath("cmake.json")));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(syntaxPath("dockerfile.json")));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(syntaxPath("makefile.json")));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(syntaxPath("gitignore.json")));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(syntaxPath("cmake.json")));
+  REQUIRE_NOTHROW(engine->compileFile(syntaxPath("dockerfile.json")));
+  REQUIRE_NOTHROW(engine->compileFile(syntaxPath("makefile.json")));
+  REQUIRE_NOTHROW(engine->compileFile(syntaxPath("gitignore.json")));
 
-  CHECK(engine->createAnalyzerByFileName("CMakeLists.txt") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("Dockerfile") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("Containerfile") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("Makefile") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("GNUmakefile") != nullptr);
-  CHECK(engine->createAnalyzerByFileName(".gitignore") != nullptr);
+  CHECK(engine->findSyntaxByFileName("CMakeLists.txt") != nullptr);
+  CHECK(engine->findSyntaxByFileName("Dockerfile") != nullptr);
+  CHECK(engine->findSyntaxByFileName("Containerfile") != nullptr);
+  CHECK(engine->findSyntaxByFileName("Makefile") != nullptr);
+  CHECK(engine->findSyntaxByFileName("GNUmakefile") != nullptr);
+  CHECK(engine->findSyntaxByFileName(".gitignore") != nullptr);
 }
 
 TEST_CASE("File name patterns are full matches and can create analyzers") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax = R"({
   "name": "patternLang",
   "fileNamePattern": "(?:generated|templated)\\.route",
@@ -298,15 +299,15 @@ TEST_CASE("File name patterns are full matches and can create analyzers") {
   }
 })";
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax));
-  CHECK(engine->createAnalyzerByFileName("generated.route") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("templated.route") != nullptr);
-  CHECK(engine->createAnalyzerByFileName("generated.route.bak") == nullptr);
-  CHECK(engine->createAnalyzerByFileName("prefix-generated.route") == nullptr);
+  REQUIRE_NOTHROW(engine->compileJson(syntax));
+  CHECK(engine->findSyntaxByFileName("generated.route") != nullptr);
+  CHECK(engine->findSyntaxByFileName("templated.route") != nullptr);
+  CHECK(engine->findSyntaxByFileName("generated.route.bak") == nullptr);
+  CHECK(engine->findSyntaxByFileName("prefix-generated.route") == nullptr);
 }
 
 TEST_CASE("Duplicate file suffix routing chooses deterministic syntax") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax_a = R"({
   "name": "dupSuffixA",
   "fileSuffix": ".dup",
@@ -326,16 +327,16 @@ TEST_CASE("Duplicate file suffix routing chooses deterministic syntax") {
   }
 })";
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax_a));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax_b));
-  SharedPtr<SyntaxRule> rule = engine->getSyntaxRuleByFileName("sample.dup");
+  REQUIRE_NOTHROW(engine->compileJson(syntax_a));
+  REQUIRE_NOTHROW(engine->compileJson(syntax_b));
+  SharedPtr<const Syntax> rule = engine->findSyntaxByFileName("sample.dup");
   REQUIRE(rule != nullptr);
-  CHECK(rule->name == "dupSuffixA");
-  CHECK(engine->createAnalyzerByFileName("sample.dup") != nullptr);
+  CHECK(rule->name() == "dupSuffixA");
+  CHECK(engine->findSyntaxByFileName("sample.dup") != nullptr);
 }
 
 TEST_CASE("More specific file name patterns win over generic matches") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax_a = R"({
   "name": "patternA",
   "fileNamePattern": ".*\\.route",
@@ -355,16 +356,16 @@ TEST_CASE("More specific file name patterns win over generic matches") {
   }
 })";
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax_a));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax_b));
-  SharedPtr<SyntaxRule> rule = engine->getSyntaxRuleByFileName("example.route");
+  REQUIRE_NOTHROW(engine->compileJson(syntax_a));
+  REQUIRE_NOTHROW(engine->compileJson(syntax_b));
+  SharedPtr<const Syntax> rule = engine->findSyntaxByFileName("example.route");
   REQUIRE(rule != nullptr);
-  CHECK(rule->name == "patternB");
-  CHECK(engine->createAnalyzerByFileName("example.route") != nullptr);
+  CHECK(rule->name() == "patternB");
+  CHECK(engine->findSyntaxByFileName("example.route") != nullptr);
 }
 
 TEST_CASE("Duplicate exact file names choose deterministic syntax") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax_a = R"JSON({
   "name": "exactA",
   "fileName": "same.route",
@@ -384,16 +385,16 @@ TEST_CASE("Duplicate exact file names choose deterministic syntax") {
   }
 })JSON";
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax_a));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(syntax_b));
-  SharedPtr<SyntaxRule> rule = engine->getSyntaxRuleByFileName("same.route");
+  REQUIRE_NOTHROW(engine->compileJson(syntax_a));
+  REQUIRE_NOTHROW(engine->compileJson(syntax_b));
+  SharedPtr<const Syntax> rule = engine->findSyntaxByFileName("same.route");
   REQUIRE(rule != nullptr);
-  CHECK(rule->name == "exactA");
-  CHECK(engine->createAnalyzerByFileName("same.route") != nullptr);
+  CHECK(rule->name() == "exactA");
+  CHECK(engine->findSyntaxByFileName("same.route") != nullptr);
 }
 
 TEST_CASE("importSyntax merges rules from source syntax") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String source_syntax = R"({
   "name": "sourceLang",
   "fileSuffixes": [".src"],
@@ -414,26 +415,21 @@ TEST_CASE("importSyntax merges rules from source syntax") {
   }
 })";
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(source_syntax));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(host_syntax));
+  REQUIRE_NOTHROW(engine->compileJson(source_syntax));
+  REQUIRE_NOTHROW(engine->compileJson(host_syntax));
 
-  SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerBySyntaxName("hostLang");
-  REQUIRE(analyzer != nullptr);
-  SharedPtr<DocumentHighlight> highlight = analyzer->analyzeText("foo bar");
-  REQUIRE(highlight != nullptr);
+  HighlightResult highlight = engine->highlightText("hostLang", "foo bar");
 
   std::unordered_set<int32_t> style_ids;
-  for (const LineHighlight& line : highlight->lines) {
-    for (const TokenSpan& span : line.spans) {
-      style_ids.insert(span.style_id);
-    }
+  for (const Token& tok : highlight.tokens) {
+    style_ids.insert(tok.style_id);
   }
   REQUIRE(style_ids.find(1) != style_ids.end()); // keyword from imported syntax
   REQUIRE(style_ids.find(3) != style_ids.end()); // number from host syntax
 }
 
 TEST_CASE("fragments include and includes expand reusable rules") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax = R"({
   "name": "fragmentLang",
   "fileSuffixes": [".frag"],
@@ -454,27 +450,22 @@ TEST_CASE("fragments include and includes expand reusable rules") {
     ]
   }
 })";
-  SharedPtr<SyntaxRule> rule;
-  REQUIRE_NOTHROW(rule = engine->compileSyntaxFromJson(syntax));
+  SharedPtr<const Syntax> rule;
+  REQUIRE_NOTHROW(rule = engine->compileJson(syntax));
   REQUIRE(rule != nullptr);
 
-  SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerBySyntaxName("fragmentLang");
-  REQUIRE(analyzer != nullptr);
-  SharedPtr<DocumentHighlight> highlight = analyzer->analyzeText("foo 42");
-  REQUIRE(highlight != nullptr);
+  HighlightResult highlight = engine->highlightText("fragmentLang", "foo 42");
 
   std::unordered_set<int32_t> style_ids;
-  for (const LineHighlight& line : highlight->lines) {
-    for (const TokenSpan& span : line.spans) {
-      style_ids.insert(span.style_id);
-    }
+  for (const Token& tok : highlight.tokens) {
+    style_ids.insert(tok.style_id);
   }
   REQUIRE(style_ids.find(1) != style_ids.end()); // keyword
   REQUIRE(style_ids.find(3) != style_ids.end()); // number
 }
 
 TEST_CASE("fragments includes keeps declared order") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax = R"({
   "name": "fragmentOrder",
   "fileSuffixes": [".fgo"],
@@ -492,21 +483,18 @@ TEST_CASE("fragments includes keeps declared order") {
     ]
   }
 })";
-  SharedPtr<SyntaxRule> rule;
-  REQUIRE_NOTHROW(rule = engine->compileSyntaxFromJson(syntax));
+  SharedPtr<const Syntax> rule;
+  REQUIRE_NOTHROW(rule = engine->compileJson(syntax));
   REQUIRE(rule != nullptr);
 
-  SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerBySyntaxName("fragmentOrder");
-  REQUIRE(analyzer != nullptr);
-  SharedPtr<DocumentHighlight> highlight = analyzer->analyzeText("foo");
-  REQUIRE(highlight != nullptr);
-  REQUIRE_FALSE(highlight->lines.empty());
-  REQUIRE_FALSE(highlight->lines[0].spans.empty());
-  CHECK(highlight->lines[0].spans[0].style_id == 3); // "second" matches first
+  HighlightResult highlight = engine->highlightText("fragmentOrder", "foo");
+  REQUIRE_FALSE(highlight.lines.empty());
+  REQUIRE_FALSE(highlight.tokensOfLine(0).empty());
+  CHECK(highlight.tokensOfLine(0)[0].style_id == 3); // "second" matches first
 }
 
 TEST_CASE("fragments include rejects missing fragment") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax = R"({
   "name": "fragmentMissing",
   "fileSuffixes": [".fgm"],
@@ -517,7 +505,7 @@ TEST_CASE("fragments include rejects missing fragment") {
   }
 })";
   try {
-    engine->compileSyntaxFromJson(syntax);
+    engine->compileJson(syntax);
     FAIL("Expected SyntaxCompileError");
   } catch (const SyntaxCompileError& e) {
     CHECK(e.code() == SyntaxCompileError::ERR_JSON_PROPERTY_INVALID);
@@ -526,7 +514,7 @@ TEST_CASE("fragments include rejects missing fragment") {
 }
 
 TEST_CASE("fragments include rejects circular references") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax = R"({
   "name": "fragmentCycle",
   "fileSuffixes": [".fgc"],
@@ -545,7 +533,7 @@ TEST_CASE("fragments include rejects circular references") {
   }
 })";
   try {
-    engine->compileSyntaxFromJson(syntax);
+    engine->compileJson(syntax);
     FAIL("Expected SyntaxCompileError");
   } catch (const SyntaxCompileError& e) {
     CHECK(e.code() == SyntaxCompileError::ERR_STATE_INVALID);
@@ -554,7 +542,7 @@ TEST_CASE("fragments include rejects circular references") {
 }
 
 TEST_CASE("importSyntax missing dependency reports dedicated error code") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String host_syntax = R"({
   "name": "hostMissingImport",
   "fileSuffixes": [".hmi"],
@@ -566,7 +554,7 @@ TEST_CASE("importSyntax missing dependency reports dedicated error code") {
 })";
 
   try {
-    engine->compileSyntaxFromJson(host_syntax);
+    engine->compileJson(host_syntax);
     FAIL("Expected SyntaxCompileError");
   } catch (const SyntaxCompileError& e) {
     CHECK(e.code() == SyntaxCompileError::ERR_IMPORT_SYNTAX_NOT_FOUND);
@@ -575,7 +563,7 @@ TEST_CASE("importSyntax missing dependency reports dedicated error code") {
 }
 
 TEST_CASE("failed importSyntax retry does not invalidate imported source states") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String source_syntax = R"({
   "name": "sourceRetry",
   "fileSuffixes": [".srt"],
@@ -609,42 +597,32 @@ TEST_CASE("failed importSyntax retry does not invalidate imported source states"
   }
 })";
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(source_syntax));
+  REQUIRE_NOTHROW(engine->compileJson(source_syntax));
   try {
-    engine->compileSyntaxFromJson(host_syntax);
+    engine->compileJson(host_syntax);
     FAIL("Expected SyntaxCompileError");
   } catch (const SyntaxCompileError& e) {
     CHECK(e.code() == SyntaxCompileError::ERR_IMPORT_SYNTAX_NOT_FOUND);
     CHECK(e.message().find("missingRetry") != U8String::npos);
   }
 
-  SharedPtr<TextAnalyzer> source_analyzer = engine->createAnalyzerBySyntaxName("sourceRetry");
-  REQUIRE(source_analyzer != nullptr);
-  SharedPtr<DocumentHighlight> source_highlight = source_analyzer->analyzeText("\"x\"");
-  REQUIRE(source_highlight != nullptr);
+  HighlightResult source_highlight = engine->highlightText("sourceRetry", "\"x\"");
 
   std::unordered_set<int32_t> source_style_ids;
-  for (const LineHighlight& line : source_highlight->lines) {
-    for (const TokenSpan& span : line.spans) {
-      source_style_ids.insert(span.style_id);
-    }
+  for (const Token& tok : source_highlight.tokens) {
+    source_style_ids.insert(tok.style_id);
   }
   CHECK(source_style_ids.find(8) != source_style_ids.end()); // punctuation
   CHECK(source_style_ids.find(2) != source_style_ids.end()); // string
 
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(missing_syntax));
-  REQUIRE_NOTHROW(engine->compileSyntaxFromJson(host_syntax));
+  REQUIRE_NOTHROW(engine->compileJson(missing_syntax));
+  REQUIRE_NOTHROW(engine->compileJson(host_syntax));
 
-  SharedPtr<TextAnalyzer> host_analyzer = engine->createAnalyzerBySyntaxName("hostRetry");
-  REQUIRE(host_analyzer != nullptr);
-  SharedPtr<DocumentHighlight> host_highlight = host_analyzer->analyzeText("\"x\" bar");
-  REQUIRE(host_highlight != nullptr);
+  HighlightResult host_highlight = engine->highlightText("hostRetry", "\"x\" bar");
 
   std::unordered_set<int32_t> host_style_ids;
-  for (const LineHighlight& line : host_highlight->lines) {
-    for (const TokenSpan& span : line.spans) {
-      host_style_ids.insert(span.style_id);
-    }
+  for (const Token& tok : host_highlight.tokens) {
+    host_style_ids.insert(tok.style_id);
   }
   CHECK(host_style_ids.find(8) != host_style_ids.end()); // punctuation from imported source
   CHECK(host_style_ids.find(2) != host_style_ids.end()); // string from imported source state
@@ -652,7 +630,7 @@ TEST_CASE("failed importSyntax retry does not invalidate imported source states"
 }
 
 TEST_CASE("missing state references report dedicated error code") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+  SharedPtr<Engine> engine = makeTestEngine();
 
   SECTION("missing state target") {
     const U8String syntax = R"({
@@ -665,7 +643,7 @@ TEST_CASE("missing state references report dedicated error code") {
   }
 })";
     try {
-      engine->compileSyntaxFromJson(syntax);
+      engine->compileJson(syntax);
       FAIL("Expected SyntaxCompileError");
     } catch (const SyntaxCompileError& e) {
       CHECK(e.code() == SyntaxCompileError::ERR_STATE_REFERENCE_NOT_FOUND);
@@ -684,7 +662,7 @@ TEST_CASE("missing state references report dedicated error code") {
   }
 })";
     try {
-      engine->compileSyntaxFromJson(syntax);
+      engine->compileJson(syntax);
       FAIL("Expected SyntaxCompileError");
     } catch (const SyntaxCompileError& e) {
       CHECK(e.code() == SyntaxCompileError::ERR_STATE_REFERENCE_NOT_FOUND);
@@ -704,7 +682,7 @@ TEST_CASE("missing state references report dedicated error code") {
   }
 })";
     try {
-      engine->compileSyntaxFromJson(syntax);
+      engine->compileJson(syntax);
       FAIL("Expected SyntaxCompileError");
     } catch (const SyntaxCompileError& e) {
       CHECK(e.code() == SyntaxCompileError::ERR_STATE_REFERENCE_NOT_FOUND);
@@ -714,7 +692,7 @@ TEST_CASE("missing state references report dedicated error code") {
 }
 
 TEST_CASE("inline style references must be declared in styles") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine({true, true});
+  SharedPtr<Engine> engine = makeTestEngine();
   const U8String syntax = R"({
   "name": "inlineMissingStyle",
   "fileSuffixes": [".ims"],
@@ -729,7 +707,7 @@ TEST_CASE("inline style references must be declared in styles") {
 })";
 
   try {
-    engine->compileSyntaxFromJson(syntax);
+    engine->compileJson(syntax, true);
     FAIL("Expected SyntaxCompileError");
   } catch (const SyntaxCompileError& e) {
     CHECK(e.code() == SyntaxCompileError::ERR_INLINE_STYLE_REFERENCE_NOT_FOUND);
@@ -738,7 +716,7 @@ TEST_CASE("inline style references must be declared in styles") {
 }
 
 TEST_CASE("inline style analysis preserves direct unstyled spans") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine({true, true});
+  SharedPtr<Engine> engine = makeTestEngine();
   SECTION("direct capture groups") {
     const U8String syntax = R"JSON({
   "name": "inlineSparseGroups",
@@ -754,20 +732,17 @@ TEST_CASE("inline style analysis preserves direct unstyled spans") {
   }
 })JSON";
 
-    SharedPtr<SyntaxRule> rule;
-    REQUIRE_NOTHROW(rule = engine->compileSyntaxFromJson(syntax));
+    SharedPtr<const Syntax> rule;
+    REQUIRE_NOTHROW(rule = engine->compileJson(syntax, true));
     REQUIRE(rule != nullptr);
 
-    SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerBySyntaxName("inlineSparseGroups");
-    REQUIRE(analyzer != nullptr);
-    SharedPtr<DocumentHighlight> highlight;
-    REQUIRE_NOTHROW(highlight = analyzer->analyzeText("<tag>"));
-    REQUIRE(highlight != nullptr);
-    REQUIRE(highlight->lines.size() == 1);
-    REQUIRE(highlight->lines[0].spans.size() == 3);
-    CHECK(highlight->lines[0].spans[0].style_id > 0);
-    CHECK(highlight->lines[0].spans[1].style_id == 0);
-    CHECK(highlight->lines[0].spans[2].style_id > 0);
+    HighlightResult highlight;
+    REQUIRE_NOTHROW(highlight = engine->highlightText("inlineSparseGroups", "<tag>"));
+    REQUIRE(highlight.lines.size() == 1);
+    REQUIRE(highlight.tokensOfLine(0).size() == 3);
+    CHECK(highlight.tokensOfLine(0)[0].style_id > 0);
+    CHECK(highlight.tokensOfLine(0)[1].style_id == 0);
+    CHECK(highlight.tokensOfLine(0)[2].style_id > 0);
   }
 
   SECTION("subState-expanded capture groups") {
@@ -788,19 +763,16 @@ TEST_CASE("inline style analysis preserves direct unstyled spans") {
   }
 })JSON";
 
-    SharedPtr<SyntaxRule> rule;
-    REQUIRE_NOTHROW(rule = engine->compileSyntaxFromJson(syntax));
+    SharedPtr<const Syntax> rule;
+    REQUIRE_NOTHROW(rule = engine->compileJson(syntax, true));
     REQUIRE(rule != nullptr);
 
-    SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerBySyntaxName("inlineSparseSubState");
-    REQUIRE(analyzer != nullptr);
-    SharedPtr<DocumentHighlight> highlight;
-    REQUIRE_NOTHROW(highlight = analyzer->analyzeText("<tag>"));
-    REQUIRE(highlight != nullptr);
-    REQUIRE(highlight->lines.size() == 1);
-    REQUIRE(highlight->lines[0].spans.size() == 2);
-    CHECK(highlight->lines[0].spans[0].style_id > 0);
-    CHECK(highlight->lines[0].spans[1].style_id > 0);
+    HighlightResult highlight;
+    REQUIRE_NOTHROW(highlight = engine->highlightText("inlineSparseSubState", "<tag>"));
+    REQUIRE(highlight.lines.size() == 1);
+    REQUIRE(highlight.tokensOfLine(0).size() == 2);
+    CHECK(highlight.tokensOfLine(0)[0].style_id > 0);
+    CHECK(highlight.tokensOfLine(0)[1].style_id > 0);
   }
 }
 
@@ -826,67 +798,51 @@ TEST_CASE("importSyntax with #ifdef is controlled by macros") {
 })";
 
   SECTION("Without macro only host rules are active") {
-    SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-    REQUIRE_NOTHROW(engine->compileSyntaxFromJson(source_syntax));
-    REQUIRE_NOTHROW(engine->compileSyntaxFromJson(host_syntax));
-    SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerBySyntaxName("hostIfdef");
-    REQUIRE(analyzer != nullptr);
-    SharedPtr<DocumentHighlight> highlight = analyzer->analyzeText("foo bar");
-    REQUIRE(highlight != nullptr);
+    SharedPtr<Engine> engine = makeTestEngine();
+    REQUIRE_NOTHROW(engine->compileJson(source_syntax));
+    REQUIRE_NOTHROW(engine->compileJson(host_syntax));
+    HighlightResult highlight = engine->highlightText("hostIfdef", "foo bar");
 
     std::unordered_set<int32_t> style_ids;
-    for (const LineHighlight& line : highlight->lines) {
-      for (const TokenSpan& span : line.spans) {
-        style_ids.insert(span.style_id);
-      }
-    }
+    for (const Token& tok : highlight.tokens) {
+    style_ids.insert(tok.style_id);
+  }
     REQUIRE(style_ids.find(3) != style_ids.end()); // number from host syntax
     REQUIRE(style_ids.find(1) == style_ids.end()); // keyword from source syntax should be absent
   }
 
   SECTION("With macro imported rules are active") {
-    SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
+    SharedPtr<Engine> engine = makeTestEngine();
     engine->defineMacro("FEATURE_X");
-    REQUIRE_NOTHROW(engine->compileSyntaxFromJson(source_syntax));
-    REQUIRE_NOTHROW(engine->compileSyntaxFromJson(host_syntax));
-    SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerBySyntaxName("hostIfdef");
-    REQUIRE(analyzer != nullptr);
-    SharedPtr<DocumentHighlight> highlight = analyzer->analyzeText("foo bar");
-    REQUIRE(highlight != nullptr);
+    REQUIRE_NOTHROW(engine->compileJson(source_syntax));
+    REQUIRE_NOTHROW(engine->compileJson(host_syntax));
+    HighlightResult highlight = engine->highlightText("hostIfdef", "foo bar");
 
     std::unordered_set<int32_t> style_ids;
-    for (const LineHighlight& line : highlight->lines) {
-      for (const TokenSpan& span : line.spans) {
-        style_ids.insert(span.style_id);
-      }
-    }
+    for (const Token& tok : highlight.tokens) {
+    style_ids.insert(tok.style_id);
+  }
     REQUIRE(style_ids.find(3) != style_ids.end()); // number from host syntax
     REQUIRE(style_ids.find(1) != style_ids.end()); // keyword from source syntax should be present
   }
 }
 
-TEST_CASE("Inline-style syntax produces inline style spans") {
-  HighlightConfig config;
-  config.inline_style = true;
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine(config);
+TEST_CASE("Inline-style syntax produces inline style palette entries") {
+  SharedPtr<Engine> engine = makeTestEngine();
 
-  SharedPtr<SyntaxRule> rule;
-  REQUIRE_NOTHROW(rule = engine->compileSyntaxFromFile(syntaxPath("tiecode-inlineStyle.json")));
-  REQUIRE(rule != nullptr);
+  SharedPtr<const Syntax> syntax;
+  REQUIRE_NOTHROW(syntax = engine->compileFile(syntaxPath("tiecode-inlineStyle.json"), true));
+  REQUIRE(syntax != nullptr);
+  REQUIRE(syntax->hasInlineStyles());
 
-  SharedPtr<TextAnalyzer> analyzer = engine->createAnalyzerBySyntaxName("tiecode");
-  REQUIRE(analyzer != nullptr);
-  SharedPtr<DocumentHighlight> highlight = analyzer->analyzeText("类 示例\n");
-  REQUIRE(highlight != nullptr);
-  REQUIRE(highlight->spanCount() > 0);
+  HighlightResult highlight = engine->highlightText("tiecode", "类 示例\n");
+  REQUIRE(highlight.spanCount() > 0);
 
   bool has_inline_style = false;
-  for (const LineHighlight& line : highlight->lines) {
-    for (const TokenSpan& span : line.spans) {
-      if (span.inline_style.foreground != 0 || span.inline_style.background != 0
-        || span.inline_style.is_bold || span.inline_style.is_italic || span.inline_style.is_strikethrough) {
-        has_inline_style = true;
-      }
+  for (const Token& tok : highlight.tokens) {
+    Style st = syntax->palette().style(tok.style_id);
+    if (st.foreground != 0 || st.background != 0 || st.isBold() || st.isItalic() || st.isStrikethrough()) {
+      has_inline_style = true;
     }
   }
   REQUIRE(has_inline_style);

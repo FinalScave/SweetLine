@@ -19,19 +19,21 @@ final class DemoViewModel: ObservableObject {
     @Published var selectedSampleID = ""
     @Published var selectedThemeIndex = 0
     @Published var sourceCode = ""
-    @Published var highlight: DocumentHighlight?
+    @Published var highlight: HighlightResult?
+    @Published var stylePalette: StylePalette?
     @Published var indentGuides: IndentGuideResult?
-    @Published var bracketPairs: BracketPairResult?
+    @Published var bracketPairs: BracketResult?
 
     let themes = HighlightTheme.builtinThemes()
 
     private static let yamlNonZeroWidthFile = "yaml(non zero width).json"
     private static let syntaxSampleFile = "json-sweetline.json"
     private static let inlineStyleSampleFiles: Set<String> = ["example.java", "example.t"]
+    private static let inlineStyleSyntaxNames: [String: String] = ["example.java": "java", "example.t": "tiecode"]
     private static let inlineStyleSyntaxFiles = ["java-inlineStyle.json", "tiecode-inlineStyle.json"]
 
-    private var commonEngine: HighlightEngine?
-    private var inlineStyleEngine: HighlightEngine?
+    private var commonEngine: Engine?
+    private var inlineStyleEngine: Engine?
     private var currentDocument: Document?
     private var currentAnalyzer: DocumentAnalyzer?
     private var currentDocumentName = ""
@@ -63,12 +65,12 @@ final class DemoViewModel: ObservableObject {
 
             let startedAt = DispatchTime.now().uptimeNanoseconds
 
-            let commonEngine = try HighlightEngine(config: HighlightConfig(showIndex: true, inlineStyle: false))
+            let commonEngine = try Engine()
             self.commonEngine = commonEngine
             try registerStyleNames(commonEngine)
             try commonEngine.defineMacro("ANDROID")
 
-            let inlineStyleEngine = try HighlightEngine(config: HighlightConfig(showIndex: true, inlineStyle: true))
+            let inlineStyleEngine = try Engine()
             self.inlineStyleEngine = inlineStyleEngine
             try inlineStyleEngine.defineMacro("ANDROID")
 
@@ -79,12 +81,14 @@ final class DemoViewModel: ObservableObject {
             var compiledCount = try compileSyntaxSources(
                 commonSyntaxSources,
                 engine: commonEngine,
+                inlineStyle: false,
                 compiledOffset: 0,
                 totalCount: totalSyntaxCount
             )
             compiledCount += try compileSyntaxSources(
                 inlineStyleSyntaxSources,
                 engine: inlineStyleEngine,
+                inlineStyle: true,
                 compiledOffset: compiledCount,
                 totalCount: totalSyntaxCount
             )
@@ -149,7 +153,7 @@ final class DemoViewModel: ObservableObject {
 
         do {
             let startedAt = DispatchTime.now().uptimeNanoseconds
-            let updatedHighlight = try analyzer.analyzeIncremental(range: changeRange, newText: replacementText)
+            let updatedHighlight = try analyzer.patchAndAnalyze(range: changeRange, newText: replacementText)
             let analyzeMicros = Int((DispatchTime.now().uptimeNanoseconds - startedAt) / 1_000)
             let guides = try analyzer.analyzeIndentGuides()
             let pairs = try analyzer.analyzeBracketPairs()
@@ -189,7 +193,7 @@ final class DemoViewModel: ObservableObject {
     private func loadSource(
         _ source: String,
         documentFileName: String,
-        engine: HighlightEngine,
+        engine: Engine,
         inlineStyle: Bool,
         displayFileName: String
     ) {
@@ -197,12 +201,13 @@ final class DemoViewModel: ObservableObject {
             closeCurrentDocument()
 
             let document = try Document(uri: documentFileName, text: source)
-            guard let analyzer = try engine.loadDocument(document) else {
+            guard let analyzer = try engine.createDocumentAnalyzer(document: document) else {
                 document.close()
                 currentDocumentName = documentFileName
                 currentSampleIsInlineStyle = inlineStyle
                 sourceCode = source
                 highlight = nil
+                stylePalette = nil
                 indentGuides = nil
                 bracketPairs = nil
                 status = "No matching syntax for file: \(documentFileName)"
@@ -214,6 +219,12 @@ final class DemoViewModel: ObservableObject {
             let analyzeMicros = Int((DispatchTime.now().uptimeNanoseconds - startedAt) / 1_000)
             let guides = try analyzer.analyzeIndentGuides()
             let pairs = try analyzer.analyzeBracketPairs()
+            let palette: StylePalette?
+            if inlineStyle, let syntaxName = Self.inlineStyleSyntaxNames[documentFileName] {
+                palette = try? engine.getPalette(syntaxName: syntaxName)
+            } else {
+                palette = nil
+            }
 
             currentDocument = document
             currentAnalyzer = analyzer
@@ -221,6 +232,7 @@ final class DemoViewModel: ObservableObject {
             currentSampleIsInlineStyle = inlineStyle
             sourceCode = source
             highlight = documentHighlight
+            stylePalette = palette
             indentGuides = guides
             bracketPairs = pairs
 
@@ -231,6 +243,7 @@ final class DemoViewModel: ObservableObject {
             closeCurrentDocument()
             sourceCode = ""
             highlight = nil
+            stylePalette = nil
             indentGuides = nil
             bracketPairs = nil
             status = "Error: \(error)"
@@ -269,7 +282,8 @@ final class DemoViewModel: ObservableObject {
 
     private func compileSyntaxSources(
         _ sources: [SyntaxSource],
-        engine: HighlightEngine,
+        engine: Engine,
+        inlineStyle: Bool,
         compiledOffset: Int,
         totalCount: Int
     ) throws -> Int {
@@ -283,7 +297,7 @@ final class DemoViewModel: ObservableObject {
             for source in pending {
                 status = "Compiling \(compiledOffset + compiledCount + 1)/\(totalCount): \(source.fileName)"
                 do {
-                    try engine.compileSyntax(fromJson: source.json)
+                    try engine.compileJson(source.json, inlineStyle: inlineStyle)
                     compiledCount += 1
                     progressed = true
                 } catch let error as SyntaxCompileError where error.code == SyntaxCompileError.importSyntaxNotFound {
@@ -338,23 +352,23 @@ final class DemoViewModel: ObservableObject {
         !fileName.hasSuffix("-inlineStyle.json") && fileName != Self.yamlNonZeroWidthFile
     }
 
-    private func registerStyleNames(_ engine: HighlightEngine) throws {
-        try engine.registerStyleName("keyword", id: HighlightTheme.styleKeyword)
-        try engine.registerStyleName("string", id: HighlightTheme.styleString)
-        try engine.registerStyleName("number", id: HighlightTheme.styleNumber)
-        try engine.registerStyleName("comment", id: HighlightTheme.styleComment)
-        try engine.registerStyleName("class", id: HighlightTheme.styleClass)
-        try engine.registerStyleName("method", id: HighlightTheme.styleMethod)
-        try engine.registerStyleName("variable", id: HighlightTheme.styleVariable)
-        try engine.registerStyleName("punctuation", id: HighlightTheme.stylePunctuation)
-        try engine.registerStyleName("annotation", id: HighlightTheme.styleAnnotation)
-        try engine.registerStyleName("preprocessor", id: HighlightTheme.stylePreprocessor)
-        try engine.registerStyleName("macro", id: HighlightTheme.styleMacro)
-        try engine.registerStyleName("lifetime", id: HighlightTheme.styleLifetime)
-        try engine.registerStyleName("selector", id: HighlightTheme.styleSelector)
-        try engine.registerStyleName("builtin", id: HighlightTheme.styleBuiltin)
-        try engine.registerStyleName("url", id: HighlightTheme.styleURL)
-        try engine.registerStyleName("property", id: HighlightTheme.styleProperty)
+    private func registerStyleNames(_ engine: Engine) throws {
+        try engine.registerStyle("keyword", id: HighlightTheme.styleKeyword)
+        try engine.registerStyle("string", id: HighlightTheme.styleString)
+        try engine.registerStyle("number", id: HighlightTheme.styleNumber)
+        try engine.registerStyle("comment", id: HighlightTheme.styleComment)
+        try engine.registerStyle("class", id: HighlightTheme.styleClass)
+        try engine.registerStyle("method", id: HighlightTheme.styleMethod)
+        try engine.registerStyle("variable", id: HighlightTheme.styleVariable)
+        try engine.registerStyle("punctuation", id: HighlightTheme.stylePunctuation)
+        try engine.registerStyle("annotation", id: HighlightTheme.styleAnnotation)
+        try engine.registerStyle("preprocessor", id: HighlightTheme.stylePreprocessor)
+        try engine.registerStyle("macro", id: HighlightTheme.styleMacro)
+        try engine.registerStyle("lifetime", id: HighlightTheme.styleLifetime)
+        try engine.registerStyle("selector", id: HighlightTheme.styleSelector)
+        try engine.registerStyle("builtin", id: HighlightTheme.styleBuiltin)
+        try engine.registerStyle("url", id: HighlightTheme.styleURL)
+        try engine.registerStyle("property", id: HighlightTheme.styleProperty)
     }
 
     private func closeCurrentDocument() {
@@ -372,8 +386,8 @@ final class DemoViewModel: ObservableObject {
     }
 
     private func textPosition(in text: String, at target: String.Index) -> TextPosition {
-        var line = 0
-        var column = 0
+        var line: UInt32 = 0
+        var column: UInt32 = 0
         var index = text.startIndex
 
         while index < target {
@@ -381,7 +395,7 @@ final class DemoViewModel: ObservableObject {
                 line += 1
                 column = 0
             } else {
-                column += text[index].unicodeScalars.count
+                column += UInt32(text[index].utf16.count)
             }
             index = text.index(after: index)
         }

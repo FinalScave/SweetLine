@@ -4,274 +4,236 @@ SweetLine 语法高亮引擎的 HarmonyOS ArkTS 绑定。
 
 ## 简介
 
-SweetLine 是一个跨平台、高性能、可扩展的语法高亮引擎，专为现代代码编辑器和代码展示场景设计。核心基于 Oniguruma 正则引擎和有限状态机模型，支持大文件实时语法高亮、增量更新、作用域/缩进引导线分析，以及可用于彩虹括号渲染的括号匹配分析。
+SweetLine 是一个跨平台、高性能、可扩展的语法高亮与代码结构分析引擎，核心基于 Oniguruma 正则引擎、惰性 DFA / 栈式状态机与 Dyck Monoid B-Tree，支持百万行级大文件按需高亮、有界预算推进、作用域缩进引导线分析、彩虹括号渲染及 O(log N) 任意距离括号匹配查找。
 
-本包提供 HarmonyOS 平台的 NAPI 原生绑定，支持：
+本包提供 HarmonyOS 平台的 N-API 原生绑定（默认采用 `ColumnUnit.UTF16_CODE_UNITS`，直接对齐 ArkTS 字符串索引），支持：
 
-- 全量高亮分析
-- 托管文档增量高亮
-- 可见行范围高亮切片
-- 单行分析与行状态传递
-- 缩进引导线分析
-- 彩虹括号渲染与匹配对象查找
-- JSON 语法规则编译
-- 样式名称注册与宏定义
+- 一次性文本高亮、单行高亮、缩进引导线与括号对分析
+- 基于托管 `Document` 的 `DocumentAnalyzer` 增量补丁与可见区切片高亮
+- 基于外部零拷贝 `LineSource` 的 `Analyzer` 增量状态推进与有界预算（`Budget`）查询
+- `findMatchingBracket` 任意距离括号匹配定位
+- 内联样式与 `StylePalette` 静态样式表查询
+- JSON 语法规则编译、`#ifdef` 预处理宏与样式注册
 
 ## 安装
 
 ```bash
-ohpm install @qiplat/sweetline@1.3.2
+ohpm install @qiplat/sweetline
 ```
 
-OpenHarmony ohpm 环境配置等更多内容，请参考 [如何安装 OpenHarmony ohpm 包](https://ohpm.openharmony.cn/#/cn/help/downloadandinstall)。
+OpenHarmony ohpm 环境配置请参考 [如何安装 OpenHarmony ohpm 包](https://ohpm.openharmony.cn/#/cn/help/downloadandinstall)。
 
 ## 快速开始
 
-### 全量高亮分析
+### 一次性文本高亮
 
 ```typescript
 import { sweetline } from '@qiplat/sweetline';
 
-const config = new sweetline.HighlightConfig();
-const engine = new sweetline.HighlightEngine(config);
+const engine = new sweetline.Engine();
+engine.registerStyle('keyword', 1);
+engine.registerStyle('string', 2);
+engine.compileJson(syntaxJson);
 
-engine.compileSyntaxFromJson(syntaxJson);
-
-const analyzer = engine.createAnalyzerByFileName('example.java');
-if (analyzer) {
-  const result = analyzer.analyzeText(sourceCode);
-  for (const line of result.lines) {
-    for (const span of line.spans) {
-      // span.range
-      // span.styleId
-    }
+const result = engine.highlightText('example.java', sourceCode);
+for (let i = 0; i < result.lines.length; i++) {
+  const entry = result.lines[i];
+  for (let t = 0; t < entry.tokenCount; t++) {
+    const token = result.tokens[entry.tokenOffset + t];
+    // token.start, token.length, token.styleId (默认 UTF-16 列单位)
   }
-  analyzer.close();
 }
 engine.close();
 ```
 
-### 托管文档增量分析
+### 托管文档增量高亮（`Document` + `DocumentAnalyzer`）
 
 ```typescript
 import { sweetline } from '@qiplat/sweetline';
 
-const config = new sweetline.HighlightConfig();
-const engine = new sweetline.HighlightEngine(config);
-engine.compileSyntaxFromJson(syntaxJson);
+const engine = new sweetline.Engine();
+engine.registerStyle('keyword', 1);
+engine.compileJson(syntaxJson);
 
-const uri = 'example.java';
-const document = new sweetline.Document(uri, sourceCode);
-const analyzer = engine.loadDocument(document);
+const document = new sweetline.Document('example.java', sourceCode);
+const analyzer = engine.createDocumentAnalyzer(document);
 
-if (analyzer) {
+if (analyzer !== null) {
   const full = analyzer.analyze();
 
   const changeRange = new sweetline.TextRange(
-    new sweetline.TextPosition(2, 4),
-    new sweetline.TextPosition(2, 8)
+    new sweetline.Position(2, 4),
+    new sweetline.Position(2, 8)
+  );
+  const updated = analyzer.patchAndAnalyze(changeRange, 'modified');
+
+  // 仅返回可见区切片
+  const visible = analyzer.patchAndAnalyzeRange(
+    changeRange,
+    'updated',
+    new sweetline.LineRange(0, 60)
   );
 
-  const updated = analyzer.analyzeIncremental(changeRange, 'modified');
+  // 查询可见区缩进引导线与彩虹括号
+  const guides = analyzer.analyzeIndentGuidesRange(new sweetline.LineRange(0, 60));
+  const brackets = analyzer.analyzeBracketPairsRange(new sweetline.LineRange(0, 60));
+  const match = analyzer.findMatchingBracket(0, 12);
+
   analyzer.close();
 }
-engine.removeDocument(uri);
+
 document.close();
 engine.close();
 ```
 
-### 按当前文档状态分析并返回可见区切片
+### 自定义 `LineSource` 与核心增量 `Analyzer`
+
+适合编辑器自带文本存储（如 PieceTree / 行数组）的场景，支持局部收敛、后台分片推进和近似可视区高亮：
 
 ```typescript
-const visibleRange = new sweetline.LineRange(100, 80);
+import { sweetline } from '@qiplat/sweetline';
 
-const analyzedSlice = analyzer?.analyzeLineRange(visibleRange);
+class ArrayLineSource implements sweetline.LineSource {
+  private lines: Array<string>;
+
+  constructor(lines: Array<string>) {
+    this.lines = lines;
+  }
+
+  lineCount(): number {
+    return this.lines.length;
+  }
+
+  readLine(line: number): string | null {
+    return line >= 0 && line < this.lines.length ? this.lines[line] : null;
+  }
+}
+
+const source = new ArrayLineSource(lines);
+const config = new sweetline.AnalyzerConfig();
+const analyzer = engine.createAnalyzer('main.ts', source, config);
+
+if (analyzer !== null) {
+  // 有界预算推进词法与结构前沿
+  const budget = new sweetline.Budget(500, 0, 2000, false);
+  const adv = analyzer.advanceHighlight(1000, budget);
+
+  // 查询当前可见区（未到达精确前沿时可先近似渲染）
+  const viewport = analyzer.queryHighlight(
+    0,
+    60,
+    sweetline.ColumnUnit.UTF16_CODE_UNITS,
+    sweetline.HighlightMode.APPROXIMATE
+  );
+
+  // 修改行数组后通知增量编辑
+  const editResult = analyzer.applyEdit(new sweetline.LineEdit(10, 10, 10));
+  analyzer.close();
+}
 ```
-
-### 增量分析并仅返回可见区切片
-
-```typescript
-const visibleRange = new sweetline.LineRange(100, 80);
-
-const slice = analyzer?.analyzeIncrementalInLineRange(
-  new sweetline.TextRange(
-    new sweetline.TextPosition(120, 0),
-    new sweetline.TextPosition(120, 0)
-  ),
-  '// inserted\\n',
-  visibleRange
-);
-```
-
-### 基于缓存结果直接读取可见区切片
-
-```typescript
-// 先执行 analyze() 或 analyzeIncremental(...)
-analyzer?.analyze();
-
-const visibleSlice = analyzer?.getHighlightSlice(
-  new sweetline.LineRange(0, 60)
-);
-```
-
-`analyzeLineRange(...)` 会基于当前托管文档状态分析足够的行，以覆盖请求的可见区，并直接返回该切片。
-`getHighlightSlice(...)` 不会重新执行高亮分析，只会从当前缓存结果中截取指定行范围，适合编辑器滚动、可视区刷新等场景。
 
 ### 单行分析
 
 ```typescript
-const analyzer = engine.createAnalyzerByFileName('example.py');
-if (analyzer) {
-  const lineInfo = new sweetline.TextLineInfo(0, 0, 0);
-  const result = analyzer.analyzeLine('def hello():', lineInfo);
-  // result.highlight
-  // result.endState
-  // result.charCount
-}
+const lineResult = engine.analyzeLine('example.py', 'def hello():', 0);
+// lineResult.tokens
+// lineResult.endState
+// lineResult.isTruncated()
 ```
 
-### 缩进引导线分析
+### 内联样式与 `StylePalette`
 
 ```typescript
-const analyzer = engine.createAnalyzerByFileName('example.java');
-if (analyzer) {
-  const guideResult = analyzer.analyzeIndentGuides(sourceCode);
-  for (const guide of guideResult.guideLines) {
-    // guide.column
-    // guide.startLine
-    // guide.endLine
+const engine = new sweetline.Engine();
+const syntaxName = engine.compileJson(inlineStyleSyntaxJson, true);
+const palette = engine.getPalette(syntaxName);
+const result = engine.highlightText(syntaxName, sourceCode);
+
+if (palette !== null && palette.hasInlineStyles) {
+  for (const token of result.tokensOfLine(0)) {
+    const style = palette.style(token.styleId);
+    // style.foreground, style.background, style.isBold(), style.isItalic()
   }
 }
-```
-
-缩进引导线分析直接基于文本执行，不需要先执行高亮分析。托管文档场景可使用 `analyzeIndentGuidesInLineRange(visibleRange)` 只分析当前可见行范围。
-
-### 彩虹括号与括号匹配分析
-
-```typescript
-const analyzer = engine.createAnalyzerByFileName('example.java');
-if (analyzer) {
-  const bracketResult = analyzer.analyzeBracketPairs(sourceCode);
-  for (const line of bracketResult.lines) {
-    for (const token of line.tokens) {
-      token.range;
-      token.depth;
-      token.matchState;
-      token.partnerRange;
-    }
-  }
-}
-```
-
-括号匹配分析直接基于文本执行，不需要先执行高亮分析。`token.depth` 可用于彩虹括号配色，`token.partnerRange` 可用于定位匹配对象。托管文档场景可使用 `analyzeBracketPairsInLineRange(visibleRange)` 只分析当前可见行范围。
-
-### 内联样式模式
-
-```typescript
-const config = new sweetline.HighlightConfig(false, true);
-const engine = new sweetline.HighlightEngine(config);
-
-// TokenSpan 将直接携带 inlineStyle
-// span.inlineStyle.foreground
-// span.inlineStyle.background
-// span.inlineStyle.isBold
-// span.inlineStyle.isItalic
+engine.close();
 ```
 
 ## API 概览
 
 ### 核心类
 
-| 类名 | 说明 |
-|------|------|
-| `HighlightEngine` | 高亮引擎，负责编译语法规则、创建分析器 |
-| `HighlightConfig` | 高亮配置（索引显示、内联样式、Tab 宽度） |
-| `SyntaxRule` | 已编译的语法规则 |
-| `TextAnalyzer` | 纯文本分析器，适用于全量分析和单行分析 |
-| `DocumentAnalyzer` | 文档分析器，支持托管文档增量更新和切片读取 |
-| `Document` | 托管文档，支持增量编辑 |
+| 类 / 接口 | 说明 |
+|-----------|------|
+| `Engine` | 语法编译器、样式注册表、分析器工厂与一次性分析入口 |
+| `Document` | 内置分块 UTF-8 托管文档，支持 O(1) 局部补丁与行尾保留 |
+| `Analyzer` | 核心增量分析器，绑定编译语法与外部 `LineSource` |
+| `DocumentAnalyzer` | 高层同步门面，组合 `Document` 与增量 `Analyzer` |
+| `LineSource` | 外部按行文本提供者接口（`lineCount()` / `readLine(line)`） |
+| `AnalyzerConfig` | 分析器运行时配置（Tab 宽度、单行截断阈值、结构开关等） |
+| `Budget` | 协作式行数、字节数、微秒时间预算与取消控制 |
 
-### `HighlightEngine`
-
-| 方法                                       | 说明                  |
-|------------------------------------------|---------------------|
-| `compileSyntaxFromJson(json)`            | 编译 JSON 字符串中的语法规则   |
-| `compileSyntaxFromFile(path)`            | 从文件路径编译语法规则         |
-| `registerStyleName(styleName, styleId)`  | 注册样式名称与 styleId 的映射 |
-| `getStyleName(styleId)`                  | 获取 styleId 对应的样式名称  |
-| `defineMacro(macroName)`                 | 定义预处理宏              |
-| `undefineMacro(macroName)`               | 取消预处理宏              |
-| `createAnalyzerByFileName(fileName)`     | 按文件名路由创建分析器         |
-| `createAnalyzerBySyntaxName(syntaxName)` | 按语法名称直接创建分析器        |
-| `loadDocument(document)`                 | 加载托管文档并返回增量分析器      |
-| `removeDocument(uri)`                    | 移除已加载的托管文档          |
-| `close()`                                | 释放高亮引擎持有的原生资源       |
-
-### `TextAnalyzer`
+### `Engine`
 
 | 方法 | 说明 |
 |------|------|
-| `analyzeText(text)` | 对整段文本做全量高亮分析 |
-| `analyzeLine(text, lineInfo)` | 对单行文本做分析，并返回行结束状态 |
-| `analyzeIndentGuides(text)` | 对文本执行缩进引导线分析 |
-| `analyzeBracketPairs(text)` | 对文本执行括号匹配分析 |
+| `defineMacro(name)` / `undefineMacro(name)` / `isMacroDefined(name)` | 预处理宏管理 |
+| `registerStyle(name, styleId)` / `styleName(styleId)` | 样式名称与 ID 映射管理 |
+| `compileJson(json, inlineStyle?)` | 从 JSON 字符串编译语法规则并返回语法名称 |
+| `compileFile(path, inlineStyle?)` | 从 JSON 文件编译语法规则并返回语法名称 |
+| `getPalette(syntaxName)` | 获取已编译语法的静态 `StylePalette` |
+| `highlightText(syntaxOrFile, text, columnUnit?)` | 一次性高亮整段文本 |
+| `analyzeLine(syntaxOrFile, lineText, startState?, columnUnit?)` | 单行高亮分析并返回行尾状态 |
+| `analyzeIndentGuides(syntaxOrFile, text, tabSize?)` | 一次性缩进引导线分析 |
+| `analyzeBracketPairs(syntaxOrFile, text, columnUnit?)` | 一次性括号对分析 |
+| `createAnalyzer(fileName, lineSource, config?)` | 按文件名路由创建核心增量 `Analyzer` |
+| `createAnalyzerBySyntax(syntaxName, lineSource, config?)` | 按语法名称创建核心增量 `Analyzer` |
+| `createDocumentAnalyzer(document, syntaxOrFile?, config?)` | 为 `Document` 创建 `DocumentAnalyzer` |
+| `close()` | 释放原生引擎资源 |
+
+### `Analyzer`
+
+| 方法 | 说明 |
+|------|------|
+| `applyEdits(edits, localBudget?)` / `applyEdit(edit, localBudget?)` | 通知行级编辑并尝试局部状态收敛 |
+| `advanceHighlight(targetLine, budget?)` | 按预算推进精确词法前沿 |
+| `advanceStructure(targetLine, budget?)` | 按预算推进结构 Dyck B-Tree 前沿 |
+| `queryHighlight(startLine, lineCount, columnUnit?, mode?, budget?)` | 查询指定行范围高亮结果 |
+| `queryIndentGuides(startLine, lineCount, budget?)` | 查询指定行范围缩进引导线 |
+| `queryBracketPairs(startLine, lineCount, columnUnit?, budget?)` | 查询指定行范围括号对 |
+| `findMatchingBracket(line, column, columnUnit?, budget?)` | O(log N) 查找指定位置的匹配括号 |
+| `highlightFrontier()` / `structureFrontier()` | 查询当前精确词法 / 结构前沿行号 |
+| `close()` | 释放原生分析器资源 |
 
 ### `DocumentAnalyzer`
 
 | 方法 | 说明 |
 |------|------|
-| `analyze()` | 对托管文档做全量高亮分析 |
-| `analyzeIncremental(range, newText)` | 应用补丁并返回整篇文档高亮结果 |
-| `analyzeIncrementalByIndex(startIndex, endIndex, newText)` | 按字符索引范围执行增量分析 |
-| `analyzeLineRange(visibleRange)` | 按当前文档状态分析足够的行，并返回指定行范围切片 |
-| `analyzeIncrementalInLineRange(range, newText, visibleRange)` | 增量分析后，仅返回指定行范围切片 |
-| `getHighlightSlice(visibleRange)` | 从当前缓存高亮结果中直接截取指定行范围 |
-| `analyzeIndentGuides()` | 分析托管文档的缩进引导线 |
-| `analyzeIndentGuidesInLineRange(visibleRange)` | 分析指定可见行范围的缩进引导线 |
-| `analyzeBracketPairs()` | 分析托管文档的括号匹配 |
-| `analyzeBracketPairsInLineRange(visibleRange)` | 分析指定可见行范围的括号匹配 |
-| `getDocument()` | 获取当前关联的托管文档 |
+| `analyze(columnUnit?)` / `analyzeRange(range, columnUnit?, mode?)` | 全量或按可见区范围高亮 |
+| `patchAndAnalyze(range, newText, columnUnit?)` | 应用补丁并返回全文档高亮 |
+| `patchAndAnalyzeRange(range, newText, visibleRange, columnUnit?)` | 应用补丁并仅返回可见区高亮 |
+| `analyzeIndentGuides()` / `analyzeIndentGuidesRange(range)` | 全量或按范围计算缩进引导线 |
+| `analyzeBracketPairs(columnUnit?)` / `analyzeBracketPairsRange(range, columnUnit?, budget?)` | 全量或按范围计算括号对 |
+| `findMatchingBracket(line, column, columnUnit?)` | 查找匹配括号对 |
+| `document()` / `core()` | 获取底层共享 `Document` 或核心 `Analyzer` |
+| `close()` | 释放原生文档分析器资源 |
+
+### 数据模型与枚举
+
+- **枚举**：`ColumnUnit`、`AdvanceStatus`、`HighlightMode`、`ScopeState`、`BracketKind`、`BracketMatchState`
+- **基础与编辑**：`Position`、`TextRange`、`LineRange`、`LineEdit`、`EditResult`、`AdvanceResult`
+- **高亮与样式**：`Token`、`LineEntry`、`HighlightResult`、`LineAnalyzeResult`、`Style`、`StylePalette`
+- **结构分析**：`IndentGuideResult`、`IndentGuideLine`、`LineScopeState`、`BranchPoint`、`BracketResult`、`LineBrackets`、`BracketToken`、`BracketMatch`
+- **异常**：`SyntaxCompileError`
 
 ## 资源管理
 
-`HighlightEngine`、`SyntaxRule`、`Document`、`TextAnalyzer` 和 `DocumentAnalyzer` 都持有原生资源，不再使用时应显式调用 `close()`。
-
-托管文档应依次关闭 `DocumentAnalyzer`、调用 `HighlightEngine.removeDocument(uri)`、关闭 `Document`，最后关闭 `HighlightEngine`。
-
-### 数据类
-
-| 类名 | 说明 |
-|------|------|
-| `TextPosition` | 文本位置（行、列、索引） |
-| `TextRange` | 文本范围（起止位置） |
-| `TokenSpan` | 高亮标记片段（范围 + 样式） |
-| `InlineStyle` | 内联样式（前景色、背景色、粗体、斜体等） |
-| `LineHighlight` | 单行高亮结果 |
-| `DocumentHighlight` | 全文档高亮结果 |
-| `LineRange` | 行范围描述（起始行 + 行数） |
-| `DocumentHighlightSlice` | 指定行范围的高亮切片 |
-| `IndentGuideResult` | 缩进引导线分析结果 |
-| `IndentGuideLine` | 单条缩进引导线 |
-| `LineScopeState` | 行作用域状态 |
-| `BracketPairResult` | 括号匹配分析结果，可用于彩虹括号渲染 |
-| `BracketToken` | 单个括号 token，包含深度、匹配状态和匹配对象范围 |
-| `TextLineInfo` | 文本行元数据 |
-| `LineAnalyzeResult` | 单行分析结果 |
-
-## 语法规则
-
-引擎通过 JSON 文件定义语法规则。开源仓库当前提供 `100+` 语法规则文件，覆盖主流编程语言、标记语言、配置语言、模板语言和专用语法，可从 [SweetLine 开源仓库](https://github.com/FinalScave/SweetLine) 的 `syntaxes/` 目录下载使用。
-
-规则路由元数据支持 `fileName` / `fileNames`、`fileSuffix` / `fileSuffixes` 以及 `fileNamePattern` / `fileNamePatterns`。如果调用方已经明确知道语法名称，也可以直接使用 `createAnalyzerBySyntaxName(...)`。
-
-你也可以按照 JSON 语法规则格式自定义语言支持。
+`Engine`、`Document`、`Analyzer` 和 `DocumentAnalyzer` 底层均由 N-API 对象托管并支持 GC 自动回收；为及时释放大文件缓存和 `LineSource` 引用，建议在不再使用时显式调用 `close()`。
 
 ## 约束与限制
 
 - 支持架构：`arm64-v8a`、`x86_64`
 - 依赖 C++ 共享运行时（`c++_shared`）
-- `analyzeLineRange(...)` 会触发必要的分析，以保证请求的切片可用
-- `getHighlightSlice(...)` 依赖已有缓存结果；请先调用 `analyze()` 或 `analyzeIncremental(...)`
+- 默认列单位为 `ColumnUnit.UTF16_CODE_UNITS`，可直接用于 ArkTS `string.substring(...)`
 
 ## 开源协议
 

@@ -7,24 +7,209 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["mov", "movz", "movk", "movn", "movi", "mvn", "movf", "movd"]
+    },
+    "keyword2": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["adr", "adrp", "prfm", "prfum"]
+    },
+    "keyword3": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "add", "adds", "adc", "adcs", "sub", "subs", "sbc", "sbcs", "neg", "negs", "ngc", "ngcs",
+        "cmp", "cmn", "ccmp", "ccmn"
+      ]
+    },
+    "keyword4": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "and", "ands", "orr", "orrs", "eor", "eors", "eon", "orns", "bic", "bics", "bif", "bit",
+        "bsl", "tst"
+      ]
+    },
+    "keyword5": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["lsl", "lsr", "asr", "ror", "lslv", "lsrv", "asrv", "rorv", "shl", "shr", "sar"]
+    },
+    "keyword6": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "uxtb", "uxth", "uxtw", "uxtx", "sxtb", "sxth", "sxtw", "sxtx", "sbfx", "ubfx", "bfi",
+        "bfxil", "extr"
+      ]
+    },
+    "keyword7": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "mul", "madd", "msub", "smull", "umull", "smulh", "umulh", "smaddl", "umaddl", "smsubl",
+        "umsubl", "smul", "umul", "smnegl", "umnegl"
+      ]
+    },
+    "keyword8": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["sdiv", "udiv"]
+    },
+    "keyword9": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "ldr", "ldrb", "ldrh", "ldrsb", "ldrsh", "ldrsw", "ldur", "ldurb", "ldurh", "ldursb",
+        "ldursh", "ldursw", "ldp", "ldpsw", "ldxp", "ldaxp", "ldxr", "ldaxr", "ldxrb", "ldaxrb",
+        "ldxrh", "ldaxrh", "ldar", "ldlar", "ldarb", "ldlarb", "ldarh", "ldlarh"
+      ]
+    },
+    "keyword10": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "str", "strb", "strh", "stur", "sturb", "sturh", "stp", "stxp", "stlxp", "stxr", "stlxr",
+        "stxrb", "stlxrb", "stxrh", "stlxrh", "stlr", "stllr", "stlrb", "stllrb", "stlrh",
+        "stllrh"
+      ]
+    },
+    "keyword11": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "ldr", "ldrb", "ldrh", "ldrsb", "ldrsh", "ldrsw", "str", "strb", "strh", "ldp", "stp",
+        "ldnp", "stnp", "ldtr", "ldtrb", "ldtrh", "ldtrsb", "ldtrsh", "ldtrsw", "sttr", "sttrb",
+        "sttrh"
+      ]
+    },
+    "keyword12": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["csel", "csinc", "csinv", "csneg", "cset", "csetm", "cinc", "cinv", "cneg"]
+    },
+    "keyword13": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["bfm", "bfi", "bfxil", "sbfm", "sbfi", "sbfx", "ubfm", "ubfi", "ubfx", "extr"]
+    },
+    "keyword14": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["clz", "cls", "rev", "rev16", "rev32", "rev64", "rbit"]
+    },
+    "keyword15": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "ld1", "ld2", "ld3", "ld4", "st1", "st2", "st3", "st4", "ld1r", "ld2r", "ld3r", "ld4r",
+        "ldnp", "stnp", "ldp", "stp"
+      ]
+    },
+    "keyword16": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "fmov", "fmovz", "fmovi", "fabs", "fneg", "fsqrt", "fadd", "fsub", "fdiv", "fmul",
+        "fmadd", "fmsub", "fnmadd", "fnmsub", "fmax", "fmin", "fmaxnm", "fminnm", "fcmp",
+        "fccmp", "fccmpe", "fcmpe", "fcsel", "fcvt", "fcvtzs", "fcvtzu", "scvtf", "ucvtf",
+        "fjcvtzs"
+      ]
+    },
+    "keyword17": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "frinta", "frintm", "frintn", "frintp", "frintx", "frintz", "frinti", "frint32x",
+        "frint32z", "frint64x", "frint64z"
+      ]
+    },
+    "keyword18": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["nop", "yield", "wfe", "wfi", "sev", "sevl", "dmb", "dsb", "isb", "hint", "clrex"]
+    },
+    "keyword19": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "mrs", "msr", "sys", "sysl", "ic", "dc", "at", "tlbi", "vmalle1is", "vmalle1", "alle2is",
+        "alle2", "alle3is", "alle3"
+      ]
+    },
+    "keyword20": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["svc", "hvc", "smc", "brk", "hlt", "eret", "drps", "dcps1", "dcps2", "dcps3"]
+    },
+    "keyword21": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["crc32b", "crc32h", "crc32w", "crc32x", "crc32cb", "crc32ch", "crc32cw", "crc32cx"]
+    },
+    "keyword22": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "pacia", "pacib", "paciza", "pacizb", "pacdza", "pacdzb", "autia", "autib", "autiza",
+        "autizb", "autdza", "autdzb", "pacda", "pacdb", "xpaci", "xpacd"
+      ]
+    },
+    "builtin": {
+      "style": "builtin",
+      "caseInsensitive": true,
+      "words": [
+        "el0", "el1", "el2", "el3", "currentel", "spsel", "daifset", "daifclr", "pan", "uao",
+        "dit", "ssbs", "tco"
+      ]
+    },
+    "annotation": {
+      "style": "annotation",
+      "caseInsensitive": true,
+      "words": [
+        "sy", "st", "ld", "ish", "ishst", "ishld", "nsh", "nshst", "nshld", "osh", "oshst",
+        "oshld"
+      ]
+    }
+  },
+  "delimited": [
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment"
+    }
+  ],
   "fragments": {
     "lineCommentRule": [
       {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "(?m)(^|\\s)(@)(?=\\s|$)(.*)",
         "styles": [2, "comment", 3, "comment"],
         "subStates": [3, "lineCommentContent"]
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
       }
     ],
     "singleQuotedStringRule": [
@@ -38,9 +223,7 @@
   "states": {
     "default": [
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
+        "useDelimited": "blockComment"
       },
       {
         "pattern": "(?m)^\\s*((?:\\.[A-Za-z_][A-Za-z0-9_]*|[0-9]+|${identifier}(?:\\.${identifier})*))(\\s*:)",
@@ -67,96 +250,14 @@
         "styles": [1, "punctuation", 2, "preprocessor"]
       },
       {
-        "pattern": "(?i)\\b(mov|movz|movk|movn|movi|mvn|movf|movd)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(adr|adrp|prfm|prfum)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(add|adds|adc|adcs|sub|subs|sbc|sbcs|neg|negs|ngc|ngcs|cmp|cmn|ccmp|ccmn)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(and|ands|orr|orrs|eor|eors|eon|orns|bic|bics|bif|bit|bsl|tst)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(lsl|lsr|asr|ror|lslv|lsrv|asrv|rorv|shl|shr|sar)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(uxtb|uxth|uxtw|uxtx|sxtb|sxth|sxtw|sxtx|sbfx|ubfx|bfi|bfxil|extr)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(mul|madd|msub|smull|umull|smulh|umulh|smaddl|umaddl|smsubl|umsubl|smul|umul|smnegl|umnegl)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(sdiv|udiv)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(ldr|ldrb|ldrh|ldrsb|ldrsh|ldrsw|ldur|ldurb|ldurh|ldursb|ldursh|ldursw|ldp|ldpsw|ldxp|ldaxp|ldxr|ldaxr|ldxrb|ldaxrb|ldxrh|ldaxrh|ldar|ldlar|ldarb|ldlarb|ldarh|ldlarh)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(str|strb|strh|stur|sturb|sturh|stp|stxp|stlxp|stxr|stlxr|stxrb|stlxrb|stxrh|stlxrh|stlr|stllr|stlrb|stllrb|stlrh|stllrh)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(ldr|ldrb|ldrh|ldrsb|ldrsh|ldrsw|str|strb|strh|ldp|stp|ldnp|stnp|ldtr|ldtrb|ldtrh|ldtrsb|ldtrsh|ldtrsw|sttr|sttrb|sttrh)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": ["keyword", "keyword2", "keyword3", "keyword4", "keyword5", "keyword6", "keyword7", "keyword8", "keyword9", "keyword10", "keyword11"]
       },
       {
         "pattern": "(?i)\\b(blr|bl|br|ret|eret|drps|cbz|cbnz|tbz|tbnz|b(?:\\.(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)|eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)?)\\b",
         "styles": [1, "keyword"]
       },
       {
-        "pattern": "(?i)\\b(csel|csinc|csinv|csneg|cset|csetm|cinc|cinv|cneg)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(bfm|bfi|bfxil|sbfm|sbfi|sbfx|ubfm|ubfi|ubfx|extr)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(clz|cls|rev|rev16|rev32|rev64|rbit)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(ld1|ld2|ld3|ld4|st1|st2|st3|st4|ld1r|ld2r|ld3r|ld4r|ldnp|stnp|ldp|stp)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(fmov|fmovz|fmovi|fabs|fneg|fsqrt|fadd|fsub|fdiv|fmul|fmadd|fmsub|fnmadd|fnmsub|fmax|fmin|fmaxnm|fminnm|fcmp|fccmp|fccmpe|fcmpe|fcsel|fcvt|fcvtzs|fcvtzu|scvtf|ucvtf|fjcvtzs)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(frinta|frintm|frintn|frintp|frintx|frintz|frinti|frint32x|frint32z|frint64x|frint64z)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(nop|yield|wfe|wfi|sev|sevl|dmb|dsb|isb|hint|clrex|dsb|dmb|isb)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(mrs|msr|sys|sysl|ic|dc|at|tlbi|vmalle1is|vmalle1|alle2is|alle2|alle3is|alle3)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(svc|hvc|smc|brk|hlt|eret|drps|dcps1|dcps2|dcps3)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(crc32b|crc32h|crc32w|crc32x|crc32cb|crc32ch|crc32cw|crc32cx)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(pacia|pacib|paciza|pacizb|pacdza|pacdzb|autia|autib|autiza|autizb|autdza|autdzb|pacda|pacdb|xpaci|xpacd)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": ["keyword12", "keyword13", "keyword14", "keyword15", "keyword16", "keyword17", "keyword18", "keyword19", "keyword20", "keyword21", "keyword22"]
       },
       {
         "pattern": "(?i)\\b(x(?:[0-9]|[12][0-9]|3[01])|sp|wsp|lr|fp|xzr)\\b",
@@ -199,12 +300,7 @@
         "styles": [1, "builtin"]
       },
       {
-        "pattern": "(?i)\\b(el0|el1|el2|el3|currentel|spsel|daifset|daifclr|pan|uao|dit|ssbs|tco)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "(?i)\\b(sy|st|ld|ish|ishst|ishld|nsh|nshst|nshld|osh|oshst|oshld)\\b",
-        "styles": [1, "annotation"]
+        "useKeywords": ["builtin", "annotation"]
       },
       {
         "pattern": "(\\#)(-?0[xX][0-9a-fA-F]+)\\b",
@@ -231,7 +327,10 @@
         "style": "number"
       },
       {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule"]
+        "useDelimited": "doubleString"
+      },
+      {
+        "include": "singleQuotedStringRule"
       },
       {
         "pattern": "[+\\-*/=&<>!~|^]",
@@ -243,17 +342,6 @@
       },
       {
         "include": "lineCommentRule"
-      }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ],
     "stringContent": [

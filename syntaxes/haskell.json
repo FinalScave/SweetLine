@@ -10,6 +10,40 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "case", "of", "if", "then", "else", "let", "in", "do", "where", "qualified", "as",
+      "hiding", "safe", "unsafe", "foreign", "default", "infix", "infixl", "infixr", "forall",
+      "mdo", "rec", "pattern", "family", "role"
+    ],
+    "pragmaKeyword": {
+      "style": "keyword",
+      "words": [
+        "LANGUAGE", "OPTIONS_GHC", "INLINE", "INLINABLE", "NOINLINE", "RULES", "ANN",
+        "DEPRECATED", "WARNING", "MINIMAL", "UNPACK", "NOUNPACK", "SPECIALISE", "SPECIALIZE",
+        "LINE"
+      ]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "--",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -17,18 +51,11 @@
         "style": "url"
       }
     ],
-    "lineCommentRule": [
-      {
-        "pattern": "(--)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
     "blockCommentStartRule": [
       {
         "pattern": "\\{-",
         "style": "comment",
-        "state": "blockComment"
+        "push": "blockComment"
       }
     ],
     "pragmaStartRule": [
@@ -36,13 +63,6 @@
         "pattern": "\\{-#",
         "style": "annotation",
         "state": "pragma"
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
       }
     ],
     "charLiteralRule": [
@@ -78,7 +98,7 @@
         "include": "blockCommentStartRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\\b(module)\\b${whiteSpace}+(${moduleName})${whiteSpace}+(where)\\b",
@@ -140,8 +160,7 @@
         "include": "recordFieldRule"
       },
       {
-        "pattern": "\\b(?:case|of|if|then|else|let|in|do|where|qualified|as|hiding|safe|unsafe|foreign|default|infix|infixl|infixr|forall|mdo|rec|pattern|family|role)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "pattern": "\\b(?:True|False|Nothing|Just|Left|Right|LT|EQ|GT|IO|Int|Integer|Float|Double|Char|Bool|String|Ordering|Maybe|Either|show|read|length|null|map|not|otherwise|error|id|const|seq|fmap|pure|return|maybe|either|foldl'|foldr|filter|take|drop|head|tail|fst|snd|zip|unzip|concat|lines|words|putStr|putStrLn|getLine|print)\\b",
@@ -176,7 +195,7 @@
         "style": "number"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "include": "charLiteralRule"
@@ -193,8 +212,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(?:LANGUAGE|OPTIONS_GHC|INLINE|INLINABLE|NOINLINE|RULES|ANN|DEPRECATED|WARNING|MINIMAL|UNPACK|NOUNPACK|SPECIALISE|SPECIALIZE|LINE)\\b",
-        "style": "keyword"
+        "useKeywords": "pragmaKeyword"
       },
       {
         "include": "urlRule"
@@ -211,12 +229,12 @@
       {
         "pattern": "\\{-",
         "style": "comment",
-        "state": "blockCommentNested1"
+        "push": "blockComment"
       },
       {
         "pattern": "-\\}",
         "style": "comment",
-        "state": "default"
+        "pop": true
       },
       {
         "include": "urlRule"
@@ -224,118 +242,6 @@
       {
         "pattern": "${any}",
         "style": "comment"
-      },
-      {
-        "onLineEndState": "blockComment"
-      }
-    ],
-    "blockCommentNested1": [
-      {
-        "pattern": "\\{-",
-        "style": "comment",
-        "state": "blockCommentNested2"
-      },
-      {
-        "pattern": "-\\}",
-        "style": "comment",
-        "state": "blockComment"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "blockCommentNested1"
-      }
-    ],
-    "blockCommentNested2": [
-      {
-        "pattern": "\\{-",
-        "style": "comment",
-        "state": "blockCommentNested3"
-      },
-      {
-        "pattern": "-\\}",
-        "style": "comment",
-        "state": "blockCommentNested1"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "blockCommentNested2"
-      }
-    ],
-    "blockCommentNested3": [
-      {
-        "pattern": "\\{-",
-        "style": "comment",
-        "state": "blockCommentNested4"
-      },
-      {
-        "pattern": "-\\}",
-        "style": "comment",
-        "state": "blockCommentNested2"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "blockCommentNested3"
-      }
-    ],
-    "blockCommentNested4": [
-      {
-        "pattern": "\\{-",
-        "style": "comment",
-        "state": "blockCommentNested4"
-      },
-      {
-        "pattern": "-\\}",
-        "style": "comment",
-        "state": "blockCommentNested3"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "blockCommentNested4"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "stringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "include": "stringEscapeRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ],
     "charContent": [
@@ -345,6 +251,11 @@
       {
         "pattern": "${any}",
         "style": "string"
+      }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
       }
     ]
   }

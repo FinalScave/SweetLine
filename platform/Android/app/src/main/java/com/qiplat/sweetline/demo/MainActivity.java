@@ -29,17 +29,20 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.ColorUtils;
 
 import com.google.android.material.card.MaterialCardView;
-import com.qiplat.sweetline.BracketPairResult;
+import com.qiplat.sweetline.BracketMatchState;
+import com.qiplat.sweetline.BracketResult;
 import com.qiplat.sweetline.BracketToken;
 import com.qiplat.sweetline.Document;
 import com.qiplat.sweetline.DocumentAnalyzer;
-import com.qiplat.sweetline.HighlightConfig;
-import com.qiplat.sweetline.HighlightEngine;
-import com.qiplat.sweetline.InlineStyle;
-import com.qiplat.sweetline.LineBracketPairs;
+import com.qiplat.sweetline.Engine;
+import com.qiplat.sweetline.LineBrackets;
+import com.qiplat.sweetline.Position;
+import com.qiplat.sweetline.Range;
 import com.qiplat.sweetline.SpannableStyleFactory;
+import com.qiplat.sweetline.Style;
 import com.qiplat.sweetline.SyntaxCompileError;
 import com.qiplat.sweetline.util.AssetUtils;
+import com.qiplat.sweetline.util.NativeBufferPack;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -52,8 +55,8 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
     private static final String SYNTAX_ASSET_DIR = "syntaxes";
     private static final String EXAMPLE_ASSET_DIR = "examples";
     private static final String SYNTAX_SAMPLE_NAME = "json-sweetline.json";
-    private static final HighlightEngine inlineStyleEngine = new HighlightEngine(new HighlightConfig(true, true));
-    private static final HighlightEngine commonEngine = new HighlightEngine(new HighlightConfig(true, false));
+    private static final Engine inlineStyleEngine = new Engine();
+    private static final Engine commonEngine = new Engine();
     private static final List<String> INLINE_STYLE_SAMPLE_FILES = Arrays.asList(
             "example.java",
             "example.t"
@@ -87,6 +90,7 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
     private TextView compileStatus;
     private TextView themeLabel;
     private CharSequence previousText;
+    private Document currentDocument;
     private DocumentAnalyzer analyzer;
     private boolean shouldAnalyzeChange = false;
     private List<DemoSample> demoSamples = new ArrayList<>();
@@ -177,6 +181,23 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
         });
 
         startPreCompileDemoSyntaxes();
+    }
+
+    @Override
+    protected void onDestroy() {
+        releaseCurrentSample();
+        super.onDestroy();
+    }
+
+    private void releaseCurrentSample() {
+        if (analyzer != null) {
+            analyzer.close();
+            analyzer = null;
+        }
+        if (currentDocument != null) {
+            currentDocument.close();
+            currentDocument = null;
+        }
     }
 
     @Override
@@ -357,22 +378,22 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
         if (commonEngineConfigured) {
             return;
         }
-        commonEngine.registerStyleName("keyword", 1);
-        commonEngine.registerStyleName("string", 2);
-        commonEngine.registerStyleName("number", 3);
-        commonEngine.registerStyleName("comment", 4);
-        commonEngine.registerStyleName("class", 5);
-        commonEngine.registerStyleName("method", 6);
-        commonEngine.registerStyleName("variable", 7);
-        commonEngine.registerStyleName("punctuation", 8);
-        commonEngine.registerStyleName("annotation", 9);
-        commonEngine.registerStyleName("preprocessor", 10);
-        commonEngine.registerStyleName("macro", 11);
-        commonEngine.registerStyleName("lifetime", 12);
-        commonEngine.registerStyleName("selector", 13);
-        commonEngine.registerStyleName("builtin", 14);
-        commonEngine.registerStyleName("url", 15);
-        commonEngine.registerStyleName("property", 16);
+        commonEngine.registerStyle("keyword", 1);
+        commonEngine.registerStyle("string", 2);
+        commonEngine.registerStyle("number", 3);
+        commonEngine.registerStyle("comment", 4);
+        commonEngine.registerStyle("class", 5);
+        commonEngine.registerStyle("method", 6);
+        commonEngine.registerStyle("variable", 7);
+        commonEngine.registerStyle("punctuation", 8);
+        commonEngine.registerStyle("annotation", 9);
+        commonEngine.registerStyle("preprocessor", 10);
+        commonEngine.registerStyle("macro", 11);
+        commonEngine.registerStyle("lifetime", 12);
+        commonEngine.registerStyle("selector", 13);
+        commonEngine.registerStyle("builtin", 14);
+        commonEngine.registerStyle("url", 15);
+        commonEngine.registerStyle("property", 16);
         commonEngine.defineMacro("ANDROID");
         commonEngineConfigured = true;
     }
@@ -387,35 +408,35 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
 
     private int ensureCommonSyntaxesCompiled(List<String> syntaxFiles, int compiledCount,
                                              int totalCount, CompileProgressListener progressListener)
-            throws IOException, SyntaxCompileError {
+            throws IOException {
         configureCommonEngine();
         if (commonSyntaxesCompiled) {
             return compiledCount + syntaxFiles.size();
         }
         long start = System.nanoTime();
-        int finalCompiledCount = compileSyntaxFiles(commonEngine, syntaxFiles, compiledCount,
+        int finalCompiledCount = compileSyntaxFiles(commonEngine, syntaxFiles, false, compiledCount,
                 totalCount, progressListener);
         long end = System.nanoTime();
         commonSyntaxesCompiled = true;
-        Log.i(TAG, String.format("====preCompileCommonSyntaxes: %dus, count=%d",
+        Log.i(TAG, String.format("preCompileCommonSyntaxes: %dus, count=%d",
                 (end - start) / 1000, syntaxFiles.size()));
         return finalCompiledCount;
     }
 
     private int ensureInlineSyntaxesCompiled(int compiledCount, int totalCount,
                                              CompileProgressListener progressListener)
-            throws IOException, SyntaxCompileError {
+            throws IOException {
         configureInlineStyleEngine();
         if (inlineSyntaxesCompiled) {
             return compiledCount + INLINE_STYLE_SYNTAX_FILES.size();
         }
         List<String> syntaxFiles = new ArrayList<>(INLINE_STYLE_SYNTAX_FILES);
         long start = System.nanoTime();
-        int finalCompiledCount = compileSyntaxFiles(inlineStyleEngine, syntaxFiles, compiledCount,
+        int finalCompiledCount = compileSyntaxFiles(inlineStyleEngine, syntaxFiles, true, compiledCount,
                 totalCount, progressListener);
         long end = System.nanoTime();
         inlineSyntaxesCompiled = true;
-        Log.i(TAG, String.format("====preCompileInlineSyntaxes: %dus, count=%d",
+        Log.i(TAG, String.format("preCompileInlineSyntaxes: %dus, count=%d",
                 (end - start) / 1000, syntaxFiles.size()));
         return finalCompiledCount;
     }
@@ -435,9 +456,9 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
         return files;
     }
 
-    private int compileSyntaxFiles(HighlightEngine engine, List<String> syntaxFiles, int compiledCount,
-                                   int totalCount, CompileProgressListener progressListener)
-            throws IOException, SyntaxCompileError {
+    private int compileSyntaxFiles(Engine engine, List<String> syntaxFiles, boolean inlineStyle,
+                                   int compiledCount, int totalCount, CompileProgressListener progressListener)
+            throws IOException {
         List<String> pending = new ArrayList<>(syntaxFiles);
         Collections.sort(pending);
         while (!pending.isEmpty()) {
@@ -447,7 +468,7 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
                 progressListener.onCompiling(syntaxFile, compiledCount, totalCount);
                 String json = AssetUtils.readAsset(this, SYNTAX_ASSET_DIR + "/" + syntaxFile);
                 try {
-                    engine.compileSyntaxFromJson(json);
+                    engine.compileJson(json, inlineStyle);
                     madeProgress = true;
                     compiledCount++;
                 } catch (SyntaxCompileError e) {
@@ -501,22 +522,22 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
     }
 
     private void highlightSample(DemoSample sample) {
-        analyzer = null;
+        releaseCurrentSample();
         try {
-            HighlightEngine engine = sample.inlineStyle ? inlineStyleEngine : commonEngine;
+            Engine engine = sample.inlineStyle ? inlineStyleEngine : commonEngine;
 
             String testCode = AssetUtils.readAsset(this, sample.assetFileName);
-            Document document = new Document(sample.assetFileName, testCode);
+            currentDocument = new Document(sample.assetFileName, testCode);
 
             long start = System.nanoTime();
-            analyzer = engine.loadDocument(document);
+            analyzer = engine.createDocumentAnalyzer(currentDocument);
             long end = System.nanoTime();
-            Log.i(TAG, String.format("====loadDocument: %dus", (end - start) / 1000));
+            Log.i(TAG, String.format("createDocumentAnalyzer: %dus", (end - start) / 1000));
 
             start = System.nanoTime();
             Spannable highlightedText = analyzer != null ? analyzer.analyzeAsSpannable(this) : null;
             end = System.nanoTime();
-            Log.i(TAG, String.format("====analyze: %dus", (end - start) / 1000));
+            Log.i(TAG, String.format("analyze: %dus", (end - start) / 1000));
 
             if (highlightedText == null) {
                 Log.w(TAG, "No syntax rule resolved for sample: " + sample.assetFileName);
@@ -537,35 +558,30 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
             return;
         }
         long startTime = System.nanoTime();
-        Spannable newHighlightedText = null;
+        Position startPos = NativeBufferPack.offsetToPosition(oldText, start);
+        Position endPos = NativeBufferPack.offsetToPosition(oldText, start + before);
+        Range editRange = new Range(startPos, endPos);
+        String replacement = count > 0 ? newText.subSequence(start, start + count).toString() : "";
+
         if (before > 0 && count == 0) {
             String deleted = oldText.subSequence(start, start + before).toString();
-            Log.d(TAG, "delete: index=" + start
-                    + ", length=" + before + ", content='" + deleted + "'");
-            newHighlightedText = analyzer.analyzeIncrementalAsSpannable(start, start + before,
-                    "", this);
+            Log.d(TAG, "delete: range=" + editRange + ", content='" + deleted + "'");
         } else if (before == 0 && count > 0) {
-            String inserted = newText.subSequence(start, start + count).toString();
-            Log.d(TAG, "insert: index=" + start
-                    + ", length=" + count + ", content='" + inserted + "'");
-            newHighlightedText = analyzer.analyzeIncrementalAsSpannable(start, start,
-                    inserted, this);
+            Log.d(TAG, "insert: range=" + editRange + ", content='" + replacement + "'");
         } else if (before > 0 && count > 0) {
             String deleted = oldText.subSequence(start, start + before).toString();
-            String inserted = newText.subSequence(start, start + count).toString();
-            Log.d(TAG, "replace: index=" + start
-                    + ", deleted='" + deleted + "', inserted='" + inserted + "'");
-            newHighlightedText = analyzer.analyzeIncrementalAsSpannable(start, start + before,
-                    inserted, this);
+            Log.d(TAG, "replace: range=" + editRange + ", deleted='" + deleted + "', inserted='" + replacement + "'");
         }
+
+        Spannable newHighlightedText = analyzer.patchAndAnalyzeAsSpannable(editRange, replacement, this);
         long endTime = System.nanoTime();
-        Log.i(TAG, String.format("====analyzeChanges: %dus", (endTime - startTime) / 1000));
+        Log.i(TAG, String.format("patchAndAnalyze: %dus", (endTime - startTime) / 1000));
         shouldAnalyzeChange = false;
         if (newHighlightedText == null) {
             return;
         }
         applyRainbowBrackets(newHighlightedText);
-        int selectionStart = spanText.getSelectionStart();
+        int selectionStart = Math.max(0, Math.min(spanText.getSelectionStart(), newHighlightedText.length()));
         spanText.setText(newHighlightedText);
         spanText.setSelection(selectionStart);
     }
@@ -574,22 +590,29 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
         if (analyzer == null) {
             return;
         }
-        BracketPairResult result = analyzer.analyzeBracketPairs();
-        if (result == null || result.lines == null) {
+        BracketResult result = analyzer.analyzeBracketPairs();
+        if (result == null || result.lines == null || result.lines.isEmpty()) {
             return;
         }
+        int[] lineOffsets = NativeBufferPack.computeLineOffsets(text);
         int textLength = text.length();
-        for (LineBracketPairs line : result.lines) {
+        for (int i = 0; i < result.lines.size(); i++) {
+            int docLine = result.startLine + i;
+            if (docLine < 0 || docLine >= lineOffsets.length) {
+                continue;
+            }
+            LineBrackets line = result.lines.get(i);
             if (line == null || line.tokens == null) {
                 continue;
             }
+            int lineStart = lineOffsets[docLine];
             for (BracketToken token : line.tokens) {
                 if (token == null || token.range == null
                         || token.range.start == null || token.range.end == null) {
                     continue;
                 }
-                int start = Math.max(0, Math.min(token.range.start.index, textLength));
-                int end = Math.max(start, Math.min(token.range.end.index, textLength));
+                int start = Math.max(0, Math.min(lineStart + token.range.start.column, textLength));
+                int end = Math.max(start, Math.min(lineStart + token.range.end.column, textLength));
                 if (end <= start) {
                     continue;
                 }
@@ -600,11 +623,11 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
     }
 
     private int bracketColor(@NonNull BracketToken token) {
-        if (token.matchState == BracketToken.UNMATCHED) {
+        if (token.state == BracketMatchState.UNMATCHED) {
             return 0xFFFF6B6B;
         }
         int color = BRACKET_PALETTE[Math.floorMod(token.depth, BRACKET_PALETTE.length)];
-        if (token.matchState == BracketToken.UNKNOWN) {
+        if (token.state == BracketMatchState.UNKNOWN) {
             return ColorUtils.setAlphaComponent(color, 174);
         }
         return color;
@@ -612,11 +635,15 @@ public class MainActivity extends AppCompatActivity implements SpannableStyleFac
 
     @Override
     public CharacterStyle createCharacterStyle(int styleId) {
-        return new ForegroundColorSpan(currentTheme.colorMap.get(styleId));
+        int color = currentTheme.colorMap.get(styleId, 0);
+        return color != 0 ? new ForegroundColorSpan(color) : null;
     }
 
     @Override
-    public CharacterStyle createCharacterStyle(InlineStyle inlineStyle) {
-        return new ForegroundColorSpan(inlineStyle.foreground);
+    public CharacterStyle createCharacterStyle(Style style) {
+        if (style == null || style.foreground == 0) {
+            return null;
+        }
+        return new ForegroundColorSpan(style.foreground);
     }
 }

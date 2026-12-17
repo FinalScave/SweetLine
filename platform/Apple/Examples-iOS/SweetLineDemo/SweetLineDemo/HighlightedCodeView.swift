@@ -4,9 +4,10 @@ import UIKit
 
 struct HighlightedCodeView: UIViewRepresentable {
     let source: String
-    let highlight: DocumentHighlight?
+    let highlight: HighlightResult?
+    let stylePalette: StylePalette?
     let indentGuides: IndentGuideResult?
-    let bracketPairs: BracketPairResult?
+    let bracketPairs: BracketResult?
     let theme: HighlightTheme
     let onTextChange: (NSRange, String) -> Void
 
@@ -46,7 +47,13 @@ struct HighlightedCodeView: UIViewRepresentable {
 
         let selectedRange = textView.selectedRange
         let contentOffset = textView.contentOffset
-        let attributedText = Self.attributedString(source: source, highlight: highlight, bracketPairs: bracketPairs, theme: theme)
+        let attributedText = Self.attributedString(
+            source: source,
+            highlight: highlight,
+            stylePalette: stylePalette,
+            bracketPairs: bracketPairs,
+            theme: theme
+        )
 
         context.coordinator.isApplyingHighlight = true
         textView.attributedText = attributedText
@@ -95,8 +102,9 @@ struct HighlightedCodeView: UIViewRepresentable {
 
     private static func attributedString(
         source: String,
-        highlight: DocumentHighlight?,
-        bracketPairs: BracketPairResult?,
+        highlight: HighlightResult?,
+        stylePalette: StylePalette?,
+        bracketPairs: BracketResult?,
         theme: HighlightTheme
     ) -> NSAttributedString {
         let attributed = NSMutableAttributedString(
@@ -108,22 +116,37 @@ struct HighlightedCodeView: UIViewRepresentable {
         let lineStarts = utf16LineStarts(in: lines)
 
         if let highlight {
-            for lineIndex in highlight.lines.indices {
-                guard lineIndex < lines.count else { continue }
-                for span in highlight.lines[lineIndex].spans {
-                    guard let nsRange = nsRange(for: span.range, source: source, lines: lines, lineStarts: lineStarts) else { continue }
-                    attributed.addAttributes(attributes(for: span.style, theme: theme), range: nsRange)
+            for offset in highlight.lines.indices {
+                let lineIndex = Int(highlight.startLine) + offset
+                guard lines.indices.contains(lineIndex) else { continue }
+                let lineLength = lines[lineIndex].utf16.count
+                let lineStart = lineStarts[lineIndex]
+                for token in highlight.tokensOfLine(offset) {
+                    guard let range = nsRange(
+                        lineStart: lineStart,
+                        lineLength: lineLength,
+                        startColumn: Int(token.start),
+                        endColumn: Int(token.end)
+                    ) else { continue }
+                    attributed.addAttributes(attributes(for: token.styleId, palette: stylePalette, theme: theme), range: range)
                 }
             }
         }
 
         if let bracketPairs {
             for offset in bracketPairs.lines.indices {
-                let lineIndex = bracketPairs.startLine + offset
-                guard lineIndex < lines.count else { continue }
+                let lineIndex = Int(bracketPairs.startLine) + offset
+                guard lines.indices.contains(lineIndex) else { continue }
+                let lineLength = lines[lineIndex].utf16.count
+                let lineStart = lineStarts[lineIndex]
                 for token in bracketPairs.lines[offset].tokens {
-                    guard let nsRange = nsRange(for: token.range, source: source, lines: lines, lineStarts: lineStarts) else { continue }
-                    attributed.addAttribute(.foregroundColor, value: bracketColor(for: token), range: nsRange)
+                    guard let range = nsRange(
+                        lineStart: lineStart,
+                        lineLength: lineLength,
+                        startColumn: Int(token.range.start.column),
+                        endColumn: Int(token.range.end.column)
+                    ) else { continue }
+                    attributed.addAttribute(.foregroundColor, value: bracketColor(for: token), range: range)
                 }
             }
         }
@@ -143,13 +166,14 @@ struct HighlightedCodeView: UIViewRepresentable {
         ]
     }
 
-    private static func attributes(for style: TokenStyle, theme: HighlightTheme) -> [NSAttributedString.Key: Any] {
+    private static func attributes(for styleId: UInt16, palette: StylePalette?, theme: HighlightTheme) -> [NSAttributedString.Key: Any] {
+        let inlineStyle = palette?.style(for: styleId)
         var attributes: [NSAttributedString.Key: Any] = [
-            .foregroundColor: theme.foreground(for: style),
-            .font: font(for: style),
+            .foregroundColor: theme.foreground(for: styleId, palette: palette),
+            .font: font(for: inlineStyle),
         ]
 
-        if case let .inline(inlineStyle) = style {
+        if let inlineStyle {
             if inlineStyle.background != 0 {
                 attributes[.backgroundColor] = UIColor(argb: UInt32(bitPattern: inlineStyle.background))
             }
@@ -161,10 +185,8 @@ struct HighlightedCodeView: UIViewRepresentable {
         return attributes
     }
 
-    private static func font(for style: TokenStyle) -> UIFont {
-        guard case let .inline(inlineStyle) = style else {
-            return codeFont
-        }
+    private static func font(for inlineStyle: Style?) -> UIFont {
+        guard let inlineStyle else { return codeFont }
 
         var traits: UIFontDescriptor.SymbolicTraits = []
         if inlineStyle.isBold { traits.insert(.traitBold) }
@@ -176,44 +198,20 @@ struct HighlightedCodeView: UIViewRepresentable {
     }
 
     private static func bracketColor(for token: BracketToken) -> UIColor {
-        if token.matchState == .unmatched {
+        if token.state == .unmatched {
             return UIColor(argb: 0xFFFF6B6B)
         }
-        let index = ((token.depth % bracketPalette.count) + bracketPalette.count) % bracketPalette.count
+        let depth = Int(token.depth)
+        let index = ((depth % bracketPalette.count) + bracketPalette.count) % bracketPalette.count
         let color = bracketPalette[index]
-        return token.matchState == .unknown ? color.withAlphaComponent(0.68) : color
+        return token.state == .unknown ? color.withAlphaComponent(0.68) : color
     }
 
-    private static func nsRange(for range: TextRange, source: String, lines: [String], lineStarts: [Int]) -> NSRange? {
-        if let globalRange = nsRangeForUnicodeScalarOffsets(start: range.start.index, end: range.end.index, in: source) {
-            return globalRange
-        }
-
-        let line = range.start.line
-        guard lines.indices.contains(line), lineStarts.indices.contains(line) else { return nil }
-
-        let lineText = lines[line]
-        let scalarCount = lineText.unicodeScalars.count
-        let startColumn = max(0, min(range.start.column, scalarCount))
-        let endColumn = max(startColumn, min(range.end.column, scalarCount))
-        guard let startOffset = utf16Offset(in: lineText, unicodeScalarOffset: startColumn),
-              let endOffset = utf16Offset(in: lineText, unicodeScalarOffset: endColumn) else {
-            return nil
-        }
-
-        return NSRange(location: lineStarts[line] + startOffset, length: endOffset - startOffset)
-    }
-
-    private static func nsRangeForUnicodeScalarOffsets(start: Int, end: Int, in source: String) -> NSRange? {
-        guard end > start else { return nil }
-        let scalarCount = source.unicodeScalars.count
-        guard start >= 0, end <= scalarCount else { return nil }
-        guard let startOffset = utf16Offset(in: source, unicodeScalarOffset: start),
-              let endOffset = utf16Offset(in: source, unicodeScalarOffset: end),
-              endOffset >= startOffset else {
-            return nil
-        }
-        return NSRange(location: startOffset, length: endOffset - startOffset)
+    private static func nsRange(lineStart: Int, lineLength: Int, startColumn: Int, endColumn: Int) -> NSRange? {
+        let clampedStart = max(0, min(startColumn, lineLength))
+        let clampedEnd = max(clampedStart, min(endColumn, lineLength))
+        guard clampedEnd > clampedStart else { return nil }
+        return NSRange(location: lineStart + clampedStart, length: clampedEnd - clampedStart)
     }
 
     private static func utf16LineStarts(in lines: [String]) -> [Int] {
@@ -225,22 +223,6 @@ struct HighlightedCodeView: UIViewRepresentable {
             offset += line.utf16.count + 1
         }
         return starts
-    }
-
-    private static func utf16Offset(in text: String, unicodeScalarOffset: Int) -> Int? {
-        let clampedOffset = max(0, min(unicodeScalarOffset, text.unicodeScalars.count))
-        var currentScalarOffset = 0
-        var utf16Offset = 0
-
-        for scalar in text.unicodeScalars {
-            if currentScalarOffset == clampedOffset {
-                return utf16Offset
-            }
-            utf16Offset += scalar.utf16.count
-            currentScalarOffset += 1
-        }
-
-        return currentScalarOffset == clampedOffset ? utf16Offset : nil
     }
 
     private static func clamped(range: NSRange, length: Int) -> NSRange {
@@ -365,8 +347,10 @@ private final class IndentGuideOverlayView: UIView {
         let maxLine = lineStarts.count - 1
 
         for guide in indentGuides.guideLines {
-            let firstLine = max(0, guide.continuesBefore ? guide.startLine : guide.startLine + 1)
-            let lastLine = min(maxLine, guide.continuesAfter ? guide.endLine : guide.endLine - 1)
+            let startLine = Int(guide.startLine)
+            let endLine = Int(guide.endLine)
+            let firstLine = max(0, guide.continuesBefore ? startLine : startLine + 1)
+            let lastLine = min(maxLine, guide.continuesAfter ? endLine : endLine - 1)
             guard firstLine <= lastLine else { continue }
             guard let startFrame = lineFrame(line: firstLine, lineStarts: lineStarts, textView: textView),
                   let endFrame = lineFrame(line: lastLine, lineStarts: lineStarts, textView: textView) else {
@@ -377,8 +361,8 @@ private final class IndentGuideOverlayView: UIView {
             path.move(to: CGPoint(x: x, y: startFrame.minY))
             path.addLine(to: CGPoint(x: x, y: endFrame.maxY))
 
-            for branch in guide.branches where branch.line >= firstLine && branch.line <= lastLine {
-                guard let branchFrame = lineFrame(line: branch.line, lineStarts: lineStarts, textView: textView) else {
+            for branch in guide.branches where Int(branch.line) >= firstLine && Int(branch.line) <= lastLine {
+                guard let branchFrame = lineFrame(line: Int(branch.line), lineStarts: lineStarts, textView: textView) else {
                     continue
                 }
                 let branchX = codeX + CGFloat(branch.column) * charWidth - contentOffset.x

@@ -8,21 +8,31 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "builtin": ["true", "false", "null"],
+    "keyword": [
+      "public", "private", "protected", "static", "final", "volatile", "transient", "synthetic",
+      "enum", "deprecated"
+    ]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    }
+  ],
   "fragments": {
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ],
     "descriptorRule": [
       {
         "pattern": "(?<![A-Za-z0-9_$/;])((?:\\[)*)(L[^;]+;)",
@@ -65,8 +75,7 @@
     ],
     "literalRule": [
       {
-        "pattern": "\\b(true|false|null)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "pattern": "(?<![A-Za-z0-9_$/])-?(?:NaN|Infinity)(?:[fFdD])?(?=$|[^A-Za-z0-9_$/])",
@@ -139,7 +148,7 @@
         "include": "descriptorRule"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "include": "literalRule"
@@ -149,13 +158,12 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       }
     ],
     "fieldDecl": [
       {
-        "pattern": "\\b(public|private|protected|static|final|volatile|transient|synthetic|enum|deprecated)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "keyword"
       },
       {
         "pattern": "(${memberIdentifier})(\\s*)(:)",
@@ -165,7 +173,7 @@
         "include": "memberReferenceRule"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "include": "descriptorRule"
@@ -174,7 +182,7 @@
         "include": "literalRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "->|[=,{}\\[\\]():]",
@@ -198,7 +206,7 @@
         "include": "descriptorRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "[,=]",
@@ -221,7 +229,7 @@
         "styles": [1, "property", 2, "punctuation", 3, "punctuation"]
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "include": "memberReferenceRule"
@@ -233,7 +241,7 @@
         "include": "literalRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "->|\\.\\.|[=,{}\\[\\]():]",
@@ -246,22 +254,6 @@
     "descriptorList": [
       {
         "include": "descriptorListRule"
-      }
-    ],
-    "stringContent": [
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

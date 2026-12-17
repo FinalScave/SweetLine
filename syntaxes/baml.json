@@ -7,18 +7,77 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "function", "class", "enum", "type_alias", "client", "prompt", "test", "generator",
+      "retry_policy", "if", "else", "for", "in", "let", "return", "when"
+    ],
+    "builtin": ["string", "int", "float", "bool", "null", "image", "audio", "pdf", "video", "map"],
+    "builtin2": {
+      "style": "builtin",
+      "words": ["true", "false", "null"]
+    },
+    "jinjaExpressionContentKeyword": {
+      "style": "keyword",
+      "words": [
+        "if", "elif", "else", "for", "in", "recursive", "is", "not", "and", "or", "as",
+        "without", "context"
+      ]
+    },
+    "jinjaStatementContentKeyword": {
+      "style": "keyword",
+      "words": [
+        "if", "elif", "else", "endif", "for", "endfor", "in", "recursive", "block", "endblock",
+        "extends", "include", "import", "from", "macro", "endmacro", "call", "endcall", "set",
+        "endset", "filter", "endfilter", "with", "endwith", "raw", "endraw", "do", "break",
+        "continue", "is", "not", "and", "or", "as", "without", "context"
+      ]
+    }
+  },
+  "delimited": [
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString2",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
       }
     ],
     "lineCommentRule": [
@@ -88,9 +147,7 @@
   "states": {
     "default": [
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockComment"
+        "useDelimited": "blockComment"
       },
       {
         "include": "lineCommentRule"
@@ -139,8 +196,7 @@
         "styles": [1, "builtin", 2, "punctuation", 3, "property"]
       },
       {
-        "pattern": "\\b(?:function|class|enum|type_alias|client|prompt|test|generator|retry_policy|if|else|for|in|let|return|when)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "include": "annotationRule"
@@ -170,15 +226,10 @@
         "styles": [1, "variable", 2, "punctuation"]
       },
       {
-        "includes": ["doubleQuotedStringRule"]
+        "useDelimited": "doubleString"
       },
       {
-        "pattern": "\\b(?:string|int|float|bool|null|image|audio|pdf|video|map)\\b",
-        "style": "builtin"
-      },
-      {
-        "pattern": "\\b(?:true|false|null)\\b",
-        "style": "builtin"
+        "useKeywords": ["builtin", "builtin2"]
       },
       {
         "pattern": "\\b${typeIdentifier}\\b",
@@ -226,11 +277,10 @@
         "styles": [1, "property"]
       },
       {
-        "includes": ["doubleQuotedStringRule"]
+        "useDelimited": "doubleString"
       },
       {
-        "pattern": "\\b(?:true|false|null)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin2"
       },
       {
         "pattern": "\\b${typeIdentifier}\\b",
@@ -321,12 +371,7 @@
     ],
     "jinjaExpressionContent": [
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
-      },
-      {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
+        "useDelimited": ["doubleString2", "singleString"]
       },
       {
         "pattern": "(\\|)(${identifier})",
@@ -337,8 +382,7 @@
         "styles": [1, "variable", 2, "punctuation", 3, "property"]
       },
       {
-        "pattern": "\\b(?:if|elif|else|for|in|recursive|is|not|and|or|as|without|context)\\b",
-        "style": "keyword"
+        "useKeywords": "jinjaExpressionContentKeyword"
       },
       {
         "pattern": "\\b(?:true|false|none|loop|super|self|caller|namespace|ctx)\\b|_",
@@ -359,12 +403,7 @@
     ],
     "jinjaStatementContent": [
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
-      },
-      {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
+        "useDelimited": ["doubleString2", "singleString"]
       },
       {
         "pattern": "(\\|)(${identifier})",
@@ -375,8 +414,7 @@
         "styles": [1, "variable", 2, "punctuation", 3, "property"]
       },
       {
-        "pattern": "\\b(?:if|elif|else|endif|for|endfor|in|recursive|block|endblock|extends|include|import|from|macro|endmacro|call|endcall|set|endset|filter|endfilter|with|endwith|raw|endraw|do|break|continue|is|not|and|or|as|without|context)\\b",
-        "style": "keyword"
+        "useKeywords": "jinjaStatementContentKeyword"
       },
       {
         "pattern": "\\b(?:true|false|none|loop|super|self|caller|namespace|ctx)\\b|_",
@@ -395,19 +433,6 @@
         "style": "punctuation"
       }
     ],
-    "stringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
     "lineCommentContent": [
       {
         "include": "urlRule"
@@ -417,30 +442,15 @@
         "style": "comment"
       }
     ],
-    "blockComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "blockComment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
       { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
-      { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
       { "kind": "string", "start": "`", "end": "`", "multiLine": true }
     ],
     "rules": [

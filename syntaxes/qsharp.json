@@ -7,32 +7,64 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "let", "mutable", "set", "use", "borrow", "borrowing", "if", "elif", "else", "for", "in",
+      "return", "fail", "repeat", "until", "fixup", "within", "apply", "is", "body", "adjoint",
+      "controlled", "internal", "open", "import"
+    ],
+    "builtin": ["Adj", "Ctl"],
+    "builtin2": {
+      "style": "builtin",
+      "words": ["true", "false"]
+    },
+    "builtin3": {
+      "style": "builtin",
+      "words": ["Zero", "One", "PauliI", "PauliX", "PauliY", "PauliZ"]
+    },
+    "class": ["Qubit", "Result", "Int", "BigInt", "Double", "Bool", "String", "Unit", "Pauli", "Range"],
+    "callableHeaderKeyword": {
+      "style": "keyword",
+      "words": ["is", "body", "adjoint", "controlled"]
+    },
+    "callableTailKeyword": {
+      "style": "keyword",
+      "words": ["is", "Adj", "Ctl", "body", "adjoint", "controlled"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "docLineComment",
+      "kind": "lineComment",
+      "start": "///",
+      "style": "comment",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "docCommentRule": [
-      {
-        "pattern": "(///)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "docCommentContent"]
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\"(?:[^\"\\\\]|\\\\.)*\")",
-        "style": "string",
-        "subStates": [1, "doubleStringContent"]
       }
     ],
     "interpolatedStringStartRule": [
@@ -78,28 +110,14 @@
         "styles": [1, "keyword", 2, "variable", 3, "punctuation"]
       },
       {
-        "pattern": "\\b(let|mutable|set|use|borrow|borrowing|if|elif|else|for|in|return|fail|repeat|until|fixup|within|apply|is|body|adjoint|controlled|internal|open|import)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(Adj|Ctl)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["keyword", "builtin"]
       },
       {
         "pattern": "(')(${identifier})",
         "styles": [1, "punctuation", 2, "class"]
       },
       {
-        "pattern": "\\b(true|false)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(Zero|One|PauliI|PauliX|PauliY|PauliZ)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(Qubit|Result|Int|BigInt|Double|Bool|String|Unit|Pauli|Range)\\b",
-        "styles": [1, "class"]
+        "useKeywords": ["builtin2", "builtin3", "class"]
       },
       {
         "pattern": "(${identifier})(\\.)(${identifier})${whiteSpace}*(\\()",
@@ -129,13 +147,7 @@
         "include": "interpolatedStringStartRule"
       },
       {
-        "include": "doubleQuotedStringRule"
-      },
-      {
-        "include": "docCommentRule"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["doubleString", "docLineComment", "lineComment"]
       },
       {
         "pattern": "=>|->|::|==|!=|<=|>=|&&|\\|\\||\\+\\+|--|[.()\\[\\]?!@%^&|+\\-*/<>=,{};:]",
@@ -167,8 +179,7 @@
         "state": "callableParams"
       },
       {
-        "pattern": "\\b(is|body|adjoint|controlled)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "callableHeaderKeyword"
       },
       {
         "pattern": "(')(${identifier})",
@@ -180,8 +191,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(Adj|Ctl)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "builtin"
       },
       {
         "pattern": "(${namespace})",
@@ -211,8 +221,7 @@
         "styles": [1, "punctuation", 2, "class"]
       },
       {
-        "pattern": "\\b(Qubit|Result|Int|BigInt|Double|Bool|String|Unit|Pauli|Range)\\b",
-        "styles": [1, "class"]
+        "useKeywords": "class"
       },
       {
         "pattern": "(${namespace})",
@@ -245,8 +254,7 @@
         "styles": [1, "punctuation", 2, "class"]
       },
       {
-        "pattern": "\\b(Qubit|Result|Int|BigInt|Double|Bool|String|Unit|Pauli|Range)\\b",
-        "styles": [1, "class"]
+        "useKeywords": "class"
       },
       {
         "pattern": "(${identifier})",
@@ -277,12 +285,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(is|Adj|Ctl|body|adjoint|controlled)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(Qubit|Result|Int|BigInt|Double|Bool|String|Unit|Pauli|Range)\\b",
-        "styles": [1, "class"]
+        "useKeywords": ["callableTailKeyword", "class"]
       },
       {
         "pattern": "[=:+;,]",
@@ -307,8 +310,7 @@
         "styles": [1, "punctuation", 2, "class"]
       },
       {
-        "pattern": "\\b(Qubit|Result|Int|BigInt|Double|Bool|String|Unit|Pauli|Range)\\b",
-        "styles": [1, "class"]
+        "useKeywords": "class"
       },
       {
         "pattern": "(${namespace})",
@@ -320,19 +322,6 @@
       },
       {
         "onLineEndState": "structFields"
-      }
-    ],
-    "doubleStringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ],
     "interpolatedString": [
@@ -357,30 +346,15 @@
         "style": "string"
       }
     ],
-    "docCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "//" },
       { "kind": "blockComment", "start": "/*", "end": "*/" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
       { "kind": "string", "start": "`", "end": "`", "multiLine": true }
     ],

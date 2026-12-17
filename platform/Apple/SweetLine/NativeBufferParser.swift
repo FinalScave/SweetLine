@@ -1,305 +1,228 @@
-enum NativeBufferParser {
-    static func readDocumentHighlight(_ buffer: UnsafeMutablePointer<Int32>) -> DocumentHighlight {
-        let flags = buffer[0]
-        let stride = Int(buffer[1])
-        let lineCount = nonNegative(buffer[2])
-        let hasStartIndex = flagsHasStartIndex(flags)
-        let inlineStyle = flagsUsesInlineStyle(flags)
-        guard isValidSpanStride(stride, hasStartIndex: hasStartIndex, inlineStyle: inlineStyle) else {
-            return DocumentHighlight()
-        }
+#if os(iOS)
+import SweetLineCoreIOS
+#elseif os(macOS)
+import SweetLineCoreMacOS
+#endif
 
-        var index = 3
-        var lines: [LineHighlight] = []
-        lines.reserveCapacity(lineCount)
-
-        for line in 0..<lineCount {
-            let spanCount = nonNegative(buffer[index])
-            index += 1
-            var spans: [TokenSpan] = []
-            spans.reserveCapacity(spanCount)
-
-            for _ in 0..<spanCount {
-                spans.append(readTokenSpan(buffer, index: &index, line: line, hasStartIndex: hasStartIndex, inlineStyle: inlineStyle))
+internal enum NativeBufferParser {
+    static func withUTF8Bytes<R>(_ string: String, _ body: (UnsafePointer<CChar>?, Int) throws -> R) rethrows -> R {
+        var copy = string
+        return try copy.withUTF8 { buffer in
+            guard !buffer.isEmpty, let base = buffer.baseAddress else {
+                return try body(nil, 0)
             }
-
-            lines.append(LineHighlight(spans: spans))
-        }
-
-        return DocumentHighlight(lines: lines)
-    }
-
-    static func readDocumentHighlightSlice(_ buffer: UnsafeMutablePointer<Int32>) -> DocumentHighlightSlice {
-        let flags = buffer[0]
-        let stride = Int(buffer[1])
-        let startLine = Int(buffer[2])
-        let totalLineCount = Int(buffer[3])
-        let lineCount = nonNegative(buffer[4])
-        let hasStartIndex = flagsHasStartIndex(flags)
-        let inlineStyle = flagsUsesInlineStyle(flags)
-        guard isValidSpanStride(stride, hasStartIndex: hasStartIndex, inlineStyle: inlineStyle) else {
-            return DocumentHighlightSlice(startLine: startLine, totalLineCount: totalLineCount)
-        }
-
-        var index = 5
-        var lines: [LineHighlight] = []
-        lines.reserveCapacity(lineCount)
-
-        for offset in 0..<lineCount {
-            let spanCount = nonNegative(buffer[index])
-            index += 1
-            var spans: [TokenSpan] = []
-            spans.reserveCapacity(spanCount)
-
-            for _ in 0..<spanCount {
-                spans.append(readTokenSpan(buffer, index: &index, line: startLine + offset, hasStartIndex: hasStartIndex, inlineStyle: inlineStyle))
+            return try base.withMemoryRebound(to: CChar.self, capacity: buffer.count) { cPtr in
+                try body(cPtr, buffer.count)
             }
-
-            lines.append(LineHighlight(spans: spans))
         }
-
-        return DocumentHighlightSlice(startLine: startLine, totalLineCount: totalLineCount, lines: lines)
     }
 
-    static func readLineAnalyzeResult(_ buffer: UnsafeMutablePointer<Int32>, lineNumber: Int = 0) -> LineAnalyzeResult {
-        let flags = buffer[0]
-        let stride = Int(buffer[1])
-        let spanCount = nonNegative(buffer[2])
-        let endState = buffer[3]
-        let charCount = nonNegative(buffer[4])
-        let hasStartIndex = flagsHasStartIndex(flags)
-        let inlineStyle = flagsUsesInlineStyle(flags)
-        guard isValidSpanStride(stride, hasStartIndex: hasStartIndex, inlineStyle: inlineStyle) else {
-            return LineAnalyzeResult(endState: endState, charCount: charCount)
+    static func withNativeBudget<R>(_ budget: Budget?, _ body: (UnsafePointer<sl_budget_t>?) throws -> R) rethrows -> R {
+        guard let budget else {
+            return try body(nil)
         }
-
-        var index = 5
-        var spans: [TokenSpan] = []
-        spans.reserveCapacity(spanCount)
-        for _ in 0..<spanCount {
-            spans.append(readTokenSpan(buffer, index: &index, line: lineNumber, hasStartIndex: hasStartIndex, inlineStyle: inlineStyle))
+        return try withExtendedLifetime(budget.cancelToken) {
+            var native = sl_budget_t(
+                max_lines: budget.maxLines,
+                max_bytes: budget.maxBytes,
+                max_microseconds: budget.maxMicroseconds,
+                cancel_flag: budget.cancelToken?.rawPointer
+            )
+            return try withUnsafePointer(to: &native) { ptr in
+                try body(ptr)
+            }
         }
-
-        return LineAnalyzeResult(highlight: LineHighlight(spans: spans), endState: endState, charCount: charCount)
     }
 
-    static func readIndentGuideResult(_ buffer: UnsafeMutablePointer<Int32>) -> IndentGuideResult {
-        let startLine = Int(buffer[0])
-        let lineStateCount = nonNegative(buffer[1])
-        let guideCount = nonNegative(buffer[2])
-        var index = 3
+    static func buildHighlightResult(
+        out: sl_highlight_out_t,
+        lineBuffer: [sl_line_entry_t],
+        tokenBuffer: [sl_token_t],
+        columnUnit: ColumnUnit
+    ) -> HighlightResult {
+        let lineCount = Int(out.lines_count)
+        let tokenCount = Int(out.tokens_count)
+
+        var lines: [LineEntry] = []
+        lines.reserveCapacity(lineCount)
+        for index in 0..<lineCount {
+            let entry = lineBuffer[index]
+            lines.append(LineEntry(
+                tokenOffset: entry.token_offset,
+                tokenCount: entry.token_count,
+                endState: entry.end_state,
+                flags: entry.flags
+            ))
+        }
+
+        var tokens: [Token] = []
+        tokens.reserveCapacity(tokenCount)
+        for index in 0..<tokenCount {
+            let token = tokenBuffer[index]
+            tokens.append(Token(
+                start: token.start,
+                length: token.length,
+                styleId: token.style_id,
+                flags: token.flags
+            ))
+        }
+
+        return HighlightResult(
+            startLine: out.start_line,
+            totalLineCount: out.total_line_count,
+            exactFrontierLine: out.exact_frontier_line,
+            columnUnit: columnUnit,
+            status: AdvanceStatus(nativeValue: out.status),
+            isApproximate: out.is_approximate,
+            lines: lines,
+            tokens: tokens
+        )
+    }
+
+    static func readIndentGuideResult(_ buffer: [Int32], count: Int) throws -> IndentGuideResult {
+        guard count >= 4, count <= buffer.count else {
+            throw SweetLineError.invalidNativeBuffer("Indent guide buffer header is truncated (\(count) ints).")
+        }
+
+        let guideCount = Int(buffer[0])
+        let lineStateCount = Int(buffer[1])
+        let startLine = UInt32(bitPattern: buffer[2])
+        let totalLineCount = UInt32(bitPattern: buffer[3])
+        guard guideCount >= 0, lineStateCount >= 0 else {
+            throw SweetLineError.invalidNativeBuffer("Indent guide buffer has negative counts.")
+        }
+
+        var index = 4
         var guideLines: [IndentGuideLine] = []
         guideLines.reserveCapacity(guideCount)
 
         for _ in 0..<guideCount {
-            let column = Int(buffer[index]); index += 1
-            let startLine = Int(buffer[index]); index += 1
-            let endLine = Int(buffer[index]); index += 1
-            let flags = buffer[index]; index += 1
-            let continuesBefore = (flags & 1) != 0
-            let continuesAfter = (flags & (1 << 1)) != 0
-            let branchCount = nonNegative(buffer[index]); index += 1
+            guard index + 8 <= count else {
+                throw SweetLineError.invalidNativeBuffer("Indent guide record is truncated.")
+            }
+            let column = buffer[index]
+            let guideStartLine = buffer[index + 1]
+            let guideEndLine = buffer[index + 2]
+            let nestingLevel = buffer[index + 3]
+            let scopeRuleId = buffer[index + 4]
+            let continuesBefore = buffer[index + 5] != 0
+            let continuesAfter = buffer[index + 6] != 0
+            let branchCount = Int(buffer[index + 7])
+            index += 8
 
-            var branches: [IndentGuideLine.BranchPoint] = []
+            guard branchCount >= 0, index + branchCount * 2 <= count else {
+                throw SweetLineError.invalidNativeBuffer("Indent guide branch payload is truncated.")
+            }
+            var branches: [BranchPoint] = []
             branches.reserveCapacity(branchCount)
             for _ in 0..<branchCount {
-                let line = Int(buffer[index]); index += 1
-                let column = Int(buffer[index]); index += 1
-                branches.append(IndentGuideLine.BranchPoint(line: line, column: column))
+                branches.append(BranchPoint(line: buffer[index], column: buffer[index + 1]))
+                index += 2
             }
 
             guideLines.append(IndentGuideLine(
                 column: column,
-                startLine: startLine,
-                endLine: endLine,
+                startLine: guideStartLine,
+                endLine: guideEndLine,
+                nestingLevel: nestingLevel,
+                scopeRuleId: scopeRuleId,
                 continuesBefore: continuesBefore,
                 continuesAfter: continuesAfter,
                 branches: branches
             ))
         }
 
+        guard index + lineStateCount * 4 <= count else {
+            throw SweetLineError.invalidNativeBuffer("Indent guide line state payload is truncated.")
+        }
         var lineStates: [LineScopeState] = []
         lineStates.reserveCapacity(lineStateCount)
         for _ in 0..<lineStateCount {
-            let nestingLevel = Int(buffer[index]); index += 1
-            let scopeState = buffer[index]; index += 1
-            let scopeColumn = Int(buffer[index]); index += 1
-            let indentLevel = Int(buffer[index]); index += 1
             lineStates.append(LineScopeState(
-                nestingLevel: nestingLevel,
-                scopeState: scopeState,
-                scopeColumn: scopeColumn,
-                indentLevel: indentLevel
+                nestingLevel: buffer[index],
+                scopeState: ScopeState(nativeValue: buffer[index + 1]),
+                scopeColumn: buffer[index + 2],
+                indentLevel: buffer[index + 3]
             ))
+            index += 4
         }
 
-        return IndentGuideResult(startLine: startLine, guideLines: guideLines, lineStates: lineStates)
-    }
-
-    static func readBracketPairResult(_ buffer: UnsafeMutablePointer<Int32>) -> BracketPairResult {
-        let flags = buffer[0]
-        let stride = Int(buffer[1])
-        let lineCount = nonNegative(buffer[2])
-        let hasStartIndex = flagsHasStartIndex(flags)
-        guard isValidBracketTokenStride(stride, hasStartIndex: hasStartIndex) else {
-            return BracketPairResult()
-        }
-
-        var index = 3
-        let lines = readBracketLines(buffer, index: &index, startLine: 0, lineCount: lineCount, hasStartIndex: hasStartIndex)
-        return BracketPairResult(startLine: 0, totalLineCount: lineCount, lines: lines)
-    }
-
-    static func readBracketPairResultSlice(_ buffer: UnsafeMutablePointer<Int32>) -> BracketPairResult {
-        let flags = buffer[0]
-        let stride = Int(buffer[1])
-        let startLine = Int(buffer[2])
-        let totalLineCount = Int(buffer[3])
-        let lineCount = nonNegative(buffer[4])
-        let hasStartIndex = flagsHasStartIndex(flags)
-        guard isValidBracketTokenStride(stride, hasStartIndex: hasStartIndex) else {
-            return BracketPairResult(startLine: startLine, totalLineCount: totalLineCount)
-        }
-
-        var index = 5
-        let lines = readBracketLines(buffer, index: &index, startLine: startLine, lineCount: lineCount, hasStartIndex: hasStartIndex)
-        return BracketPairResult(startLine: startLine, totalLineCount: totalLineCount, lines: lines)
-    }
-
-    private static func readTokenSpan(
-        _ buffer: UnsafeMutablePointer<Int32>,
-        index: inout Int,
-        line: Int,
-        hasStartIndex: Bool,
-        inlineStyle: Bool
-    ) -> TokenSpan {
-        let startColumn = Int(buffer[index]); index += 1
-        let length = Int(buffer[index]); index += 1
-        let startIndex: Int
-        if hasStartIndex {
-            startIndex = Int(buffer[index])
-            index += 1
-        } else {
-            startIndex = 0
-        }
-
-        let range = TextRange(
-            start: TextPosition(line: line, column: startColumn, index: startIndex),
-            end: TextPosition(line: line, column: startColumn + length, index: hasStartIndex ? startIndex + length : 0)
+        return IndentGuideResult(
+            startLine: startLine,
+            totalLineCount: totalLineCount,
+            guideLines: guideLines,
+            lineStates: lineStates
         )
-
-        if inlineStyle {
-            let foreground = buffer[index]; index += 1
-            let background = buffer[index]; index += 1
-            let fontAttributes = buffer[index]; index += 1
-            return TokenSpan(range: range, inlineStyle: InlineStyle(
-                foreground: foreground,
-                background: background,
-                fontAttributes: fontAttributes
-            ))
-        }
-
-        let styleId = buffer[index]
-        index += 1
-        return TokenSpan(range: range, styleId: styleId)
     }
 
-    private static func readBracketLines(
-        _ buffer: UnsafeMutablePointer<Int32>,
-        index: inout Int,
-        startLine: Int,
-        lineCount: Int,
-        hasStartIndex: Bool
-    ) -> [LineBracketPairs] {
-        var lines: [LineBracketPairs] = []
-        lines.reserveCapacity(lineCount)
+    static func readBracketResult(_ buffer: [Int32], count: Int) throws -> BracketResult {
+        guard count >= 4, count <= buffer.count else {
+            throw SweetLineError.invalidNativeBuffer("Bracket pairs buffer header is truncated (\(count) ints).")
+        }
 
-        for offset in 0..<lineCount {
-            let tokenCount = nonNegative(buffer[index])
+        let startLine = UInt32(bitPattern: buffer[0])
+        let totalLineCount = UInt32(bitPattern: buffer[1])
+        let visibleLineCount = Int(buffer[2])
+        let tokenStride = Int(buffer[3])
+        guard visibleLineCount >= 0, tokenStride >= 8 else {
+            throw SweetLineError.invalidNativeBuffer("Bracket pairs buffer has invalid header metadata.")
+        }
+
+        var index = 4
+        var lines: [LineBrackets] = []
+        lines.reserveCapacity(visibleLineCount)
+
+        for offset in 0..<visibleLineCount {
+            guard index < count else {
+                throw SweetLineError.invalidNativeBuffer("Bracket pairs line header is truncated.")
+            }
+            let tokenCount = Int(buffer[index])
             index += 1
+            guard tokenCount >= 0, index + tokenCount * tokenStride <= count else {
+                throw SweetLineError.invalidNativeBuffer("Bracket pairs token payload is truncated.")
+            }
+
+            let lineNumber = startLine + UInt32(offset)
             var tokens: [BracketToken] = []
             tokens.reserveCapacity(tokenCount)
 
             for _ in 0..<tokenCount {
-                tokens.append(readBracketToken(buffer, index: &index, line: startLine + offset, hasStartIndex: hasStartIndex))
+                let startCol = UInt32(bitPattern: buffer[index])
+                let endCol = UInt32(bitPattern: buffer[index + 1])
+                let depth = buffer[index + 2]
+                let kind = BracketKind(nativeValue: buffer[index + 3])
+                let state = BracketMatchState(nativeValue: buffer[index + 4])
+                let partnerLine = UInt32(bitPattern: buffer[index + 5])
+                let partnerStartCol = UInt32(bitPattern: buffer[index + 6])
+                let partnerEndCol = UInt32(bitPattern: buffer[index + 7])
+                index += tokenStride
+
+                let range = TextRange(
+                    start: TextPosition(line: lineNumber, column: startCol),
+                    end: TextPosition(line: lineNumber, column: endCol)
+                )
+                let partnerRange: TextRange?
+                if state == .matched {
+                    partnerRange = TextRange(
+                        start: TextPosition(line: partnerLine, column: partnerStartCol),
+                        end: TextPosition(line: partnerLine, column: partnerEndCol)
+                    )
+                } else {
+                    partnerRange = nil
+                }
+
+                tokens.append(BracketToken(
+                    range: range,
+                    partnerRange: partnerRange,
+                    depth: depth,
+                    kind: kind,
+                    state: state
+                ))
             }
 
-            lines.append(LineBracketPairs(tokens: tokens))
+            lines.append(LineBrackets(tokens: tokens))
         }
 
-        return lines
-    }
-
-    private static func readBracketToken(
-        _ buffer: UnsafeMutablePointer<Int32>,
-        index: inout Int,
-        line: Int,
-        hasStartIndex: Bool
-    ) -> BracketToken {
-        let column = Int(buffer[index]); index += 1
-        let length = Int(buffer[index]); index += 1
-        let tokenStartIndex: Int
-        if hasStartIndex {
-            tokenStartIndex = Int(buffer[index])
-            index += 1
-        } else {
-            tokenStartIndex = 0
-        }
-
-        let depth = Int(buffer[index]); index += 1
-        let kind = BracketTokenKind(nativeValue: buffer[index]); index += 1
-        let matchState = BracketMatchState(nativeValue: buffer[index]); index += 1
-        let partnerLine = Int(buffer[index]); index += 1
-        let partnerColumn = Int(buffer[index]); index += 1
-        let partnerLength = Int(buffer[index]); index += 1
-        let partnerStartIndex: Int
-        if hasStartIndex {
-            partnerStartIndex = Int(buffer[index])
-            index += 1
-        } else {
-            partnerStartIndex = 0
-        }
-
-        let range = TextRange(
-            start: TextPosition(line: line, column: column, index: tokenStartIndex),
-            end: TextPosition(line: line, column: column + length, index: hasStartIndex ? tokenStartIndex + length : 0)
-        )
-        let partnerRange: TextRange?
-        if partnerLine >= 0, partnerColumn >= 0, partnerLength >= 0 {
-            partnerRange = TextRange(
-                start: TextPosition(line: partnerLine, column: partnerColumn, index: partnerStartIndex),
-                end: TextPosition(
-                    line: partnerLine,
-                    column: partnerColumn + partnerLength,
-                    index: hasStartIndex ? partnerStartIndex + partnerLength : 0
-                )
-            )
-        } else {
-            partnerRange = nil
-        }
-
-        return BracketToken(range: range, depth: depth, kind: kind, matchState: matchState, partnerRange: partnerRange)
-    }
-
-    private static func isValidSpanStride(_ stride: Int, hasStartIndex: Bool, inlineStyle: Bool) -> Bool {
-        let expected = 2 + (hasStartIndex ? 1 : 0) + (inlineStyle ? 3 : 1)
-        return stride == expected
-    }
-
-    private static func isValidBracketTokenStride(_ stride: Int, hasStartIndex: Bool) -> Bool {
-        let expected = 8 + (hasStartIndex ? 2 : 0)
-        return stride == expected
-    }
-
-    private static func flagsHasStartIndex(_ flags: Int32) -> Bool {
-        (flags & 1) != 0
-    }
-
-    private static func flagsUsesInlineStyle(_ flags: Int32) -> Bool {
-        (flags & (1 << 1)) != 0
-    }
-
-    private static func nonNegative(_ value: Int32) -> Int {
-        max(Int(value), 0)
+        return BracketResult(startLine: startLine, totalLineCount: totalLineCount, lines: lines)
     }
 }

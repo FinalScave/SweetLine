@@ -6,6 +6,57 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "echo", "set", "call", "exit", "goto", "if", "else", "not", "exist", "defined",
+        "errorlevel"
+      ]
+    },
+    "keyword2": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["for", "in", "do", "shift", "choice"]
+    },
+    "keyword3": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "copy", "xcopy", "move", "del", "erase", "ren", "rename", "mkdir", "md", "rmdir", "rd",
+        "type", "find", "findstr", "more", "attrib"
+      ]
+    },
+    "keyword4": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["cd", "chdir", "dir", "pushd", "popd"]
+    },
+    "keyword5": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": [
+        "cls", "color", "date", "time", "ver", "vol", "path", "prompt", "start", "cmd", "pause",
+        "timeout"
+      ]
+    },
+    "keyword6": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["tasklist", "taskkill", "ping", "telnet", "ipconfig", "netstat", "reg", "regedit"]
+    },
+    "keyword7": {
+      "style": "keyword",
+      "caseInsensitive": true,
+      "words": ["setlocal", "endlocal", "assoc", "ftype", "mklink", "shutdown"]
+    },
+    "punctuation": {
+      "style": "punctuation",
+      "caseInsensitive": true,
+      "words": ["EQU", "NEQ", "LSS", "LEQ", "GTR", "GEQ"]
+    }
+  },
   "fragments": {
     "lineCommentRule": [
       {
@@ -30,32 +81,7 @@
   "states": {
     "default": [
       {
-        "pattern": "(?i)\\b(echo|set|call|exit|goto|if|else|not|exist|defined|errorlevel)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(for|in|do|shift|choice)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(copy|xcopy|move|del|erase|ren|rename|mkdir|md|rmdir|rd|type|find|findstr|more|attrib)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(cd|chdir|dir|pushd|popd)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(cls|color|date|time|ver|vol|path|prompt|start|cmd|pause|timeout)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(tasklist|taskkill|ping|telnet|ipconfig|netstat|reg|regedit)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "(?i)\\b(setlocal|endlocal|assoc|ftype|mklink|shutdown)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": ["keyword", "keyword2", "keyword3", "keyword4", "keyword5", "keyword6", "keyword7"]
       },
       {
         "pattern": "(?i)(goto)\\s+(:?)(${identifier})",
@@ -90,8 +116,7 @@
         "styles": [1, "punctuation", 2, "variable"]
       },
       {
-        "pattern": "(?i)\\b(EQU|NEQ|LSS|LEQ|GTR|GEQ)\\b",
-        "styles": [1, "punctuation"]
+        "useKeywords": "punctuation"
       },
       {
         "pattern": "==",

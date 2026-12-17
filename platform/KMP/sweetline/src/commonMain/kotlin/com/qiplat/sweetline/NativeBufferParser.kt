@@ -1,337 +1,262 @@
 package com.qiplat.sweetline
 
 internal object NativeBufferParser {
-    fun readDocumentHighlight(buffer: IntArray?): DocumentHighlight {
+    fun packLineEdits(edits: List<LineEdit>): IntArray {
+        if (edits.isEmpty()) {
+            return IntArray(0)
+        }
+        val packed = IntArray(edits.size * 3)
+        for (i in edits.indices) {
+            val edit = edits[i]
+            val base = i * 3
+            packed[base] = edit.startLine
+            packed[base + 1] = edit.oldEndLine
+            packed[base + 2] = edit.newEndLine
+        }
+        return packed
+    }
+
+    fun readLineEdit(buffer: IntArray?): LineEdit {
         if (buffer == null || buffer.size < 3) {
-            return DocumentHighlight()
+            return LineEdit(0, 0, 0)
         }
-        return readDocumentHighlight { index -> buffer.getOrElse(index) { 0 } }
+        return LineEdit(buffer[0], buffer[1], buffer[2])
     }
 
-    fun readDocumentHighlight(read: (Int) -> Int): DocumentHighlight {
-        val flags = read(0)
-        val stride = read(1).coerceAtLeast(0)
-        val lineCount = read(2).coerceAtLeast(0)
-        val hasStartIndex = flagsHasStartIndex(flags)
-        val inlineStyle = flagsUsesInlineStyle(flags)
-        if (!isValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-            return DocumentHighlight()
+    fun readHighlightResult(buffer: IntArray?, defaultUnit: ColumnUnit = ColumnUnit.UTF16_CODE_UNITS): HighlightResult {
+        if (buffer == null || buffer.size < 8) {
+            return HighlightResult.empty(defaultUnit)
+        }
+        val startLine = buffer[0]
+        val totalLineCount = buffer[1]
+        val exactFrontierLine = buffer[2]
+        val columnUnit = ColumnUnit.fromValue(buffer[3])
+        val status = AdvanceStatus.fromValue(buffer[4])
+        val isApproximate = buffer[5] != 0
+        val lineCount = buffer[6].coerceAtLeast(0)
+        val tokenCount = buffer[7].coerceAtLeast(0)
+        val required = 8L + lineCount.toLong() * 4L + tokenCount.toLong() * 4L
+        if (required > buffer.size) {
+            return HighlightResult.empty(columnUnit)
         }
 
-        val lines = ArrayList<LineHighlight>(lineCount)
-        var index = 3
-        repeat(lineCount) { line ->
-            val spans = ArrayList<TokenSpan>()
-            val spanCount = read(index++).coerceAtLeast(0)
-            repeat(spanCount) {
-                val startColumn = read(index++)
-                val length = read(index++)
-                val startIndex = if (hasStartIndex) read(index++) else 0
-                val range = TextRange(
-                    start = TextPosition(line, startColumn, startIndex),
-                    end = TextPosition(
-                        line = line,
-                        column = startColumn + length,
-                        index = if (hasStartIndex) startIndex + length else 0,
-                    ),
-                )
-                spans += if (inlineStyle) {
-                    TokenSpan(
-                        range = range,
-                        inlineStyle = InlineStyle(
-                            foreground = read(index++),
-                            background = read(index++),
-                            fontAttributes = read(index++),
-                        ),
-                    )
-                } else {
-                    TokenSpan(range = range, styleId = read(index++))
-                }
-            }
-            lines += LineHighlight(spans)
+        var idx = 8
+        val lines = ArrayList<LineEntry>(lineCount)
+        repeat(lineCount) {
+            lines += LineEntry(buffer[idx], buffer[idx + 1], buffer[idx + 2], buffer[idx + 3])
+            idx += 4
         }
-        return DocumentHighlight(lines)
-    }
-
-    fun readDocumentHighlightSlice(buffer: IntArray?): DocumentHighlightSlice {
-        if (buffer == null || buffer.size < 5) {
-            return DocumentHighlightSlice()
+        val tokens = ArrayList<Token>(tokenCount)
+        repeat(tokenCount) {
+            tokens += Token(buffer[idx], buffer[idx + 1], buffer[idx + 2], buffer[idx + 3])
+            idx += 4
         }
-        return readDocumentHighlightSlice { index -> buffer.getOrElse(index) { 0 } }
-    }
-
-    fun readDocumentHighlightSlice(read: (Int) -> Int): DocumentHighlightSlice {
-        val flags = read(0)
-        val stride = read(1).coerceAtLeast(0)
-        val startLine = read(2)
-        val totalLineCount = read(3)
-        val lineCount = read(4).coerceAtLeast(0)
-        val hasStartIndex = flagsHasStartIndex(flags)
-        val inlineStyle = flagsUsesInlineStyle(flags)
-        if (!isValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-            return DocumentHighlightSlice(startLine = startLine, totalLineCount = totalLineCount)
-        }
-
-        val lines = ArrayList<LineHighlight>(lineCount)
-        var index = 5
-        repeat(lineCount) { offset ->
-            val line = startLine + offset
-            val spans = ArrayList<TokenSpan>()
-            val spanCount = read(index++).coerceAtLeast(0)
-            repeat(spanCount) {
-                val startColumn = read(index++)
-                val length = read(index++)
-                val startIndex = if (hasStartIndex) read(index++) else 0
-                val range = TextRange(
-                    start = TextPosition(line, startColumn, startIndex),
-                    end = TextPosition(
-                        line = line,
-                        column = startColumn + length,
-                        index = if (hasStartIndex) startIndex + length else 0,
-                    ),
-                )
-                spans += if (inlineStyle) {
-                    TokenSpan(
-                        range = range,
-                        inlineStyle = InlineStyle(
-                            foreground = read(index++),
-                            background = read(index++),
-                            fontAttributes = read(index++),
-                        ),
-                    )
-                } else {
-                    TokenSpan(range = range, styleId = read(index++))
-                }
-            }
-            lines += LineHighlight(spans)
-        }
-        return DocumentHighlightSlice(startLine, totalLineCount, lines)
-    }
-
-    fun readBracketPairResult(buffer: IntArray?): BracketPairResult {
-        if (buffer == null || buffer.size < 3) {
-            return BracketPairResult()
-        }
-        return readBracketPairResult { index -> buffer.getOrElse(index) { 0 } }
-    }
-
-    fun readBracketPairResult(read: (Int) -> Int): BracketPairResult {
-        val flags = read(0)
-        val stride = read(1).coerceAtLeast(0)
-        val lineCount = read(2).coerceAtLeast(0)
-        val hasStartIndex = flagsHasStartIndex(flags)
-        if (!isValidBracketTokenStride(stride, hasStartIndex)) {
-            return BracketPairResult()
-        }
-        val lines = readBracketLines(
-            startIndex = 3,
-            startLine = 0,
-            lineCount = lineCount,
-            hasStartIndex = hasStartIndex,
-            read = read,
-        )
-        return BracketPairResult(totalLineCount = lineCount, lines = lines)
-    }
-
-    fun readBracketPairResultSlice(buffer: IntArray?): BracketPairResult {
-        if (buffer == null || buffer.size < 5) {
-            return BracketPairResult()
-        }
-        return readBracketPairResultSlice { index -> buffer.getOrElse(index) { 0 } }
-    }
-
-    fun readBracketPairResultSlice(read: (Int) -> Int): BracketPairResult {
-        val flags = read(0)
-        val stride = read(1).coerceAtLeast(0)
-        val startLine = read(2)
-        val totalLineCount = read(3)
-        val lineCount = read(4).coerceAtLeast(0)
-        val hasStartIndex = flagsHasStartIndex(flags)
-        if (!isValidBracketTokenStride(stride, hasStartIndex)) {
-            return BracketPairResult(startLine = startLine, totalLineCount = totalLineCount)
-        }
-        val lines = readBracketLines(
-            startIndex = 5,
+        return HighlightResult(
             startLine = startLine,
-            lineCount = lineCount,
-            hasStartIndex = hasStartIndex,
-            read = read,
+            totalLineCount = totalLineCount,
+            exactFrontierLine = exactFrontierLine,
+            columnUnit = columnUnit,
+            status = status,
+            isApproximate = isApproximate,
+            lines = lines,
+            tokens = tokens,
         )
-        return BracketPairResult(startLine, totalLineCount, lines)
     }
 
-    fun readLineAnalyzeResult(buffer: IntArray?, lineNumber: Int): LineAnalyzeResult {
-        if (buffer == null || buffer.size < 5) {
-            return LineAnalyzeResult()
+    fun readLineAnalyzeResult(buffer: IntArray?): LineAnalyzeResult {
+        if (buffer == null || buffer.size < 3) {
+            return LineAnalyzeResult.empty()
         }
-        return readLineAnalyzeResult(lineNumber) { index -> buffer.getOrElse(index) { 0 } }
+        val endState = buffer[0]
+        val isTruncated = buffer[1] != 0
+        val tokenCount = buffer[2].coerceAtLeast(0)
+        if (3L + tokenCount.toLong() * 4L > buffer.size) {
+            return LineAnalyzeResult(emptyList(), endState, isTruncated)
+        }
+        val tokens = ArrayList<Token>(tokenCount)
+        var idx = 3
+        repeat(tokenCount) {
+            tokens += Token(buffer[idx], buffer[idx + 1], buffer[idx + 2], buffer[idx + 3])
+            idx += 4
+        }
+        return LineAnalyzeResult(tokens, endState, isTruncated)
     }
 
-    fun readLineAnalyzeResult(lineNumber: Int, read: (Int) -> Int): LineAnalyzeResult {
-        val flags = read(0)
-        val stride = read(1)
-        val spanCount = read(2).coerceAtLeast(0)
-        val endState = read(3)
-        val charCount = read(4)
-        val hasStartIndex = flagsHasStartIndex(flags)
-        val inlineStyle = flagsUsesInlineStyle(flags)
-        if (!isValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-            return LineAnalyzeResult(endState = endState, charCount = charCount)
+    fun readEditResult(buffer: IntArray?): EditResult {
+        if (buffer == null || buffer.size < 4) {
+            return EditResult()
         }
+        return EditResult(buffer[0] != 0, buffer[1], buffer[2], buffer[3])
+    }
 
-        val spans = ArrayList<TokenSpan>(spanCount)
-        var index = 5
-        repeat(spanCount) {
-            val startColumn = read(index++)
-            val length = read(index++)
-            val startIndex = if (hasStartIndex) read(index++) else 0
-            val range = TextRange(
-                start = TextPosition(lineNumber, startColumn, startIndex),
-                end = TextPosition(
-                    line = lineNumber,
-                    column = startColumn + length,
-                    index = if (hasStartIndex) startIndex + length else 0,
-                ),
-            )
-            spans += if (inlineStyle) {
-                TokenSpan(
-                    range = range,
-                    inlineStyle = InlineStyle(
-                        foreground = read(index++),
-                        background = read(index++),
-                        fontAttributes = read(index++),
-                    ),
-                )
-            } else {
-                TokenSpan(range = range, styleId = read(index++))
-            }
+    fun readAdvanceResult(buffer: IntArray?): AdvanceResult {
+        if (buffer == null || buffer.size < 6) {
+            return AdvanceResult()
         }
-        return LineAnalyzeResult(LineHighlight(spans), endState, charCount)
+        return AdvanceResult(
+            status = AdvanceStatus.fromValue(buffer[0]),
+            exactFrontierLine = buffer[1],
+            processedLines = buffer[2],
+            hasStateChange = buffer[3] != 0,
+            changedStartLine = buffer[4],
+            changedLineCount = buffer[5],
+        )
+    }
+
+    fun readBracketMatch(buffer: IntArray?): BracketMatch? {
+        if (buffer == null || buffer.size < 6) {
+            return null
+        }
+        val selfLine = buffer[0]
+        val selfCol = buffer[1]
+        val selfLen = buffer[2]
+        val partnerLine = buffer[3]
+        val partnerCol = buffer[4]
+        val partnerLen = buffer[5]
+        return BracketMatch(
+            self = TextRange(selfLine, selfCol, selfLine, selfCol + selfLen),
+            partner = TextRange(partnerLine, partnerCol, partnerLine, partnerCol + partnerLen),
+        )
+    }
+
+    fun readStylePalette(buffer: IntArray?): StylePalette? {
+        if (buffer == null || buffer.size < 2) {
+            return null
+        }
+        val hasInlineStyles = buffer[0] != 0
+        val count = buffer[1].coerceAtLeast(0)
+        if (!hasInlineStyles) {
+            return StylePalette(emptyList(), false)
+        }
+        if (2L + count.toLong() * 3L > buffer.size) {
+            return StylePalette(emptyList(), true)
+        }
+        val styles = ArrayList<Style>(count)
+        var idx = 2
+        repeat(count) {
+            styles += Style(buffer[idx], buffer[idx + 1], buffer[idx + 2])
+            idx += 3
+        }
+        return StylePalette(styles, true)
     }
 
     fun readIndentGuideResult(buffer: IntArray?): IndentGuideResult {
-        if (buffer == null || buffer.size < 3) {
-            return IndentGuideResult()
+        if (buffer == null || buffer.size < 4) {
+            return IndentGuideResult.empty()
         }
-        return readIndentGuideResult { index -> buffer.getOrElse(index) { 0 } }
+        return readIndentGuideResult(buffer.size) { idx -> buffer[idx] }
     }
 
-    fun readIndentGuideResult(read: (Int) -> Int): IndentGuideResult {
-        val startLine = read(0)
+    fun readIndentGuideResult(length: Int, read: (Int) -> Int): IndentGuideResult {
+        if (length < 4) {
+            return IndentGuideResult.empty()
+        }
+        val guideCount = read(0).coerceAtLeast(0)
         val lineStateCount = read(1).coerceAtLeast(0)
-        val guideCount = read(2).coerceAtLeast(0)
-        val guideLines = ArrayList<IndentGuideLine>(guideCount)
-        val lineStates = ArrayList<LineScopeState>(lineStateCount)
-        var index = 3
+        val startLine = read(2)
+        val totalLineCount = read(3)
 
+        var idx = 4
+        val guideLines = ArrayList<IndentGuideLine>(guideCount)
         repeat(guideCount) {
-            val column = read(index++)
-            val startLine = read(index++)
-            val endLine = read(index++)
-            val flags = read(index++)
-            val continuesBefore = (flags and 1) != 0
-            val continuesAfter = (flags and (1 shl 1)) != 0
-            val branchCount = read(index++).coerceAtLeast(0)
-            val branches = ArrayList<IndentGuideLine.BranchPoint>(branchCount)
+            if (idx + 8 > length) {
+                return@repeat
+            }
+            val column = read(idx++)
+            val guideStartLine = read(idx++)
+            val guideEndLine = read(idx++)
+            val nestingLevel = read(idx++)
+            val scopeRuleId = read(idx++)
+            val continuesBefore = read(idx++) != 0
+            val continuesAfter = read(idx++) != 0
+            val branchCount = read(idx++).coerceAtLeast(0)
+            val branches = ArrayList<BranchPoint>(branchCount)
             repeat(branchCount) {
-                branches += IndentGuideLine.BranchPoint(
-                    line = read(index++),
-                    column = read(index++),
-                )
+                if (idx + 2 > length) {
+                    return@repeat
+                }
+                val branchLine = read(idx++)
+                val branchCol = read(idx++)
+                branches += BranchPoint(branchLine, branchCol)
             }
             guideLines += IndentGuideLine(
                 column = column,
-                startLine = startLine,
-                endLine = endLine,
+                startLine = guideStartLine,
+                endLine = guideEndLine,
+                nestingLevel = nestingLevel,
+                scopeRuleId = scopeRuleId,
                 continuesBefore = continuesBefore,
                 continuesAfter = continuesAfter,
                 branches = branches,
             )
         }
 
+        val lineStates = ArrayList<LineScopeState>(lineStateCount)
         repeat(lineStateCount) {
-            lineStates += LineScopeState(
-                nestingLevel = read(index++),
-                scopeState = read(index++),
-                scopeColumn = read(index++),
-                indentLevel = read(index++),
-            )
+            if (idx + 4 > length) {
+                return@repeat
+            }
+            val nestingLevel = read(idx++)
+            val scopeState = ScopeState.fromValue(read(idx++))
+            val scopeColumn = read(idx++)
+            val indentLevel = read(idx++)
+            lineStates += LineScopeState(nestingLevel, scopeState, scopeColumn, indentLevel)
         }
-        return IndentGuideResult(startLine, guideLines, lineStates)
+        return IndentGuideResult(startLine, totalLineCount, guideLines, lineStates)
     }
 
-    private fun isValidSpanStride(stride: Int, hasStartIndex: Boolean, inlineStyle: Boolean): Boolean {
-        val expected = 2 + (if (hasStartIndex) 1 else 0) + (if (inlineStyle) 3 else 1)
-        return stride == expected
+    fun readBracketResult(buffer: IntArray?): BracketResult {
+        if (buffer == null || buffer.size < 4) {
+            return BracketResult.empty()
+        }
+        return readBracketResult(buffer.size) { idx -> buffer[idx] }
     }
 
-    private fun readBracketLines(
-        startIndex: Int,
-        startLine: Int,
-        lineCount: Int,
-        hasStartIndex: Boolean,
-        read: (Int) -> Int,
-    ): List<LineBracketPairs> {
-        val lines = ArrayList<LineBracketPairs>(lineCount)
-        var index = startIndex
-        repeat(lineCount) { offset ->
-            val line = startLine + offset
-            val tokenCount = read(index++).coerceAtLeast(0)
+    fun readBracketResult(length: Int, read: (Int) -> Int): BracketResult {
+        if (length < 4) {
+            return BracketResult.empty()
+        }
+        val startLine = read(0)
+        val totalLineCount = read(1)
+        val visibleLineCount = read(2).coerceAtLeast(0)
+        val tokenStride = read(3)
+        if (tokenStride < 8) {
+            return BracketResult(startLine, totalLineCount, emptyList())
+        }
+
+        var idx = 4
+        val lines = ArrayList<LineBrackets>(visibleLineCount)
+        for (i in 0 until visibleLineCount) {
+            if (idx >= length) {
+                break
+            }
+            val line = startLine + i
+            val tokenCount = read(idx++).coerceAtLeast(0)
             val tokens = ArrayList<BracketToken>(tokenCount)
-            repeat(tokenCount) {
-                val column = read(index++)
-                val length = read(index++)
-                val tokenStartIndex = if (hasStartIndex) read(index++) else 0
-                val depth = read(index++)
-                val kind = read(index++)
-                val matchState = read(index++)
-                val partnerLine = read(index++)
-                val partnerColumn = read(index++)
-                val partnerLength = read(index++)
-                val partnerStartIndex = if (hasStartIndex) read(index++) else 0
-                val range = TextRange(
-                    start = TextPosition(line, column, tokenStartIndex),
-                    end = TextPosition(
-                        line = line,
-                        column = column + length,
-                        index = if (hasStartIndex) tokenStartIndex + length else 0,
-                    ),
-                )
-                val partnerRange = if (partnerLine >= 0 && partnerColumn >= 0 && partnerLength >= 0) {
-                    TextRange(
-                        start = TextPosition(partnerLine, partnerColumn, partnerStartIndex),
-                        end = TextPosition(
-                            line = partnerLine,
-                            column = partnerColumn + partnerLength,
-                            index = if (hasStartIndex) partnerStartIndex + partnerLength else 0,
-                        ),
-                    )
+            for (t in 0 until tokenCount) {
+                if (idx + tokenStride > length) {
+                    break
+                }
+                val startCol = read(idx)
+                val endCol = read(idx + 1)
+                val depth = read(idx + 2)
+                val kind = BracketKind.fromValue(read(idx + 3))
+                val state = BracketMatchState.fromValue(read(idx + 4))
+                val partnerLine = read(idx + 5)
+                val partnerStartCol = read(idx + 6)
+                val partnerEndCol = read(idx + 7)
+                idx += tokenStride
+
+                val range = TextRange(line, startCol, line, endCol)
+                val partnerRange = if (state == BracketMatchState.MATCHED) {
+                    TextRange(partnerLine, partnerStartCol, partnerLine, partnerEndCol)
                 } else {
                     null
                 }
-                tokens += BracketToken(
-                    range = range,
-                    depth = depth,
-                    kind = BracketTokenKind.fromValue(kind),
-                    matchState = BracketMatchState.fromValue(matchState),
-                    partnerRange = partnerRange,
-                )
+                tokens += BracketToken(range, depth, kind, state, partnerRange)
             }
-            lines += LineBracketPairs(tokens)
+            lines += LineBrackets(tokens)
         }
-        return lines
-    }
-
-    private fun isValidBracketTokenStride(stride: Int, hasStartIndex: Boolean): Boolean {
-        val expected = 8 + if (hasStartIndex) 2 else 0
-        return stride == expected
-    }
-
-    private fun flagsUsesInlineStyle(flags: Int): Boolean {
-        return (flags and (1 shl 1)) != 0
-    }
-
-    private fun flagsHasStartIndex(flags: Int): Boolean {
-        return (flags and 1) != 0
+        return BracketResult(startLine, totalLineCount, lines)
     }
 }

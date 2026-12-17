@@ -1,25 +1,169 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace SweetLine;
 
 /// <summary>
-/// P/Invoke binding layer for SweetLine native library.
+/// P/Invoke binding layer for the SweetLine C API (<c>c_sweetline.h</c>).
 /// </summary>
-/// <remarks>
-/// Handles library resolving and exposes C API functions with C#-style names.
-/// </remarks>
 internal static class SweetLineNative {
-	/// <summary>
-	/// Native layout for <c>sl_syntax_error_t</c>.
-	/// </summary>
+	private const string NativeLibraryName = "sweetline";
+
+	internal const int Ok = 0;
+	internal const int ErrInvalidHandle = 1;
+	internal const int ErrInvalidArg = 2;
+	internal const int ErrSyntaxNotFound = 3;
+	internal const int ErrBufferTooSmall = 4;
+
+	internal const ushort StyleBold = 1;
+	internal const ushort StyleItalic = 2;
+	internal const ushort StyleStrikethrough = 4;
+
+	internal const byte LineFlagTruncated = 1;
+
 	[StructLayout(LayoutKind.Sequential)]
-	internal readonly struct SyntaxErrorNative {
-		internal readonly int ErrorCode;
-		internal readonly IntPtr ErrorMessage;
+	internal struct SlErrorInfo {
+		internal int Code;
+		[MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)]
+		internal byte[]? Message;
 	}
 
-	private const string NativeLibraryName = "sweetline";
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlStyle {
+		internal int Foreground;
+		internal int Background;
+		internal ushort Flags;
+		internal ushort Reserved;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlToken {
+		internal uint Start;
+		internal uint Length;
+		internal ushort StyleId;
+		internal ushort Flags;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlLineEntry {
+		internal uint TokenOffset;
+		internal uint TokenCount;
+		internal uint EndState;
+		internal byte Flags;
+		internal byte Pad0;
+		internal byte Pad1;
+		internal byte Pad2;
+	}
+
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+	internal delegate uint SlLineCountCallback(IntPtr userData);
+
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+	[return: MarshalAs(UnmanagedType.I1)]
+	internal delegate bool SlReadLineCallback(IntPtr userData, uint line, out IntPtr outPtr, out nuint outLen);
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlLineSource {
+		internal IntPtr UserData;
+		internal IntPtr LineCount;
+		internal IntPtr ReadLine;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlLineEdit {
+		internal uint StartLine;
+		internal uint OldEndLine;
+		internal uint NewEndLine;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlRange {
+		internal uint StartLine;
+		internal uint StartCol;
+		internal uint EndLine;
+		internal uint EndCol;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlBudget {
+		internal uint MaxLines;
+		internal uint MaxBytes;
+		internal ulong MaxMicroseconds;
+		internal IntPtr CancelFlag;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlAnalyzerConfig {
+		internal int TabSize;
+		internal uint MaxLineBytes;
+		internal ulong RegexRetryLimit;
+		internal uint ApproximateLookback;
+		[MarshalAs(UnmanagedType.I1)]
+		internal bool EnableIndentGuides;
+		[MarshalAs(UnmanagedType.I1)]
+		internal bool EnableBracketPairs;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlEditResult {
+		[MarshalAs(UnmanagedType.I1)]
+		internal bool Converged;
+		internal uint DirtyStartLine;
+		internal uint DirtyLineCount;
+		internal uint ExactFrontierLine;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlAdvanceResult {
+		internal AdvanceStatus Status;
+		internal uint ExactFrontierLine;
+		internal uint ProcessedLines;
+		[MarshalAs(UnmanagedType.I1)]
+		internal bool HasStateChange;
+		internal uint ChangedStartLine;
+		internal uint ChangedLineCount;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlHighlightOptions {
+		internal ColumnUnit ColumnUnit;
+		internal HighlightMode Mode;
+		internal SlBudget Budget;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlHighlightOut {
+		internal IntPtr Lines;
+		internal uint LinesCapacity;
+		internal uint LinesCount;
+		internal IntPtr Tokens;
+		internal uint TokensCapacity;
+		internal uint TokensCount;
+		internal uint StartLine;
+		internal uint TotalLineCount;
+		internal uint ExactFrontierLine;
+		internal AdvanceStatus Status;
+		[MarshalAs(UnmanagedType.I1)]
+		internal bool IsApproximate;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlIntBuffer {
+		internal IntPtr Data;
+		internal uint Capacity;
+		internal uint Length;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct SlBracketMatch {
+		internal uint SelfLine;
+		internal uint SelfCol;
+		internal uint SelfLen;
+		internal uint PartnerLine;
+		internal uint PartnerCol;
+		internal uint PartnerLen;
+	}
 
 	static SweetLineNative() {
 		if (OperatingSystem.IsAndroid()) {
@@ -33,51 +177,42 @@ internal static class SweetLineNative {
 		}
 	}
 
-	/// <summary>
-	/// Ensures the static constructor has run.
-	/// </summary>
 	internal static void Initialize() {
-		// Intentionally empty. Calling this ensures the static constructor has executed.
 	}
 
-	/// <summary>
-	/// Throws <see cref="InvalidOperationException"/> when native error code is non-zero.
-	/// </summary>
 	internal static void ThrowIfError(int errorCode, string action) {
-		if (errorCode == 0) {
+		if (errorCode == Ok) {
 			return;
 		}
 
 		throw new InvalidOperationException($"Failed to {action}. Native error code: {errorCode}.");
 	}
 
-	/// <summary>
-	/// Throws <see cref="SyntaxCompileError"/> when syntax compile result contains error.
-	/// </summary>
-	internal static void ThrowIfSyntaxError(SyntaxErrorNative syntaxError) {
-		if (syntaxError.ErrorCode == SyntaxCompileError.Ok) {
+	internal static void ThrowIfCompileError(int errorCode, in SlErrorInfo errorInfo) {
+		if (errorCode == Ok) {
 			return;
 		}
 
-		string message = syntaxError.ErrorMessage == IntPtr.Zero
-			? string.Empty
-			: Marshal.PtrToStringUTF8(syntaxError.ErrorMessage) ?? string.Empty;
-
-		throw new SyntaxCompileError(syntaxError.ErrorCode, message);
+		string message = DecodeErrorMessage(errorInfo.Message);
+		int code = errorInfo.Code != Ok ? errorInfo.Code : errorCode;
+		throw new SyntaxCompileError(code, message);
 	}
 
-	/// <summary>
-	/// Resolves native library path for the SweetLine binding.
-	/// </summary>
-	/// <remarks>
-	/// On iOS, the framework is linked into the application and resolved from the main program handle.
-	/// Other platforms check <c>SWEETLINE_LIB_PATH</c>, local application folders,
-	/// runtime native folders, and finally the system loader.
-	/// </remarks>
+	internal static string DecodeErrorMessage(byte[]? messageBytes) {
+		if (messageBytes is null || messageBytes.Length == 0) {
+			return string.Empty;
+		}
+
+		int terminator = Array.IndexOf<byte>(messageBytes, 0);
+		int length = terminator >= 0 ? terminator : messageBytes.Length;
+		return length == 0 ? string.Empty : Encoding.UTF8.GetString(messageBytes, 0, length);
+	}
+
 	private static IntPtr ResolveLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath) {
 		if (!string.Equals(libraryName, NativeLibraryName, StringComparison.OrdinalIgnoreCase)) {
 			return IntPtr.Zero;
 		}
+
 		if (OperatingSystem.IsIOS()) {
 			return NativeLibrary.GetMainProgramHandle();
 		}
@@ -101,9 +236,6 @@ internal static class SweetLineNative {
 			"the library, or place the native library next to the application.");
 	}
 
-	/// <summary>
-	/// Enumerates candidate native library paths.
-	/// </summary>
 	private static IEnumerable<string> EnumerateLibraryCandidates() {
 		string fileName = GetNativeLibraryFileName();
 		List<string> list = [];
@@ -115,6 +247,18 @@ internal static class SweetLineNative {
 				TryAddCandidate(seen, list, explicitPath);
 			} else {
 				TryAddCandidate(seen, list, Path.Combine(explicitPath, fileName));
+			}
+		}
+
+		string? loaderEnvVar = RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+			? "DYLD_LIBRARY_PATH"
+			: RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? "LD_LIBRARY_PATH" : null;
+		if (loaderEnvVar is not null) {
+			string? envPaths = Environment.GetEnvironmentVariable(loaderEnvVar);
+			if (!string.IsNullOrWhiteSpace(envPaths)) {
+				foreach (string dir in envPaths.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)) {
+					TryAddCandidate(seen, list, Path.Combine(dir, fileName));
+				}
 			}
 		}
 
@@ -132,22 +276,36 @@ internal static class SweetLineNative {
 			// Ignore if current directory cannot be read.
 		}
 
+		string? currentRid = GetCurrentRuntimeIdentifier();
 		foreach (string root in roots) {
+			TryAddCandidate(seen, list, Path.Combine(root, fileName));
+			if (currentRid is not null) {
+				TryAddCandidate(seen, list, Path.Combine(root, "runtimes", currentRid, "native", fileName));
+			}
 			TryAddCandidate(seen, list, Path.Combine(root, "runtimes", "win-x64", "native", fileName));
 			TryAddCandidate(seen, list, Path.Combine(root, "runtimes", "win-arm64", "native", fileName));
 			TryAddCandidate(seen, list, Path.Combine(root, "runtimes", "linux-x64", "native", fileName));
 			TryAddCandidate(seen, list, Path.Combine(root, "runtimes", "linux-arm64", "native", fileName));
-			TryAddCandidate(seen, list, Path.Combine(root, "runtimes", "osx-x64", "native", fileName));
 			TryAddCandidate(seen, list, Path.Combine(root, "runtimes", "osx-arm64", "native", fileName));
-			TryAddCandidate(seen, list, Path.Combine(root, fileName));
+			TryAddCandidate(seen, list, Path.Combine(root, "runtimes", "osx-x64", "native", fileName));
 		}
 
 		return list;
 	}
 
-	/// <summary>
-	/// Tries to add a normalized candidate path into list.
-	/// </summary>
+	private static string? GetCurrentRuntimeIdentifier() {
+		string? os = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "win"
+			: RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? "osx"
+			: RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? "linux"
+			: null;
+		string? arch = RuntimeInformation.ProcessArchitecture switch {
+			Architecture.X64 => "x64",
+			Architecture.Arm64 => "arm64",
+			_ => null
+		};
+		return os is not null && arch is not null ? $"{os}-{arch}" : null;
+	}
+
 	private static void TryAddCandidate(HashSet<string> seen, List<string> list, string? path) {
 		if (string.IsNullOrWhiteSpace(path)) {
 			return;
@@ -163,9 +321,6 @@ internal static class SweetLineNative {
 		}
 	}
 
-	/// <summary>
-	/// Gets platform-specific native library file name.
-	/// </summary>
 	private static string GetNativeLibraryFileName() {
 		if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) {
 			return "sweetline.dll";
@@ -178,229 +333,166 @@ internal static class SweetLineNative {
 		return "libsweetline.so";
 	}
 
-	/// <summary>
-	/// <c>sl_create_document(const char* uri, const char* text)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_create_document", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr CreateDocument(
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string uri,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_create", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr EngineCreate();
 
-	/// <summary>
-	/// <c>sl_free_document(sl_document_handle_t)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_free_document", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern int FreeDocument(IntPtr documentHandle);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_destroy", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern void EngineDestroy(IntPtr engine);
 
-	/// <summary>
-	/// <c>sl_create_engine(bool show_index, bool inline_style, int32_t tab_size)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_create_engine", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr CreateEngine(
-		[MarshalAs(UnmanagedType.I1)] bool showIndex,
-		[MarshalAs(UnmanagedType.I1)] bool inlineStyle,
-		int tabSize);
-
-	/// <summary>
-	/// <c>sl_free_engine(sl_engine_handle_t)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_free_engine", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern int FreeEngine(IntPtr engineHandle);
-
-	/// <summary>
-	/// <c>sl_engine_define_macro(sl_engine_handle_t, const char*)</c>
-	/// </summary>
 	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_define_macro", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern int EngineDefineMacro(
-		IntPtr engineHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string macroName);
+	internal static extern int EngineDefineMacro(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
 
-	/// <summary>
-	/// <c>sl_engine_undefine_macro(sl_engine_handle_t, const char*)</c>
-	/// </summary>
 	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_undefine_macro", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern int EngineUndefineMacro(
-		IntPtr engineHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string macroName);
+	internal static extern int EngineUndefineMacro(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
 
-	/// <summary>
-	/// <c>sl_engine_compile_json(sl_engine_handle_t, const char*)</c>
-	/// </summary>
+	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_register_style", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int EngineRegisterStyle(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, int styleId);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_style_name", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr EngineStyleName(IntPtr engine, int styleId);
+
 	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_compile_json", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern SyntaxErrorNative EngineCompileJson(
-		IntPtr engineHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string syntaxJson);
+	internal static extern int EngineCompileJson(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string json,
+		[MarshalAs(UnmanagedType.I1)] bool inlineStyle, out SlErrorInfo outError);
 
-	/// <summary>
-	/// <c>sl_engine_compile_file(sl_engine_handle_t, const char*)</c>
-	/// </summary>
 	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_compile_file", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern SyntaxErrorNative EngineCompileFile(
-		IntPtr engineHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string syntaxFile);
+	internal static extern int EngineCompileFile(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+		[MarshalAs(UnmanagedType.I1)] bool inlineStyle, out SlErrorInfo outError);
 
-	/// <summary>
-	/// <c>sl_engine_register_style_name(sl_engine_handle_t, const char*, int32_t)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_register_style_name", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern int EngineRegisterStyleName(
-		IntPtr engineHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string styleName,
-		int styleId);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_get_palette", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int EngineGetPalette(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string syntaxName,
+		[Out] SlStyle[]? outStyles, uint capacity, out uint outCount, [MarshalAs(UnmanagedType.I1)] out bool outHasInline);
 
-	/// <summary>
-	/// <c>sl_engine_get_style_name(sl_engine_handle_t, int32_t)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_get_style_name", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr EngineGetStyleName(IntPtr engineHandle, int styleId);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_highlight_text", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int EngineHighlightText(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string syntaxOrFile,
+		[In] byte[]? text, nuint textLen, ColumnUnit columnUnit, ref SlHighlightOut outHighlight);
 
-	/// <summary>
-	/// <c>sl_engine_create_text_analyzer(sl_engine_handle_t, const char*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_create_text_analyzer", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr EngineCreateTextAnalyzer(
-		IntPtr engineHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string syntaxName);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_analyze_line", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int EngineAnalyzeLine(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string syntaxOrFile,
+		[In] byte[]? lineText, nuint lineLen, uint startState, ColumnUnit columnUnit, [Out] SlToken[]? outTokens,
+		uint tokensCapacity, out uint outTokensCount, out uint outEndState, [MarshalAs(UnmanagedType.I1)] out bool outTruncated);
 
-	/// <summary>
-	/// <c>sl_engine_create_text_analyzer_by_file_name(sl_engine_handle_t, const char*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_create_text_analyzer_by_file_name", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr EngineCreateTextAnalyzerByFileName(
-		IntPtr engineHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string fileName);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_analyze_indent_guides", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int EngineAnalyzeIndentGuides(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string syntaxOrFile,
+		[In] byte[]? text, nuint textLen, int tabSize, ref SlIntBuffer outBuf);
 
-	/// <summary>
-	/// <c>sl_text_analyze(sl_analyzer_handle_t, const char*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_text_analyze", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr TextAnalyze(
-		IntPtr analyzerHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_analyze_bracket_pairs", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int EngineAnalyzeBracketPairs(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string syntaxOrFile,
+		[In] byte[]? text, nuint textLen, ColumnUnit columnUnit, ref SlIntBuffer outBuf);
 
-	/// <summary>
-	/// <c>sl_text_analyze_line(sl_analyzer_handle_t, const char*, int32_t*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_text_analyze_line", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr TextAnalyzeLine(
-		IntPtr analyzerHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string text,
-		[In] int[] lineInfo);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_create", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr AnalyzerCreate(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string fileName,
+		in SlLineSource source, in SlAnalyzerConfig config);
 
-	/// <summary>
-	/// <c>sl_text_analyze_indent_guides(sl_analyzer_handle_t, const char*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_text_analyze_indent_guides", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr TextAnalyzeIndentGuides(
-		IntPtr analyzerHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_create", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr AnalyzerCreate(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string fileName,
+		in SlLineSource source, IntPtr config);
 
-	/// <summary>
-	/// <c>sl_text_analyze_bracket_pairs(sl_analyzer_handle_t, const char*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_text_analyze_bracket_pairs", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr TextAnalyzeBracketPairs(
-		IntPtr analyzerHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_create_by_syntax", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr AnalyzerCreateBySyntax(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string syntaxName,
+		in SlLineSource source, in SlAnalyzerConfig config);
 
-	/// <summary>
-	/// <c>sl_free_text_analyzer(sl_analyzer_handle_t)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_free_text_analyzer", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern int FreeTextAnalyzer(IntPtr analyzerHandle);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_create_by_syntax", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr AnalyzerCreateBySyntax(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string syntaxName,
+		in SlLineSource source, IntPtr config);
 
-	/// <summary>
-	/// <c>sl_engine_load_document(sl_engine_handle_t, sl_document_handle_t)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_load_document", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr EngineLoadDocument(IntPtr engineHandle, IntPtr documentHandle);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_create_for_document", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr AnalyzerCreateForDocument(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string? syntaxOrFile,
+		IntPtr document, in SlAnalyzerConfig config);
 
-	/// <summary>
-	/// <c>sl_engine_remove_document(sl_engine_handle_t, const char*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_engine_remove_document", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern int EngineRemoveDocument(
-		IntPtr engineHandle,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string uri);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_create_for_document", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr AnalyzerCreateForDocument(IntPtr engine, [MarshalAs(UnmanagedType.LPUTF8Str)] string? syntaxOrFile,
+		IntPtr document, IntPtr config);
 
-	/// <summary>
-	/// <c>sl_document_analyze(sl_analyzer_handle_t)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_document_analyze", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr DocumentAnalyze(IntPtr analyzerHandle);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_destroy", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern void AnalyzerDestroy(IntPtr analyzer);
 
-	/// <summary>
-	/// <c>sl_document_analyze_line_range(sl_analyzer_handle_t, int32_t*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_document_analyze_line_range", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr DocumentAnalyzeLineRange(
-		IntPtr analyzerHandle,
-		[In] int[] visibleRange);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_apply_edits", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerApplyEdits(IntPtr analyzer, [In] SlLineEdit[]? edits, nuint count,
+		in SlBudget localBudget, out SlEditResult outResult);
 
-	/// <summary>
-	/// <c>sl_document_analyze_incremental(sl_analyzer_handle_t, int32_t*, const char*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_document_analyze_incremental", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr DocumentAnalyzeIncremental(
-		IntPtr analyzerHandle,
-		[In] int[] changesRange,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string newText);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_apply_edits", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerApplyEdits(IntPtr analyzer, [In] SlLineEdit[]? edits, nuint count,
+		IntPtr localBudget, out SlEditResult outResult);
 
-	/// <summary>
-	/// <c>sl_document_analyze_incremental_in_line_range(sl_analyzer_handle_t, int32_t*, const char*, int32_t*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_document_analyze_incremental_in_line_range", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr DocumentAnalyzeIncrementalInLineRange(
-		IntPtr analyzerHandle,
-		[In] int[] changesRange,
-		[MarshalAs(UnmanagedType.LPUTF8Str)] string newText,
-		[In] int[] visibleRange);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_advance_highlight", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerAdvanceHighlight(IntPtr analyzer, uint targetLine,
+		in SlBudget budget, out SlAdvanceResult outResult);
 
-	/// <summary>
-	/// <c>sl_document_get_highlight_slice(sl_analyzer_handle_t, int32_t*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_document_get_highlight_slice", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr DocumentGetHighlightSlice(
-		IntPtr analyzerHandle,
-		[In] int[] visibleRange);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_advance_highlight", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerAdvanceHighlight(IntPtr analyzer, uint targetLine,
+		IntPtr budget, out SlAdvanceResult outResult);
 
-	/// <summary>
-	/// <c>sl_document_analyze_indent_guides(sl_analyzer_handle_t)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_document_analyze_indent_guides", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr DocumentAnalyzeIndentGuides(IntPtr analyzerHandle);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_advance_structure", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerAdvanceStructure(IntPtr analyzer, uint targetLine,
+		in SlBudget budget, out SlAdvanceResult outResult);
 
-	/// <summary>
-	/// <c>sl_document_analyze_indent_guides_in_line_range(sl_analyzer_handle_t, int32_t*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_document_analyze_indent_guides_in_line_range", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr DocumentAnalyzeIndentGuidesInLineRange(
-		IntPtr analyzerHandle,
-		[In] int[] visibleRange);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_advance_structure", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerAdvanceStructure(IntPtr analyzer, uint targetLine,
+		IntPtr budget, out SlAdvanceResult outResult);
 
-	/// <summary>
-	/// <c>sl_document_analyze_bracket_pairs(sl_analyzer_handle_t)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_document_analyze_bracket_pairs", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr DocumentAnalyzeBracketPairs(IntPtr analyzerHandle);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_query_highlight", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerQueryHighlight(IntPtr analyzer, uint startLine, uint lineCount,
+		in SlHighlightOptions options, ref SlHighlightOut outHighlight);
 
-	/// <summary>
-	/// <c>sl_document_analyze_bracket_pairs_in_line_range(sl_analyzer_handle_t, int32_t*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_document_analyze_bracket_pairs_in_line_range", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern IntPtr DocumentAnalyzeBracketPairsInLineRange(
-		IntPtr analyzerHandle,
-		[In] int[] visibleRange);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_query_highlight", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerQueryHighlight(IntPtr analyzer, uint startLine, uint lineCount,
+		IntPtr options, ref SlHighlightOut outHighlight);
 
-	/// <summary>
-	/// <c>sl_free_document_analyzer(sl_analyzer_handle_t)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_free_document_analyzer", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern int FreeDocumentAnalyzer(IntPtr analyzerHandle);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_query_indent_guides", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerQueryIndentGuides(IntPtr analyzer, uint startLine, uint lineCount,
+		in SlBudget budget, ref SlIntBuffer outBuf);
 
-	/// <summary>
-	/// <c>sl_free_buffer(int32_t*)</c>
-	/// </summary>
-	[DllImport(NativeLibraryName, EntryPoint = "sl_free_buffer", CallingConvention = CallingConvention.Cdecl)]
-	internal static extern void FreeBuffer(IntPtr result);
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_query_indent_guides", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerQueryIndentGuides(IntPtr analyzer, uint startLine, uint lineCount,
+		IntPtr budget, ref SlIntBuffer outBuf);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_query_bracket_pairs", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerQueryBracketPairs(IntPtr analyzer, uint startLine, uint lineCount,
+		ColumnUnit columnUnit, in SlBudget budget, ref SlIntBuffer outBuf);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_query_bracket_pairs", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int AnalyzerQueryBracketPairs(IntPtr analyzer, uint startLine, uint lineCount,
+		ColumnUnit columnUnit, IntPtr budget, ref SlIntBuffer outBuf);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_find_matching_bracket", CallingConvention = CallingConvention.Cdecl)]
+	[return: MarshalAs(UnmanagedType.I1)]
+	internal static extern bool AnalyzerFindMatchingBracket(IntPtr analyzer, uint line, uint col,
+		ColumnUnit columnUnit, in SlBudget budget, out SlBracketMatch outMatch);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_find_matching_bracket", CallingConvention = CallingConvention.Cdecl)]
+	[return: MarshalAs(UnmanagedType.I1)]
+	internal static extern bool AnalyzerFindMatchingBracket(IntPtr analyzer, uint line, uint col,
+		ColumnUnit columnUnit, IntPtr budget, out SlBracketMatch outMatch);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_highlight_frontier", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern uint AnalyzerHighlightFrontier(IntPtr analyzer);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_analyzer_structure_frontier", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern uint AnalyzerStructureFrontier(IntPtr analyzer);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_document_create", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr DocumentCreate([MarshalAs(UnmanagedType.LPUTF8Str)] string? uri, [In] byte[]? text, nuint textLen);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_document_set_text", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int DocumentSetText(IntPtr doc, [In] byte[]? text, nuint textLen);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_document_line_count", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern uint DocumentLineCount(IntPtr doc);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_document_get_uri", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr DocumentGetUri(IntPtr doc);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_document_get_text", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int DocumentGetText(IntPtr doc, [Out] byte[]? outBuf, nuint capacity, out nuint outLen);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_document_get_line", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int DocumentGetLine(IntPtr doc, uint line, [Out] byte[]? outBuf, nuint capacity, out nuint outLen);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_document_patch", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int DocumentPatch(IntPtr doc, SlRange range, [In] byte[]? newText, nuint newTextLen,
+		ColumnUnit columnUnit, out SlLineEdit outEdit);
+
+	[DllImport(NativeLibraryName, EntryPoint = "sl_document_destroy", CallingConvention = CallingConvention.Cdecl)]
+	internal static extern void DocumentDestroy(IntPtr doc);
 }

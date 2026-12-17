@@ -1,52 +1,84 @@
-// Document
-export const Document_Create: (uri: string, content: string) => number;
-export const Document_Delete: (handle: number) => void;
-export const Document_GetUri: (handle: number) => string;
-export const Document_TotalChars: (handle: number) => number;
-export const Document_GetLineCharCount: (handle: number, line: number) => number;
-export const Document_CharIndexOfLine: (handle: number, line: number) => number;
-export const Document_CharIndexToPosition: (handle: number, index: number) => Int32Array;
-export const Document_GetLineCount: (handle: number) => number;
-export const Document_GetLine: (handle: number, line: number) => string;
-export const Document_GetText: (handle: number) => string;
+declare namespace sweetlineNative {
+  /**
+   * Raw style palette returned by Engine.getPalette().
+   * styles packs 3 int32 values per entry: [foreground, background, flags].
+   */
+  export interface NativeStylePalette {
+    names: string[];
+    styles: Int32Array;
+    hasInlineStyles: boolean;
+  }
 
-// SyntaxRule
-export const SyntaxRule_Delete: (handle: number) => void;
-export const SyntaxRule_GetName: (handle: number) => string;
-export const SyntaxRule_GetFileNames: (handle: number) => string[];
-export const SyntaxRule_GetFileSuffixes: (handle: number) => string[];
+  /**
+   * Native chunked UTF-8 document backed by C++ sweetline::Document.
+   */
+  export class Document {
+    constructor(uri?: string, text?: string);
+    uri(): string;
+    lineCount(): number;
+    setText(text: string): void;
+    getText(): string;
+    lineText(line: number): string;
+    patch(startLine: number, startCol: number, endLine: number, endCol: number, newText: string, columnUnit?: number): Int32Array;
+    close(): void;
+  }
 
-// TextAnalyzer
-export const TextAnalyzer_Delete: (handle: number) => void;
-export const TextAnalyzer_AnalyzeText: (handle: number, text: string) => Int32Array;
-export const TextAnalyzer_AnalyzeLine: (handle: number, text: string, line: number, startState: number, startCharOffset: number) => Int32Array;
-export const TextAnalyzer_AnalyzeIndentGuides: (handle: number, text: string) => Int32Array;
-export const TextAnalyzer_AnalyzeBracketPairs: (handle: number, text: string) => Int32Array;
+  /**
+   * Native incremental document analyzer backed by C++ sweetline::Analyzer.
+   */
+  export class Analyzer {
+    applyEdits(edits: Int32Array | Array<Object>, localBudget?: Object): Int32Array;
+    advanceHighlight(targetLine: number, budget?: Object): Int32Array;
+    advanceStructure(targetLine: number, budget?: Object): Int32Array;
+    queryHighlight(startLine: number, lineCount: number, columnUnit?: number, mode?: number, budget?: Object): Int32Array;
+    queryIndentGuides(startLine: number, lineCount: number, budget?: Object): Int32Array;
+    queryBracketPairs(startLine: number, lineCount: number, columnUnit?: number, budget?: Object): Int32Array;
+    findMatchingBracket(line: number, col: number, columnUnit?: number, budget?: Object): Int32Array | null;
+    highlightFrontier(): number;
+    structureFrontier(): number;
+    close(): void;
+  }
 
-// DocumentAnalyzer
-export const DocumentAnalyzer_Delete: (handle: number) => void;
-export const DocumentAnalyzer_Analyze: (handle: number) => Int32Array;
-export const DocumentAnalyzer_AnalyzeLineRange: (handle: number, visibleStartLine: number, visibleLineCount: number) => Int32Array;
-export const DocumentAnalyzer_AnalyzeChanges: (handle: number, startLine: number, startColumn: number, endLine: number, endColumn: number, newText: string) => Int32Array;
-export const DocumentAnalyzer_AnalyzeChanges2: (handle: number, startIndex: number, endIndex: number, newText: string) => Int32Array;
-export const DocumentAnalyzer_AnalyzeChangesInLineRange: (handle: number, startLine: number, startColumn: number, endLine: number, endColumn: number, newText: string, visibleStartLine: number, visibleLineCount: number) => Int32Array;
-export const DocumentAnalyzer_GetHighlightSlice: (handle: number, visibleStartLine: number, visibleLineCount: number) => Int32Array;
-export const DocumentAnalyzer_AnalyzeIndentGuides: (handle: number) => Int32Array;
-export const DocumentAnalyzer_AnalyzeIndentGuidesInLineRange: (handle: number, visibleStartLine: number, visibleLineCount: number) => Int32Array;
-export const DocumentAnalyzer_AnalyzeBracketPairs: (handle: number) => Int32Array;
-export const DocumentAnalyzer_AnalyzeBracketPairsInLineRange: (handle: number, visibleStartLine: number, visibleLineCount: number) => Int32Array;
-export const DocumentAnalyzer_GetDocument: (handle: number) => number;
+  /**
+   * Native synchronous facade combining a Document and an incremental Analyzer.
+   */
+  export class DocumentAnalyzer {
+    analyze(columnUnit?: number): Int32Array;
+    analyzeRange(startLine: number, lineCount: number, columnUnit?: number, mode?: number): Int32Array;
+    patchAndAnalyze(startLine: number, startCol: number, endLine: number, endCol: number, newText: string, columnUnit?: number): Int32Array;
+    patchAndAnalyzeRange(startLine: number, startCol: number, endLine: number, endCol: number, newText: string, visibleStartLine: number, visibleLineCount: number, columnUnit?: number): Int32Array;
+    analyzeIndentGuides(): Int32Array;
+    analyzeIndentGuidesRange(startLine: number, lineCount: number): Int32Array;
+    analyzeBracketPairs(columnUnit?: number): Int32Array;
+    analyzeBracketPairsRange(startLine: number, lineCount: number, columnUnit?: number, budget?: Object): Int32Array;
+    findMatchingBracket(line: number, col: number, columnUnit?: number): Int32Array | null;
+    document(): Document | null;
+    core(): Analyzer | null;
+    close(): void;
+  }
 
-// HighlightEngine
-export const HighlightEngine_Create: (configBits: number) => number;
-export const HighlightEngine_Delete: (handle: number) => void;
-export const HighlightEngine_RegisterStyleName: (handle: number, styleName: string, styleId: number) => boolean;
-export const HighlightEngine_GetStyleName: (handle: number, styleId: number) => string;
-export const HighlightEngine_DefineMacro: (handle: number, macroName: string) => boolean;
-export const HighlightEngine_UndefineMacro: (handle: number, macroName: string) => boolean;
-export const HighlightEngine_CompileSyntaxFromJson: (handle: number, json: string) => number;
-export const HighlightEngine_CompileSyntaxFromFile: (handle: number, path: string) => number;
-export const HighlightEngine_CreateAnalyzerByName: (handle: number, syntaxName: string) => number;
-export const HighlightEngine_CreateAnalyzerByFileName: (handle: number, fileName: string) => number;
-export const HighlightEngine_LoadDocument: (handle: number, documentHandle: number) => number;
-export const HighlightEngine_RemoveDocument: (handle: number, uri: string) => boolean;
+  /**
+   * Native grammar compiler, style registry, analyzer factory, and one-shot helper engine.
+   */
+  export class Engine {
+    constructor();
+    defineMacro(name: string): void;
+    undefineMacro(name: string): void;
+    isMacroDefined(name: string): boolean;
+    registerStyle(name: string, styleId: number): void;
+    styleName(styleId: number): string;
+    compileJson(json: string, inlineStyle?: boolean): string;
+    compileFile(path: string, inlineStyle?: boolean): string;
+    getPalette(syntaxName: string): NativeStylePalette | null;
+    highlightText(syntaxOrFile: string, text: string, columnUnit?: number): Int32Array;
+    analyzeLine(syntaxOrFile: string, lineText: string, startState?: number, columnUnit?: number): Int32Array;
+    analyzeIndentGuides(syntaxOrFile: string, text: string, tabSize?: number): Int32Array;
+    analyzeBracketPairs(syntaxOrFile: string, text: string, columnUnit?: number): Int32Array;
+    createAnalyzer(fileName: string, lineSource: Object, config?: Object): Analyzer | null;
+    createAnalyzerBySyntax(syntaxName: string, lineSource: Object, config?: Object): Analyzer | null;
+    createDocumentAnalyzer(doc: Document, syntaxOrFile?: string | null, config?: Object): DocumentAnalyzer | null;
+    close(): void;
+  }
+}
+
+export default sweetlineNative;

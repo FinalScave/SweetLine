@@ -6,21 +6,24 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    }
+  ],
   "fragments": {
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\"(?:[^\"\\\\]|\\\\.)*\")",
-        "style": "string",
-        "subStates": [1, "stringContent"]
-      }
-    ],
     "singleQuotedStringRule": [
       {
         "pattern": "('(?:[^'\\\\]|\\\\.)*')",
@@ -81,13 +84,13 @@
         "style": "number"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "include": "singleQuotedStringRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "[+\\-*/=&<>!~|^,().\\[\\]{}:]",
@@ -96,7 +99,7 @@
     ],
     "relocArg": [
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "include": "singleQuotedStringRule"
@@ -118,12 +121,6 @@
       {
         "pattern": "${any}",
         "style": "string"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

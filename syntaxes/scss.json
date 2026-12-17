@@ -14,25 +14,34 @@
     "dimensionUnit": "%|px|r?em|ex|ch|lh|rlh|vw|vh|vmin|vmax|vb|vi|svw|svh|lvw|lvh|dvw|dvh|cqw|cqh|cqi|cqb|cqmin|cqmax|fr|deg|grad|rad|turn|s|ms|Hz|kHz|dpi|dpcm|dppx|cm|mm|Q|in|pc|pt",
     "valueKeyword": "inherit|initial|unset|revert(?:-layer)?|auto|none|normal|transparent|currentColor|block|inline(?:-block|-flex|-grid)?|flex|grid|contents|flow-root|relative|absolute|fixed|sticky|static|solid|dashed|dotted|double|hidden|visible|cover|contain|repeat(?:-x|-y)?|no-repeat|space|round|center|start|end|stretch|space-between|space-around|space-evenly|serif|sans-serif|monospace|disc|circle|square|decimal|inside|outside|uppercase|lowercase|capitalize|bold|bolder|lighter|null|true|false"
   },
+  "keywords": {
+    "keyword": ["and", "or", "not", "only"]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "sameLineCommentRule": [
-      {
-        "pattern": "(/\\*)(.*?)(\\*/)",
-        "styles": [1, "comment", 3, "comment"],
-        "subStates": [2, "commentContent"]
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "interpolationRule": [
@@ -139,15 +148,7 @@
   "states": {
     "default": [
       {
-        "include": "sameLineCommentRule"
-      },
-      {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockCommentDefault"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "\"",
@@ -232,8 +233,7 @@
         "styles": [1, "punctuation", 2, "string"]
       },
       {
-        "pattern": "\\b(?:and|or|not|only)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "pattern": "(\\[)${whiteSpace}*(${customProperty}|${ident}|${sassVariable})",
@@ -272,15 +272,7 @@
     ],
     "value": [
       {
-        "include": "sameLineCommentRule"
-      },
-      {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockCommentValue"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "\"",
@@ -309,15 +301,6 @@
         "onLineEndState": "value"
       }
     ],
-    "commentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
     "parameterContent": [
       {
         "pattern": "${sassVariable}",
@@ -338,49 +321,6 @@
       {
         "pattern": "${any}",
         "style": "annotation"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "blockCommentDefault": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "blockCommentDefault"
-      }
-    ],
-    "blockCommentValue": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "value"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "blockCommentValue"
       }
     ],
     "doubleStringDefault": [
@@ -478,11 +418,15 @@
       {
         "onLineEndState": "singleStringValue"
       }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
+      }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" }
     ],

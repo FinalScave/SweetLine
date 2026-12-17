@@ -1,338 +1,194 @@
 part of '../sweetline.dart';
 
 final class _BufferParser {
-  static DocumentHighlight readDocumentHighlight(
-    ffi.Pointer<ffi.Int32> bufferPtr,
+  static HighlightResult readHighlightResult(
+    bindings.sl_highlight_out_t out,
+    ColumnUnit columnUnit,
   ) {
-    final highlight = DocumentHighlight();
-    if (bufferPtr == ffi.nullptr) {
-      return highlight;
-    }
+    final lineCount = out.lines_count;
+    final tokenCount = out.tokens_count;
 
-    final flags = _readInt(bufferPtr, 0);
-    final stride = _clampNonNegative(_readInt(bufferPtr, 1));
-    final lineCount = _clampNonNegative(_readInt(bufferPtr, 2));
-    final hasStartIndex = _flagsHasStartIndex(flags);
-    final inlineStyle = _flagsUsesInlineStyle(flags);
-    if (!_isValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-      return highlight;
-    }
+    final lines = lineCount == 0
+        ? const <LineEntry>[]
+        : List<LineEntry>.generate(lineCount, (index) {
+            final entry = (out.lines + index).ref;
+            return LineEntry(
+              tokenOffset: entry.token_offset,
+              tokenCount: entry.token_count,
+              endState: entry.end_state,
+              flags: entry.flags,
+            );
+          }, growable: false);
 
-    var index = 3;
-    for (var line = 0; line < lineCount; line++) {
-      final lineHighlight = LineHighlight();
-      highlight.lines.add(lineHighlight);
-      final spanCount = _clampNonNegative(_readInt(bufferPtr, index++));
-      for (var span = 0; span < spanCount; span++) {
-        final parsed = _readTokenSpan(
-          bufferPtr,
-          index: index,
-          line: line,
-          hasStartIndex: hasStartIndex,
-          inlineStyle: inlineStyle,
-        );
-        index = parsed.nextIndex;
-        lineHighlight.spans.add(parsed.span);
-      }
-    }
+    final tokens = tokenCount == 0
+        ? const <Token>[]
+        : List<Token>.generate(tokenCount, (index) {
+            final token = (out.tokens + index).ref;
+            return Token(
+              start: token.start,
+              length: token.length,
+              styleId: token.style_id,
+              flags: token.flags,
+            );
+          }, growable: false);
 
-    return highlight;
-  }
-
-  static DocumentHighlightSlice readDocumentHighlightSlice(
-    ffi.Pointer<ffi.Int32> bufferPtr,
-  ) {
-    if (bufferPtr == ffi.nullptr) {
-      return DocumentHighlightSlice();
-    }
-
-    final flags = _readInt(bufferPtr, 0);
-    final stride = _clampNonNegative(_readInt(bufferPtr, 1));
-    final startLine = _readInt(bufferPtr, 2);
-    final totalLineCount = _readInt(bufferPtr, 3);
-    final lineCount = _clampNonNegative(_readInt(bufferPtr, 4));
-    final hasStartIndex = _flagsHasStartIndex(flags);
-    final inlineStyle = _flagsUsesInlineStyle(flags);
-    if (!_isValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-      return DocumentHighlightSlice(
-        startLine: startLine,
-        totalLineCount: totalLineCount,
-      );
-    }
-
-    final lines = <LineHighlight>[
-      for (var i = 0; i < lineCount; i++) LineHighlight(),
-    ];
-
-    var index = 5;
-    for (var i = 0; i < lineCount; i++) {
-      final line = startLine + i;
-      final spanCount = _clampNonNegative(_readInt(bufferPtr, index++));
-      final lineHighlight = lines[i];
-      for (var span = 0; span < spanCount; span++) {
-        final parsed = _readTokenSpan(
-          bufferPtr,
-          index: index,
-          line: line,
-          hasStartIndex: hasStartIndex,
-          inlineStyle: inlineStyle,
-        );
-        index = parsed.nextIndex;
-        lineHighlight.spans.add(parsed.span);
-      }
-    }
-
-    return DocumentHighlightSlice(
-      startLine: startLine,
-      totalLineCount: totalLineCount,
+    return HighlightResult(
+      startLine: out.start_line,
+      totalLineCount: out.total_line_count,
+      exactFrontierLine: out.exact_frontier_line,
+      columnUnit: columnUnit,
+      status: _fromNativeAdvanceStatus(out.status),
+      isApproximate: out.is_approximate,
       lines: lines,
+      tokens: tokens,
     );
-  }
-
-  static LineAnalyzeResult readLineAnalyzeResult(
-    ffi.Pointer<ffi.Int32> bufferPtr, [
-    int lineNumber = 0,
-  ]) {
-    if (bufferPtr == ffi.nullptr) {
-      return LineAnalyzeResult(LineHighlight(), 0, 0);
-    }
-
-    final flags = _readInt(bufferPtr, 0);
-    final stride = _clampNonNegative(_readInt(bufferPtr, 1));
-    final spanCount = _clampNonNegative(_readInt(bufferPtr, 2));
-    final endState = _readInt(bufferPtr, 3);
-    final charCount = _readInt(bufferPtr, 4);
-    final hasStartIndex = _flagsHasStartIndex(flags);
-    final inlineStyle = _flagsUsesInlineStyle(flags);
-    if (!_isValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-      return LineAnalyzeResult(LineHighlight(), endState, charCount);
-    }
-
-    final lineHighlight = LineHighlight();
-    var index = 5;
-    for (var i = 0; i < spanCount; i++) {
-      final parsed = _readTokenSpan(
-        bufferPtr,
-        index: index,
-        line: lineNumber,
-        hasStartIndex: hasStartIndex,
-        inlineStyle: inlineStyle,
-      );
-      index = parsed.nextIndex;
-      lineHighlight.spans.add(parsed.span);
-    }
-
-    return LineAnalyzeResult(lineHighlight, endState, charCount);
   }
 
   static IndentGuideResult readIndentGuideResult(
     ffi.Pointer<ffi.Int32> bufferPtr,
+    int length,
   ) {
-    if (bufferPtr == ffi.nullptr) {
-      return IndentGuideResult();
+    if (bufferPtr == ffi.nullptr || length < 4) {
+      return const IndentGuideResult();
     }
 
-    final startLine = _readInt(bufferPtr, 0);
-    final lineStateCount = _clampNonNegative(_readInt(bufferPtr, 1));
-    final guideCount = _clampNonNegative(_readInt(bufferPtr, 2));
-    final result = IndentGuideResult(startLine: startLine);
+    final data = bufferPtr.asTypedList(length);
+    final guideCount = math.max(0, data[0]);
+    final lineStateCount = math.max(0, data[1]);
+    final startLine = data[2];
+    final totalLineCount = data[3];
 
-    var index = 3;
-    for (var i = 0; i < guideCount; i++) {
-      final column = _readInt(bufferPtr, index++);
-      final startLine = _readInt(bufferPtr, index++);
-      final endLine = _readInt(bufferPtr, index++);
-      final flags = _readInt(bufferPtr, index++);
-      final continuesBefore = (flags & 1) != 0;
-      final continuesAfter = (flags & (1 << 1)) != 0;
-      final branchCount = _clampNonNegative(_readInt(bufferPtr, index++));
+    var index = 4;
+    final guideLines = <IndentGuideLine>[];
+    for (var i = 0; i < guideCount && index + 8 <= length; i++) {
+      final column = data[index++];
+      final guideStartLine = data[index++];
+      final guideEndLine = data[index++];
+      final nestingLevel = data[index++];
+      final scopeRuleId = data[index++];
+      final continuesBefore = data[index++] != 0;
+      final continuesAfter = data[index++] != 0;
+      final branchCount = math.max(0, data[index++]);
 
-      final branches = <IndentGuideBranchPoint>[];
-      for (var branch = 0; branch < branchCount; branch++) {
-        final branchLine = _readInt(bufferPtr, index++);
-        final branchColumn = _readInt(bufferPtr, index++);
-        branches.add(IndentGuideBranchPoint(branchLine, branchColumn));
+      final branches = <BranchPoint>[];
+      for (var b = 0; b < branchCount && index + 2 <= length; b++) {
+        final branchLine = data[index++];
+        final branchCol = data[index++];
+        branches.add(BranchPoint(branchLine, branchCol));
       }
 
-      result.guideLines.add(
+      guideLines.add(
         IndentGuideLine(
-          column,
-          startLine,
-          endLine,
-          continuesBefore,
-          continuesAfter,
-          branches,
+          column: column,
+          startLine: guideStartLine,
+          endLine: guideEndLine,
+          nestingLevel: nestingLevel,
+          scopeRuleId: scopeRuleId,
+          continuesBefore: continuesBefore,
+          continuesAfter: continuesAfter,
+          branches: branches,
         ),
       );
     }
 
-    for (var i = 0; i < lineStateCount; i++) {
-      result.lineStates.add(
+    final lineStates = <LineScopeState>[];
+    for (var i = 0; i < lineStateCount && index + 4 <= length; i++) {
+      final nestingLevel = data[index++];
+      final scopeStateValue = data[index++];
+      final scopeColumn = data[index++];
+      final indentLevel = data[index++];
+      lineStates.add(
         LineScopeState(
-          _readInt(bufferPtr, index++),
-          _readInt(bufferPtr, index++),
-          _readInt(bufferPtr, index++),
-          _readInt(bufferPtr, index++),
+          nestingLevel: nestingLevel,
+          scopeState: switch (scopeStateValue) {
+            0 => ScopeState.start,
+            1 => ScopeState.end,
+            _ => ScopeState.content,
+          },
+          scopeColumn: scopeColumn,
+          indentLevel: indentLevel,
         ),
       );
     }
 
-    return result;
-  }
-
-  static BracketPairResult readBracketPairResult(
-    ffi.Pointer<ffi.Int32> bufferPtr,
-  ) {
-    if (bufferPtr == ffi.nullptr) {
-      return BracketPairResult();
-    }
-
-    final flags = _readInt(bufferPtr, 0);
-    final stride = _clampNonNegative(_readInt(bufferPtr, 1));
-    final lineCount = _clampNonNegative(_readInt(bufferPtr, 2));
-    final hasStartIndex = _flagsHasStartIndex(flags);
-    if (!_isValidBracketTokenStride(stride, hasStartIndex)) {
-      return BracketPairResult();
-    }
-
-    final parsed = _readBracketLines(
-      bufferPtr,
-      index: 3,
-      startLine: 0,
-      lineCount: lineCount,
-      hasStartIndex: hasStartIndex,
+    return IndentGuideResult(
+      startLine: startLine,
+      totalLineCount: totalLineCount,
+      guideLines: guideLines,
+      lineStates: lineStates,
     );
-    return BracketPairResult(totalLineCount: lineCount, lines: parsed.lines);
   }
 
-  static BracketPairResult readBracketPairResultSlice(
+  static BracketResult readBracketResult(
     ffi.Pointer<ffi.Int32> bufferPtr,
+    int length,
   ) {
-    if (bufferPtr == ffi.nullptr) {
-      return BracketPairResult();
+    if (bufferPtr == ffi.nullptr || length < 4) {
+      return const BracketResult();
     }
 
-    final flags = _readInt(bufferPtr, 0);
-    final stride = _clampNonNegative(_readInt(bufferPtr, 1));
-    final startLine = _readInt(bufferPtr, 2);
-    final totalLineCount = _readInt(bufferPtr, 3);
-    final lineCount = _clampNonNegative(_readInt(bufferPtr, 4));
-    final hasStartIndex = _flagsHasStartIndex(flags);
-    if (!_isValidBracketTokenStride(stride, hasStartIndex)) {
-      return BracketPairResult(
+    final data = bufferPtr.asTypedList(length);
+    final startLine = data[0];
+    final totalLineCount = data[1];
+    final visibleLineCount = math.max(0, data[2]);
+    final tokenStride = data[3];
+    if (tokenStride < 8) {
+      return BracketResult(
         startLine: startLine,
         totalLineCount: totalLineCount,
       );
     }
 
-    final parsed = _readBracketLines(
-      bufferPtr,
-      index: 5,
-      startLine: startLine,
-      lineCount: lineCount,
-      hasStartIndex: hasStartIndex,
-    );
-    return BracketPairResult(
-      startLine: startLine,
-      totalLineCount: totalLineCount,
-      lines: parsed.lines,
-    );
-  }
-
-  static ({TokenSpan span, int nextIndex}) _readTokenSpan(
-    ffi.Pointer<ffi.Int32> bufferPtr, {
-    required int index,
-    required int line,
-    required bool hasStartIndex,
-    required bool inlineStyle,
-  }) {
-    final startColumn = _readInt(bufferPtr, index++);
-    final length = _readInt(bufferPtr, index++);
-    final startIndex = hasStartIndex ? _readInt(bufferPtr, index++) : 0;
-    final endColumn = startColumn + length;
-    final endIndex = hasStartIndex ? startIndex + length : 0;
-    final range = TextRange(
-      TextPosition(line, startColumn, startIndex),
-      TextPosition(line, endColumn, endIndex),
-    );
-
-    if (inlineStyle) {
-      final style = InlineStyle(
-        _readInt(bufferPtr, index++),
-        _readInt(bufferPtr, index++),
-        _readInt(bufferPtr, index++),
-      );
-      return (span: TokenSpan.inlineStyle(range, style), nextIndex: index);
-    }
-
-    return (
-      span: TokenSpan.styleId(range, _readInt(bufferPtr, index++)),
-      nextIndex: index,
-    );
-  }
-
-  static ({List<LineBracketPairs> lines, int nextIndex}) _readBracketLines(
-    ffi.Pointer<ffi.Int32> bufferPtr, {
-    required int index,
-    required int startLine,
-    required int lineCount,
-    required bool hasStartIndex,
-  }) {
-    final lines = <LineBracketPairs>[];
-    for (var i = 0; i < lineCount; i++) {
+    var index = 4;
+    final lines = <LineBrackets>[];
+    for (var i = 0; i < visibleLineCount && index < length; i++) {
       final line = startLine + i;
-      final tokenCount = _clampNonNegative(_readInt(bufferPtr, index++));
-      final lineResult = LineBracketPairs();
-      lines.add(lineResult);
-      for (var token = 0; token < tokenCount; token++) {
-        final column = _readInt(bufferPtr, index++);
-        final length = _readInt(bufferPtr, index++);
-        final tokenStartIndex = hasStartIndex
-            ? _readInt(bufferPtr, index++)
-            : 0;
-        final depth = _readInt(bufferPtr, index++);
-        final kind = _readInt(bufferPtr, index++);
-        final matchState = _readInt(bufferPtr, index++);
-        final partnerLine = _readInt(bufferPtr, index++);
-        final partnerColumn = _readInt(bufferPtr, index++);
-        final partnerLength = _readInt(bufferPtr, index++);
-        final partnerStartIndex = hasStartIndex
-            ? _readInt(bufferPtr, index++)
-            : 0;
+      final tokenCount = math.max(0, data[index++]);
+      final tokens = <BracketToken>[];
+      for (var t = 0; t < tokenCount && index + tokenStride <= length; t++) {
+        final startCol = data[index];
+        final endCol = data[index + 1];
+        final depth = data[index + 2];
+        final kindValue = data[index + 3];
+        final stateValue = data[index + 4];
+        final partnerLine = data[index + 5];
+        final partnerStartCol = data[index + 6];
+        final partnerEndCol = data[index + 7];
+        index += tokenStride;
+
+        final state = switch (stateValue) {
+          0 => BracketMatchState.matched,
+          1 => BracketMatchState.unmatched,
+          _ => BracketMatchState.unknown,
+        };
         final range = TextRange(
-          TextPosition(line, column, tokenStartIndex),
-          TextPosition(
-            line,
-            column + length,
-            hasStartIndex ? tokenStartIndex + length : 0,
-          ),
+          TextPosition(line, startCol),
+          TextPosition(line, endCol),
         );
-        TextRange? partnerRange;
-        if (partnerLine >= 0 && partnerColumn >= 0 && partnerLength >= 0) {
-          partnerRange = TextRange(
-            TextPosition(partnerLine, partnerColumn, partnerStartIndex),
-            TextPosition(
-              partnerLine,
-              partnerColumn + partnerLength,
-              hasStartIndex ? partnerStartIndex + partnerLength : 0,
-            ),
-          );
-        }
-        lineResult.tokens.add(
+        final partnerRange = state == BracketMatchState.matched
+            ? TextRange(
+                TextPosition(partnerLine, partnerStartCol),
+                TextPosition(partnerLine, partnerEndCol),
+              )
+            : null;
+
+        tokens.add(
           BracketToken(
             range: range,
             depth: depth,
-            kind: kind == 1 ? BracketTokenKind.close : BracketTokenKind.open,
-            matchState: switch (matchState) {
-              0 => BracketMatchState.matched,
-              1 => BracketMatchState.unmatched,
-              _ => BracketMatchState.unknown,
-            },
+            kind: kindValue == 1 ? BracketKind.close : BracketKind.open,
+            state: state,
             partnerRange: partnerRange,
           ),
         );
       }
+      lines.add(LineBrackets(tokens));
     }
-    return (lines: lines, nextIndex: index);
+
+    return BracketResult(
+      startLine: startLine,
+      totalLineCount: totalLineCount,
+      lines: lines,
+    );
   }
 }

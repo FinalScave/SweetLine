@@ -6,21 +6,20 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
-  "fragments": {
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"]|&)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "attributeValue"]
-      }
-    ]
-  },
+  "delimited": [
+    {
+      "name": "xmlComment",
+      "kind": "blockComment",
+      "start": "<!--",
+      "end": "-->",
+      "multiLine": true,
+      "style": "comment"
+    }
+  ],
   "states": {
     "default": [
       {
-        "pattern": "(<!--)",
-        "styles": [1, "comment"],
-        "state": "comment"
+        "useDelimited": "xmlComment"
       },
       {
         "pattern": "(<\\?)(xml)(.*?)(\\?>)",
@@ -107,21 +106,6 @@
       {
         "pattern": "[^&\"]+",
         "style": "string"
-      }
-    ],
-    "comment": [
-      {
-        "pattern": "(-->)",
-        "styles": [1, "comment"],
-        "state": "default"
-      },
-      {
-        "pattern": "[^-]+",
-        "style": "comment"
-      },
-      {
-        "pattern": "-",
-        "style": "comment"
       }
     ]
   }

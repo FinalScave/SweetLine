@@ -7,18 +7,36 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": ["package", "import", "for", "if", "in", "let"],
+    "builtin": [
+      "bool", "bytes", "float", "float32", "float64", "int", "int8", "int16", "int32", "int64",
+      "number", "string", "uint", "uint8", "uint16", "uint32", "uint64"
+    ]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "interpolationRule": [
@@ -30,16 +48,14 @@
     ],
     "expressionCoreRules": [
       {
-        "pattern": "\\b(?:package|import|for|if|in|let)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "pattern": "\\b(?:true|false|null)\\b|_\\|_",
         "style": "builtin"
       },
       {
-        "pattern": "\\b(?:bool|bytes|float|float32|float64|int|int8|int16|int32|int64|number|string|uint|uint8|uint16|uint32|uint64)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "pattern": "${definition}",
@@ -70,12 +86,7 @@
   "states": {
     "default": [
       {
-        "include": "lineCommentRule"
-      },
-      {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockComment"
+        "useDelimited": ["lineComment", "blockComment"]
       },
       {
         "pattern": "^(?:\\s*)(package|import)\\b",
@@ -155,34 +166,14 @@
         "include": "expressionCoreRules"
       }
     ],
-    "blockComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
       { "kind": "string", "start": "`", "end": "`", "multiLine": true }

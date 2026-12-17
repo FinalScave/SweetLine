@@ -1,20 +1,6 @@
 {
   "name": "tiecode",
   "fileSuffixes": [".t"],
-  "styles": [
-    {"name": "keyword", "foreground": "#FF569CD6", "tags": ["bold", "italic"]},
-    {"name": "string", "foreground": "#FFBD63C5"},
-    {"name": "number", "foreground": "#FFE4FAD5"},
-    {"name": "comment", "foreground": "#FF60AE6F"},
-    {"name": "class", "foreground": "#FF4EC9B0"},
-    {"name": "method", "foreground": "#FF9CDCFE"},
-    {"name": "variable", "foreground": "#FF9B9BC8"},
-    {"name": "punctuation", "foreground": "#FFD69D85"},
-    {"name": "annotation", "foreground": "#FFFFFD9B"},
-    {"name": "builtin", "foreground": "#FF569CD6"},
-    {"name": "property", "foreground": "#FFDCDCAA"},
-    {"name": "url", "foreground": "#FF4FC1FF"}
-  ],
   "variables": {
     "identifierChar": "[\\p{Han}A-Za-z0-9_$]",
     "identifierStart": "[\\p{Han}A-Za-z_$]",
@@ -29,6 +15,212 @@
     "embedCodeRefIdentifier": "(#)(${identifier})",
     "embedCodeRefClass": "(#)(cls|ncls)(<)([^>]*)(>)",
     "embedCodeRefBlock": "(#)(mem|expr|sys)(<)([^>]*)(>)"
+  },
+  "styles": [
+    {
+      "name": "keyword",
+      "foreground": "#FF569CD6",
+      "tags": ["bold", "italic"]
+    },
+    {
+      "name": "string",
+      "foreground": "#FFBD63C5"
+    },
+    {
+      "name": "number",
+      "foreground": "#FFE4FAD5"
+    },
+    {
+      "name": "comment",
+      "foreground": "#FF60AE6F"
+    },
+    {
+      "name": "class",
+      "foreground": "#FF4EC9B0"
+    },
+    {
+      "name": "method",
+      "foreground": "#FF9CDCFE"
+    },
+    {
+      "name": "variable",
+      "foreground": "#FF9B9BC8"
+    },
+    {
+      "name": "punctuation",
+      "foreground": "#FFD69D85"
+    },
+    {
+      "name": "annotation",
+      "foreground": "#FFFFFD9B"
+    },
+    {
+      "name": "builtin",
+      "foreground": "#FF569CD6"
+    },
+    {
+      "name": "property",
+      "foreground": "#FFDCDCAA"
+    },
+    {
+      "name": "url",
+      "foreground": "#FF4FC1FF"
+    }
+  ],
+  "delimited": [
+    {
+      "name": "longString",
+      "kind": "string",
+      "start": "[[",
+      "end": "]]",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
+  "fragments": {
+    "urlRule": [
+      {
+        "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
+        "style": "url"
+      }
+    ],
+    "builtinLiteralRule": [
+      {
+        "pattern": "(?<!${identifierChar})(真|假|空)(?!${identifierChar})",
+        "styles": [1, "builtin"]
+      }
+    ],
+    "classIdentifierRule": [
+      {
+        "pattern": "${identifier}",
+        "style": "class"
+      }
+    ],
+    "typeSeparatorRule": [
+      {
+        "pattern": ":",
+        "style": "punctuation"
+      },
+      {
+        "pattern": "为",
+        "style": "keyword"
+      }
+    ],
+    "genericTypeRefRule": [
+      {
+        "pattern": "(${identifier})${whiteSpace}*(<)([^(){};\\r\\n]*)(>)",
+        "styles": [1, "class", 2, "punctuation", 4, "punctuation"],
+        "subStates": [3, "genericType"]
+      }
+    ],
+    "typeSuffixRule": [
+      {
+        "pattern": "(\\[)([^\\]\\r\\n]*)(\\])",
+        "styles": [1, "punctuation", 3, "punctuation"],
+        "subStates": [2, "typeArraySize"]
+      },
+      {
+        "pattern": "\\?",
+        "style": "punctuation"
+      }
+    ],
+    "typeIdentifierRule": [
+      {
+        "pattern": "${identifier}",
+        "style": "class"
+      }
+    ],
+    "numberLiteralRule": [
+      {
+        "pattern": "\\b0[xX][0-9A-Fa-f_]+[lL]?\\b",
+        "style": "number"
+      },
+      {
+        "pattern": "\\b0[bB][01_]+[lL]?\\b",
+        "style": "number"
+      },
+      {
+        "pattern": "\\b(?:[0-9][0-9_]*\\.?[0-9_]*(?:[eE][+-]?[0-9_]+)?[fFdDlL]?)\\b",
+        "style": "number"
+      }
+    ],
+    "memberAccessRule": [
+      {
+        "pattern": "(?<!${identifierChar})(本对象|父对象)(?!${identifierChar})(\\.)(${identifier})${whiteSpace}*(\\()",
+        "styles": [1, "keyword", 2, "punctuation", 3, "method", 4, "punctuation"],
+        "state": "callParams"
+      },
+      {
+        "pattern": "(?<!${identifierChar})(本对象|父对象)(?!${identifierChar})(\\.)(${identifier})",
+        "styles": [1, "keyword", 2, "punctuation", 3, "property"]
+      },
+      {
+        "pattern": "(${qualifiedIdentifier})(\\.)(${identifier})${whiteSpace}*(\\()",
+        "styles": [1, "variable", 2, "punctuation", 3, "method", 4, "punctuation"],
+        "state": "callParams"
+      },
+      {
+        "pattern": "(${qualifiedIdentifier})(\\.)(${identifier})",
+        "styles": [1, "variable", 2, "punctuation", 3, "property"]
+      }
+    ],
+    "embedCodeReferenceRules": [
+      {
+        "pattern": "${embedCodeRefClass}",
+        "styles": [1, "punctuation", 2, "keyword", 3, "punctuation", 5, "punctuation"],
+        "subStates": [4, "embeddedRefContent"]
+      },
+      {
+        "pattern": "${embedCodeRefBlock}",
+        "styles": [1, "punctuation", 2, "keyword", 3, "punctuation", 5, "punctuation"],
+        "subStates": [4, "embeddedRefContent"]
+      },
+      {
+        "pattern": "${embedCodeRefThis}",
+        "styles": [1, "punctuation", 2, "keyword"]
+      },
+      {
+        "pattern": "${embedCodeRefIdentifier}",
+        "styles": [1, "punctuation", 2, "variable"]
+      }
+    ]
   },
   "states": {
     "default": [
@@ -133,21 +325,13 @@
         "include": "genericTypeRefRule"
       },
       {
-        "include": "longStringStartRule"
-      },
-      {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule"]
+        "useDelimited": ["longString", "doubleString", "singleString"]
       },
       {
         "includes": ["numberLiteralRule", "builtinLiteralRule"]
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "(?<!${identifierChar})(包名|类|变量|常量|方法|属性读|属性写|属性|定义事件|事件|结束|如果|则|否则|假如|是|循环|退出循环|跳过循环|订阅事件|属于|返回|创建|等待|本对象|父对象|且|或|为)(?!${identifierChar})",
@@ -228,10 +412,10 @@
         "include": "memberAccessRule"
       },
       {
-        "include": "methodLongStringStartRule"
+        "useDelimited": ["longString", "doubleString", "singleString"]
       },
       {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule", "numberLiteralRule", "builtinLiteralRule", "typeSuffixRule"]
+        "includes": ["numberLiteralRule", "builtinLiteralRule", "typeSuffixRule"]
       },
       {
         "pattern": "(?<!${identifierChar})(本对象|父对象|创建|等待|且|或)(?!${identifierChar})",
@@ -252,10 +436,10 @@
         "include": "memberAccessRule"
       },
       {
-        "include": "callLongStringStartRule"
+        "useDelimited": ["longString", "doubleString", "singleString"]
       },
       {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule", "numberLiteralRule", "builtinLiteralRule"]
+        "includes": ["numberLiteralRule", "builtinLiteralRule"]
       },
       {
         "pattern": "(?<!${identifierChar})(创建|等待|本对象|父对象|且|或)(?!${identifierChar})",
@@ -310,72 +494,6 @@
         "style": "punctuation"
       }
     ],
-    "longString": [
-      {
-        "pattern": "\\]\\]",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "include": "longStringContentRule"
-      }
-    ],
-    "methodLongString": [
-      {
-        "pattern": "\\]\\]",
-        "style": "string",
-        "state": "methodParams"
-      },
-      {
-        "include": "longStringContentRule"
-      }
-    ],
-    "callLongString": [
-      {
-        "pattern": "\\]\\]",
-        "style": "string",
-        "state": "callParams"
-      },
-      {
-        "include": "longStringContentRule"
-      }
-    ],
-    "stringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
     "singleLineEmbedCode": [
       {
         "include": "embedCodeReferenceRules"
@@ -418,10 +536,7 @@
         "include": "genericTypeRefRule"
       },
       {
-        "include": "embeddedRefLongStringStartRule"
-      },
-      {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule"]
+        "useDelimited": ["longString", "doubleString", "singleString"]
       },
       {
         "includes": ["typeSuffixRule", "classIdentifierRule", "numberLiteralRule"]
@@ -431,180 +546,9 @@
         "style": "punctuation"
       }
     ],
-    "embeddedRefLongString": [
-      {
-        "pattern": "\\]\\]",
-        "style": "string",
-        "state": "embeddedRefContent"
-      },
-      {
-        "include": "longStringContentRule"
-      }
-    ]
-  },
-  "fragments": {
-    "urlRule": [
-      {
-        "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
-        "style": "url"
-      }
-    ],
-    "builtinLiteralRule": [
-      {
-        "pattern": "(?<!${identifierChar})(真|假|空)(?!${identifierChar})",
-        "styles": [1, "builtin"]
-      }
-    ],
-    "classIdentifierRule": [
-      {
-        "pattern": "${identifier}",
-        "style": "class"
-      }
-    ],
-    "longStringStartRule": [
-      {
-        "pattern": "\\[\\[",
-        "style": "string",
-        "state": "longString"
-      }
-    ],
-    "methodLongStringStartRule": [
-      {
-        "pattern": "\\[\\[",
-        "style": "string",
-        "state": "methodLongString"
-      }
-    ],
-    "callLongStringStartRule": [
-      {
-        "pattern": "\\[\\[",
-        "style": "string",
-        "state": "callLongString"
-      }
-    ],
-    "embeddedRefLongStringStartRule": [
-      {
-        "pattern": "\\[\\[",
-        "style": "string",
-        "state": "embeddedRefLongString"
-      }
-    ],
-    "longStringContentRule": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "typeSeparatorRule": [
-      {
-        "pattern": ":",
-        "style": "punctuation"
-      },
-      {
-        "pattern": "为",
-        "style": "keyword"
-      }
-    ],
-    "genericTypeRefRule": [
-      {
-        "pattern": "(${identifier})${whiteSpace}*(<)([^(){};\\r\\n]*)(>)",
-        "styles": [1, "class", 2, "punctuation", 4, "punctuation"],
-        "subStates": [3, "genericType"]
-      }
-    ],
-    "typeSuffixRule": [
-      {
-        "pattern": "(\\[)([^\\]\\r\\n]*)(\\])",
-        "styles": [1, "punctuation", 3, "punctuation"],
-        "subStates": [2, "typeArraySize"]
-      },
-      {
-        "pattern": "\\?",
-        "style": "punctuation"
-      }
-    ],
-    "typeIdentifierRule": [
-      {
-        "pattern": "${identifier}",
-        "style": "class"
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ],
-    "singleQuotedStringRule": [
-      {
-        "pattern": "(')((?:[^'\\\\]|\\\\.)*)(')",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "numberLiteralRule": [
-      {
-        "pattern": "\\b0[xX][0-9A-Fa-f_]+[lL]?\\b",
-        "style": "number"
-      },
-      {
-        "pattern": "\\b0[bB][01_]+[lL]?\\b",
-        "style": "number"
-      },
-      {
-        "pattern": "\\b(?:[0-9][0-9_]*\\.?[0-9_]*(?:[eE][+-]?[0-9_]+)?[fFdDlL]?)\\b",
-        "style": "number"
-      }
-    ],
-    "memberAccessRule": [
-      {
-        "pattern": "(?<!${identifierChar})(本对象|父对象)(?!${identifierChar})(\\.)(${identifier})${whiteSpace}*(\\()",
-        "styles": [1, "keyword", 2, "punctuation", 3, "method", 4, "punctuation"],
-        "state": "callParams"
-      },
-      {
-        "pattern": "(?<!${identifierChar})(本对象|父对象)(?!${identifierChar})(\\.)(${identifier})",
-        "styles": [1, "keyword", 2, "punctuation", 3, "property"]
-      },
-      {
-        "pattern": "(${qualifiedIdentifier})(\\.)(${identifier})${whiteSpace}*(\\()",
-        "styles": [1, "variable", 2, "punctuation", 3, "method", 4, "punctuation"],
-        "state": "callParams"
-      },
-      {
-        "pattern": "(${qualifiedIdentifier})(\\.)(${identifier})",
-        "styles": [1, "variable", 2, "punctuation", 3, "property"]
-      }
-    ],
-    "embedCodeReferenceRules": [
-      {
-        "pattern": "${embedCodeRefClass}",
-        "styles": [1, "punctuation", 2, "keyword", 3, "punctuation", 5, "punctuation"],
-        "subStates": [4, "embeddedRefContent"]
-      },
-      {
-        "pattern": "${embedCodeRefBlock}",
-        "styles": [1, "punctuation", 2, "keyword", 3, "punctuation", 5, "punctuation"],
-        "subStates": [4, "embeddedRefContent"]
-      },
-      {
-        "pattern": "${embedCodeRefThis}",
-        "styles": [1, "punctuation", 2, "keyword"]
-      },
-      {
-        "pattern": "${embedCodeRefIdentifier}",
-        "styles": [1, "punctuation", 2, "variable"]
       }
     ]
   }

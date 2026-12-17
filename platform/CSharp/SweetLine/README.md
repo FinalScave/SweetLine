@@ -1,21 +1,18 @@
 # SweetLine for .NET
 
 SweetLine is a high-performance syntax highlighting and code structure analysis engine.
-This package provides the .NET / C# binding over the SweetLine native core via P/Invoke.
+This package provides the .NET / C# binding over the SweetLine native C API (`c_sweetline.h`) via P/Invoke.
 
 ## Features
 
-- Full-text highlighting with `TextAnalyzer.AnalyzeText(...)`
-- Single-line highlighting with `TextAnalyzer.AnalyzeLine(...)`
-- Managed-document incremental highlighting with `DocumentAnalyzer`
-- Visible-range slice update with `DocumentAnalyzer.AnalyzeIncrementalInLineRange(...)`
-- Visible-range cached slice read with `DocumentAnalyzer.GetHighlightSlice(...)`
-- Scope and indent guide analysis with `AnalyzeIndentGuides(...)`
-- Bracket pair analysis for rainbow bracket rendering and partner lookup with `AnalyzeBracketPairs(...)`
-- Preprocessor macro support with `DefineMacro(...)` / `UndefineMacro(...)`
-- Style-ID mode and inline-style mode through `HighlightConfig`
-- Syntax loading from JSON string or file, plus file-name-based routing
-- Managed-document removal with `HighlightEngine.RemoveDocument(...)`
+- One-shot highlighting with `Engine.HighlightText(...)` and stateless single-line analysis with `Engine.AnalyzeLine(...)`
+- One-shot indent guide and bracket pair analysis with `Engine.AnalyzeIndentGuides(...)` and `Engine.AnalyzeBracketPairs(...)`
+- Incremental viewport-driven analysis via `Analyzer` and custom host buffers via `ILineSource`
+- Built-in chunked `Document` and high-level `DocumentAnalyzer` facade defaulting to `ColumnUnit.Utf16CodeUnits` (matching .NET `string` indexing)
+- Cooperative budgets and cancellation via `Budget` and `CancelToken`
+- O(log N) matching bracket lookup via `FindMatchingBracket(...)`
+- Static inline style palettes via `Engine.GetPalette(...)` and `CompileJson(..., inlineStyle: true)` / `CompileFile(..., inlineStyle: true)`
+- Preprocessor macro support via `Engine.DefineMacro(...)` / `Engine.UndefineMacro(...)`
 - Deterministic native resource release through `IDisposable`
 
 ## Install
@@ -31,165 +28,113 @@ Download the language rules you need from the repository `syntaxes/` directory:
 
 - [syntaxes/](https://github.com/FinalScave/SweetLine/tree/master/syntaxes)
 
-Then place the selected JSON files in your application resources or deployment directory and load them with `CompileSyntaxFromFile(...)`.
-After compiling the syntax rules, prefer `CreateAnalyzerByFileName(...)` or `LoadDocument(...)` with real file names so the core can resolve routing automatically.
-If the syntax is already known, `CreateAnalyzerBySyntaxName(...)` can be used to bypass routing.
+Load them with `Engine.CompileFile(...)` or `Engine.CompileJson(...)`.
 
 ## Quick Start
 
 ```csharp
 using SweetLine;
 
-var config = new HighlightConfig(ShowIndex: true, InlineStyle: false, TabSize: 4);
-using var engine = new HighlightEngine(config);
+using var engine = new Engine();
+engine.RegisterStyle("keyword", 1);
+engine.RegisterStyle("string", 2);
+engine.RegisterStyle("comment", 3);
 
-engine.RegisterStyleName("keyword", 1);
-engine.RegisterStyleName("string", 2);
-engine.RegisterStyleName("comment", 3);
+engine.CompileFile("syntaxes/csharp.json");
+// or: engine.CompileJson(jsonString, inlineStyle: false);
 
-// Syntax JSON files are not included in the NuGet package.
-// Download them from https://github.com/FinalScave/SweetLine/tree/main/syntaxes
-engine.CompileSyntaxFromFile("syntaxes/csharp.json");
-// or: engine.CompileSyntaxFromJson(jsonString);
-
-using TextAnalyzer? textAnalyzer = engine.CreateAnalyzerByFileName("Program.cs");
-if (textAnalyzer is not null)
-{
-    DocumentHighlight result = textAnalyzer.AnalyzeText("public class Demo {}");
-    IndentGuideResult guides = textAnalyzer.AnalyzeIndentGuides("public class Demo {}");
-    BracketPairResult brackets = textAnalyzer.AnalyzeBracketPairs("public class Demo {}");
+HighlightResult result = engine.HighlightText("Program.cs", "public class Demo {}");
+for (int i = 0; i < result.Lines.Count; i++) {
+	ReadOnlySpan<Token> tokens = result.GetLineTokens(i);
+	foreach (Token token in tokens) {
+		Console.WriteLine($"line={result.StartLine + i} [{token.Start}, {token.End}) style={token.StyleId}");
+	}
 }
+
+IndentGuideResult guides = engine.AnalyzeIndentGuides("Program.cs", "public class Demo {\n    int x;\n}");
+BracketResult brackets = engine.AnalyzeBracketPairs("Program.cs", "public class Demo {}");
 ```
 
-## Managed Document and Incremental Updates
+## Document and Incremental Analysis
 
 ```csharp
-const string documentUri = "Program.cs";
-using var document = new Document(documentUri, sourceText);
-using (DocumentAnalyzer? analyzer = engine.LoadDocument(document))
-{
-    if (analyzer is not null)
-    {
-        DocumentHighlight initial = analyzer.Analyze();
+using var doc = new Document("Program.cs", sourceText);
+using DocumentAnalyzer? analyzer = engine.CreateDocumentAnalyzer(doc);
+if (analyzer is not null) {
+	HighlightResult full = analyzer.Analyze();
 
-        var editRange = new TextRange(
-            new TextPosition(Line: 2, Column: 4),
-            new TextPosition(Line: 2, Column: 8));
+	var editRange = new TextRange(new Position(2, 4), new Position(2, 8));
+	HighlightResult updated = analyzer.PatchAndAnalyze(editRange, "newText");
 
-        DocumentHighlight updated = analyzer.AnalyzeIncremental(editRange, "newText");
+	HighlightResult viewport = analyzer.AnalyzeRange(new LineRange(0, 80));
+	HighlightResult updatedViewport = analyzer.PatchAndAnalyzeRange(editRange, "updated", new LineRange(0, 80));
 
-        // Analyze enough lines from the current document state to cover the viewport
-        DocumentHighlightSlice analyzedVisible = analyzer.AnalyzeLineRange(
-            new LineRange(StartLine: 0, LineCount: 80));
-
-        // Read the current visible window from the latest cached highlight result
-        DocumentHighlightSlice visible = analyzer.GetHighlightSlice(
-            new LineRange(StartLine: 0, LineCount: 80));
-
-        // Or apply a patch and return only the requested slice in one call
-        DocumentHighlightSlice updatedVisible = analyzer.AnalyzeIncrementalInLineRange(
-            editRange,
-            "newText",
-            new LineRange(StartLine: 0, LineCount: 80));
-
-        IndentGuideResult guides = analyzer.AnalyzeIndentGuides();
-        IndentGuideResult visibleGuides = analyzer.AnalyzeIndentGuidesInLineRange(
-            new LineRange(StartLine: 0, LineCount: 80));
-        BracketPairResult brackets = analyzer.AnalyzeBracketPairs();
-        BracketPairResult visibleBrackets = analyzer.AnalyzeBracketPairsInLineRange(
-            new LineRange(StartLine: 0, LineCount: 80));
-    }
+	IndentGuideResult guides = analyzer.AnalyzeIndentGuides(new LineRange(0, 80));
+	BracketResult brackets = analyzer.AnalyzeBracketPairs(new LineRange(0, 80));
+	BracketMatch? partner = analyzer.FindMatchingBracket(0, 18);
 }
-
-engine.RemoveDocument(documentUri);
 ```
 
-Use `AnalyzeLineRange(...)` when the editor needs a visible slice and SweetLine should analyze enough lines from the current document state first.
-Use `GetHighlightSlice(...)` after `Analyze()` or `AnalyzeIncremental(...)` when the editor only needs the current viewport.
-Use `AnalyzeIncrementalInLineRange(...)` when you want to apply the edit and fetch the visible slice in one step.
-Use `AnalyzeBracketPairs(...)` or `AnalyzeBracketPairsInLineRange(...)` when the editor needs bracket depth for rainbow colors or `PartnerRange` for matching bracket navigation.
+## Custom Line Source, Budgets, and Cancellation
 
-## Resource Management
+Implement `ILineSource` to connect your own editor text storage without duplicating document memory:
 
-`HighlightEngine`, `Document`, `TextAnalyzer`, and `DocumentAnalyzer` own native resources and implement `IDisposable`. Prefer `using` declarations or blocks so they are released deterministically. `Close()` is available as an alias for `Dispose()`. Each class also has a finalizer fallback for objects that were not disposed explicitly, but its execution timing is not guaranteed.
+```csharp
+sealed class ListLineSource(List<string> lines) : ILineSource {
+	public uint LineCount => (uint)lines.Count;
+	public string? ReadLine(uint line) => line < lines.Count ? lines[(int)line] : null;
+}
 
-For managed documents, dispose the analyzer, call `HighlightEngine.RemoveDocument(uri)`, dispose the document, and finally dispose the engine.
+var source = new ListLineSource(editorLines);
+using Analyzer? analyzer = engine.CreateAnalyzer("main.cpp", source, new AnalyzerConfig(tabSize: 4));
+if (analyzer is not null) {
+	using var cancel = new CancelToken();
+	var budget = new Budget(MaxLines: 200, MaxMicroseconds: 2000, CancelToken: cancel);
+
+	AdvanceResult progress = analyzer.AdvanceHighlight(500, budget);
+	HighlightResult viewport = analyzer.QueryHighlight(0, 80, ColumnUnit.Utf16CodeUnits, HighlightMode.Approximate, budget);
+
+	// After mutating editorLines:
+	EditResult edit = analyzer.ApplyEdit(new LineEdit(StartLine: 10, OldEndLine: 10, NewEndLine: 12));
+}
+```
 
 ## Single-Line Analysis
 
 ```csharp
-var lineInfo = new TextLineInfo(Line: 0, StartState: 0, StartCharOffset: 0);
-LineAnalyzeResult lineResult = textAnalyzer!.AnalyzeLine("int x = 42;", lineInfo);
-
-// lineResult.Highlight   token spans for this line
-// lineResult.EndState    pass into the next line's StartState
-// lineResult.CharCount   characters consumed
+LineAnalyzeResult line0 = engine.AnalyzeLine("cpp", "/* multi-line", startState: 0);
+LineAnalyzeResult line1 = engine.AnalyzeLine("cpp", "   comment */ int x = 1;", startState: line0.EndState);
 ```
 
 ## Output Models
 
 | Type | Description |
 |------|-------------|
-| `DocumentHighlight` | Full document result with one `LineHighlight` per line |
-| `DocumentHighlightSlice` | Visible-range result with `StartLine`, `TotalLineCount`, and sliced lines |
-| `LineHighlight` | Token span list for a single line |
-| `TokenSpan` | Highlight range plus `StyleId` or `InlineStyle` |
-| `IndentGuideResult` | `StartLine`, `GuideLines`, and per-line `LineStates` |
-| `IndentGuideLine` | `Column`, `StartLine`, `EndLine`, continuation flags, and `Branches` |
-| `LineScopeState` | `NestingLevel`, `ScopeState`, `ScopeColumn`, and `IndentLevel` |
-| `BracketPairResult` | `StartLine`, `TotalLineCount`, and per-line bracket tokens for rainbow bracket rendering |
-| `BracketToken` | `Range`, `Depth`, `Kind`, `MatchState`, and optional `PartnerRange` |
-| `LineAnalyzeResult` | Single-line highlight, `EndState`, and `CharCount` |
+| `Token` | Compact 12-byte `readonly record struct` (`Start`, `Length`, `End`, `StyleId`, `Flags`) |
+| `LineEntry` | Per-line token slice descriptor (`TokenOffset`, `TokenCount`, `EndState`, `Flags`, `IsTruncated`) |
+| `HighlightResult` | Flat viewport/document result with `Lines`, `Tokens`, `GetLineTokens(int)`, `SpanCount`, `ExactFrontierLine`, `Status`, and `IsApproximate` |
+| `LineAnalyzeResult` | Stateless single-line result with `Tokens`, `TokenSpan`, `EndState`, and `IsTruncated` |
+| `EditResult` | Incremental edit summary (`Converged`, `DirtyStartLine`, `DirtyLineCount`, `ExactFrontierLine`) |
+| `AdvanceResult` | Frontier advancement progress (`Status`, `ExactFrontierLine`, `ProcessedLines`, `HasStateChange`, `ChangedStartLine`, `ChangedLineCount`) |
+| `Style` / `StylePalette` | Static inline ARGB color and font style table for a compiled syntax |
+| `IndentGuideResult` | `StartLine`, `TotalLineCount`, `GuideLines`, and per-line `LineStates` (`ScopeState`) |
+| `BracketResult` | `StartLine`, `TotalLineCount`, and per-line `LineBrackets` (`BracketToken`, `BracketKind`, `BracketMatchState`) |
+| `BracketMatch` | Matched `Self` and `Partner` bracket `TextRange` coordinates |
 
-## Native Library
+## Resource Management
 
-This package bundles:
+`Engine`, `Document`, `Analyzer`, `DocumentAnalyzer`, and `CancelToken` own native or pinned resources and implement `IDisposable`.
+Existing `Analyzer` and `DocumentAnalyzer` instances retain shared native ownership of their compiled syntaxes even after `Engine` is disposed.
+Disposing `DocumentAnalyzer` releases its underlying `Analyzer` (`Core`) without disposing the caller-owned `Document`.
 
-- `runtimes/win-x64/native/sweetline.dll`
-- `runtimes/linux-x64/native/libsweetline.so`
-- `runtimes/linux-arm64/native/libsweetline.so`
-- `runtimes/osx-x64/native/libsweetline.dylib`
-- `runtimes/osx-arm64/native/libsweetline.dylib`
-- `runtimes/android-arm64/native/libsweetline.so`
-- `runtimes/android-x64/native/libsweetline.so`
-- `native/ios/SweetLineCoreIOS.xcframework`
+## Native Library Resolution
 
-Android native assets are consumed from the NuGet runtime folders by .NET for Android and are placed in the APK/AAB automatically.
-iOS native assets are added to consuming application projects through a NuGet `buildTransitive` target:
-
-- `net8.0-ios` consumers receive a `NativeReference` to `SweetLineCoreIOS.xcframework`
-
-Set `SweetLineDisableIosNativeReference=true` in the application project to opt out of the iOS `NativeReference` and provide the native reference yourself.
-
-Desktop native loading checks `SWEETLINE_LIB_PATH`, local application folders, runtime native folders, and the system loader.
-
-Override example:
-
-```powershell
-$env:SWEETLINE_LIB_PATH = "C:\path\to\native"
-```
+Desktop native loading checks `SWEETLINE_LIB_PATH`, `DYLD_LIBRARY_PATH` (macOS) / `LD_LIBRARY_PATH` (Linux), local application folders, runtime native folders (`runtimes/<rid>/native`), and finally the system loader.
 
 ## Requirements
 
 - .NET 8.0 or newer
-- Windows x64, Linux x64/arm64, macOS 11.0+ x64/arm64, Android arm64/x64, or iOS 14.0+ arm64/simulator-arm64 for bundled native binaries
-
-## Pack and Publish
-
-Build or sync the native libraries under `prebuilt/windows/x64`, `prebuilt/linux/x86_64`,
-`prebuilt/linux/aarch64`, `prebuilt/macos/x86_64`, `prebuilt/macos/arm64`,
-`prebuilt/android/arm64-v8a`, `prebuilt/android/x86_64`, and `prebuilt/ios` first.
-When the iOS prebuilt changes, update `prebuilt/ios/SweetLineCoreIOS.xcframework.zip`;
-`dotnet pack` extracts it into the NuGet package automatically.
-
-```bash
-dotnet pack platform/CSharp/SweetLine/SweetLine.csproj -c Release -o artifacts/nuget /p:PackageVersion=1.3.4
-
-dotnet nuget push artifacts/nuget/SweetLine.1.3.4.nupkg \
-  --api-key $NUGET_API_KEY \
-  --source https://api.nuget.org/v3/index.json \
-  --skip-duplicate
-```
+- Native `sweetline` library (`sweetline.dll`, `libsweetline.so`, `libsweetline.dylib`, or iOS `SweetLineCoreIOS.xcframework`)
 
 ## Links
 

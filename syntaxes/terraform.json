@@ -6,6 +6,33 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": ["for", "in", "if", "else", "endif", "endfor"],
+    "expressionCoreRulesKeyword": {
+      "style": "keyword",
+      "words": ["true", "false", "null"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "class"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -36,12 +63,7 @@
     ],
     "expressionCoreRules": [
       {
-        "pattern": "\\b(?:for|in|if|else|endif|endfor)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false|null)\\b",
-        "style": "keyword"
+        "useKeywords": ["keyword", "expressionCoreRulesKeyword"]
       },
       {
         "pattern": "(\\b(?:var|local|path|module|data|each|count|terraform|self)\\b)(\\.)([A-Za-z_][A-Za-z0-9_-]*)",
@@ -104,13 +126,10 @@
         "include": "lineCommentRule"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockComment"
+        "useDelimited": "blockComment"
       },
       {
-        "pattern": "\\b(?:true|false|null)\\b",
-        "style": "keyword"
+        "useKeywords": "expressionCoreRulesKeyword"
       },
       {
         "pattern": "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\\b",
@@ -136,8 +155,7 @@
         "state": "blockComment"
       },
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "class"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "\\b[A-Za-z_][A-Za-z0-9_-]*\\b",
@@ -236,6 +254,11 @@
       {
         "pattern": "${any}",
         "style": "comment"
+      }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
       }
     ]
   }

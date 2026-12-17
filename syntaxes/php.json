@@ -8,6 +8,53 @@
     "any": "[\\S\\s]",
     "builtinType": "int|float|string|bool|array|object|callable|iterable|void|never|mixed|null|self|parent|static|true|false"
   },
+  "keywords": {
+    "keyword": ["public", "protected", "private", "abstract", "static", "final"],
+    "keyword2": {
+      "style": "keyword",
+      "words": [
+        "if", "else", "elseif", "while", "do", "for", "foreach", "as", "switch", "case",
+        "default", "break", "continue", "return", "match", "throw", "try", "catch", "finally",
+        "yield", "from", "goto"
+      ]
+    },
+    "keyword3": {
+      "style": "keyword",
+      "words": [
+        "echo", "print", "die", "exit", "include", "include_once", "require", "require_once",
+        "list", "unset", "isset", "empty", "clone", "declare", "enddeclare", "endif", "endwhile",
+        "endfor", "endforeach", "endswitch", "fn", "global", "const", "var", "readonly"
+      ]
+    },
+    "builtin": ["true", "false", "null", "TRUE", "FALSE", "NULL"],
+    "builtin2": {
+      "style": "builtin",
+      "words": [
+        "__CLASS__", "__DIR__", "__FILE__", "__FUNCTION__", "__LINE__", "__METHOD__",
+        "__NAMESPACE__", "__TRAIT__"
+      ]
+    },
+    "funcParamsKeyword": {
+      "style": "keyword",
+      "words": ["public", "protected", "private", "readonly", "static"]
+    },
+    "funcParamsBuiltin": {
+      "style": "builtin",
+      "words": ["true", "false", "null"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -20,13 +67,6 @@
         "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
         "styles": [1, "string", 3, "string"],
         "subStates": [2, "doubleStringContent"]
-      }
-    ],
-    "singleQuotedStringRule": [
-      {
-        "pattern": "(')((?:[^'\\\\]|\\\\.)*)(')",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "singleStringContent"]
       }
     ],
     "lineCommentRule": [
@@ -121,24 +161,7 @@
         "state": "funcParams"
       },
       {
-        "pattern": "\\b(public|protected|private|abstract|static|final)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(if|else|elseif|while|do|for|foreach|as|switch|case|default|break|continue|return|match|throw|try|catch|finally|yield|from|goto)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(echo|print|die|exit|include|include_once|require|require_once|list|unset|isset|empty|clone|declare|enddeclare|endif|endwhile|endfor|endforeach|endswitch|fn|global|const|var|readonly)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(true|false|null|TRUE|FALSE|NULL)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(__CLASS__|__DIR__|__FILE__|__FUNCTION__|__LINE__|__METHOD__|__NAMESPACE__|__TRAIT__)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["keyword", "keyword2", "keyword3", "builtin", "builtin2"]
       },
       {
         "pattern": "\\b(${builtinType})\\b${whiteSpace}+(${variable})",
@@ -196,7 +219,7 @@
         "state": "doubleString"
       },
       {
-        "include": "singleQuotedStringRule"
+        "useDelimited": "singleString"
       },
       {
         "pattern": "\\b0[xX][0-9a-fA-F_]+\\b",
@@ -277,8 +300,7 @@
         "subStates": [2, "attribute"]
       },
       {
-        "pattern": "\\b(public|protected|private|readonly|static)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "funcParamsKeyword"
       },
       {
         "pattern": "(\\?)\\b(${builtinType})\\b${whiteSpace}+(\\.\\.\\.)?(${variable})",
@@ -309,8 +331,7 @@
         "styles": [1, "keyword"]
       },
       {
-        "pattern": "\\b(true|false|null)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "funcParamsBuiltin"
       },
       {
         "include": "numberLiteralRule"
@@ -319,7 +340,7 @@
         "include": "doubleQuotedStringRule"
       },
       {
-        "include": "singleQuotedStringRule"
+        "useDelimited": "singleString"
       },
       {
         "pattern": "${variable}",
@@ -381,11 +402,10 @@
         "include": "doubleQuotedStringRule"
       },
       {
-        "include": "singleQuotedStringRule"
+        "useDelimited": "singleString"
       },
       {
-        "pattern": "\\b(true|false|null)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "funcParamsBuiltin"
       },
       {
         "include": "numberLiteralRule"
@@ -440,14 +460,6 @@
         "pattern": "\\\\[nrtvef$\"\\\\]|\\\\[0-7]{1,3}|\\\\x[0-9a-fA-F]{1,2}|\\\\u\\{[0-9a-fA-F]+\\}",
         "style": "annotation"
       },
-      {
-        "include": "urlRule"
-      },
-      {
-        "include": "stringAnyCharRule"
-      }
-    ],
-    "singleStringContent": [
       {
         "include": "urlRule"
       },
@@ -519,6 +531,11 @@
         "pattern": "${any}",
         "style": "comment"
       }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
+      }
     ]
   },
   "scopeRules": {
@@ -526,11 +543,15 @@
       { "kind": "lineComment", "start": "//" },
       { "kind": "blockComment", "start": "/*", "end": "*/" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
-      { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
       { "kind": "string", "start": "`", "end": "`", "multiLine": true }
     ],
     "rules": [
-      { "kind": "delimiter", "start": "{", "end": "}", "branches": ["case"] }
+      {
+        "kind": "delimiter",
+        "start": "{",
+        "end": "}",
+        "branches": ["case"]
+      }
     ]
   },
   "bracketRules": {

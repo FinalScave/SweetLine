@@ -15,7 +15,7 @@ import java.nio.file.StandardCopyOption;
  * <p>
  * Internally determines whether extraction has already occurred (file exists with matching size), avoiding redundant extraction.
  *
- * <h3>Usage</h3>
+ * <h2>Usage</h2>
  * <pre>{@code
  * // Option 1: Extract to a specified directory
  * NativeLibraryExtractor.extract(Path.of("/opt/myapp/native"));
@@ -24,7 +24,7 @@ import java.nio.file.StandardCopyOption;
  * NativeLibraryExtractor.extractToDefaultDir();
  *
  * // Then create the engine as normal, the library path is already set
- * HighlightEngine engine = new HighlightEngine(config);
+ * Engine engine = new Engine();
  * }</pre>
  */
 public final class NativeLibraryExtractor {

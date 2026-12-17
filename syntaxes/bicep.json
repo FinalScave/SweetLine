@@ -7,18 +7,40 @@
     "memberIdentifier": "[A-Za-z_][A-Za-z0-9_-]*",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "targetScope", "using", "import", "existing", "if", "for", "in", "assert", "from", "as",
+      "with"
+    ],
+    "keyword2": {
+      "style": "keyword",
+      "words": ["true", "false", "null"]
+    },
+    "builtin": ["string", "int", "bool", "object", "array"]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "interpolationRule": [
@@ -54,12 +76,7 @@
         "include": "directiveRule"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockComment"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "includes": ["decoratorNamespaceRule", "decoratorRule"]
@@ -85,8 +102,7 @@
         "styles": [1, "keyword", 3, "variable"]
       },
       {
-        "pattern": "\\b(?:targetScope|using|import|existing|if|for|in|assert|from|as|with)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "pattern": "('(?:[^'\\r\\n$]|''|\\$(?!\\{))*')(?:\\s*)(:)",
@@ -97,12 +113,7 @@
         "styles": [1, "property", 2, "punctuation"]
       },
       {
-        "pattern": "\\b(?:true|false|null)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:string|int|bool|object|array)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword2", "builtin"]
       },
       {
         "pattern": "(sys|az)(\\.)([A-Za-z_][A-Za-z0-9_]*)",
@@ -195,27 +206,9 @@
         "style": "macro"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "blockComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

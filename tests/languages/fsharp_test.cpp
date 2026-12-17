@@ -1,5 +1,5 @@
 #include <catch2/catch_amalgamated.hpp>
-#include "sweetline/highlight.h"
+#include "sweetline/sweetline.h"
 #include "../test_helpers.h"
 
 using namespace NS_SWEETLINE;
@@ -10,8 +10,8 @@ namespace {
 }
 
 TEST_CASE("F# keeps keywords, types, let bindings, attributes, and preprocessor distinct") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kFsharpSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kFsharpSyntaxPath));
 
   constexpr int32_t kKeyword = 1;
   constexpr int32_t kString = 2;
@@ -26,10 +26,7 @@ TEST_CASE("F# keeps keywords, types, let bindings, attributes, and preprocessor 
   constexpr int32_t kPreprocessor = 11;
   constexpr int32_t kUrl = 16;
 
-  SharedPtr<TextAnalyzer> fsharp = engine->createAnalyzerBySyntaxName("fsharp");
-  REQUIRE(fsharp != nullptr);
-
-  SharedPtr<DocumentHighlight> highlight = fsharp->analyzeText(
+  HighlightResult highlight = engine->highlightText("fsharp",
     "namespace MyApp\n"
     "open System.Collections\n"
     "#if DEBUG\n"
@@ -41,38 +38,36 @@ TEST_CASE("F# keeps keywords, types, let bindings, attributes, and preprocessor 
     "let flag = true\n"
     "// https://example.com/fsharp\n"
     "(* https://example.com/block *)\n");
-  REQUIRE(highlight != nullptr);
-  REQUIRE(highlight->lines.size() >= 11);
+  REQUIRE(highlight.lines.size() >= 11);
 
-  CHECK(styleAtColumn(highlight->lines[0], 0) == kKeyword);       // namespace
-  CHECK(styleAtColumn(highlight->lines[0], 10) == kClass);        // MyApp
-  CHECK(styleAtColumn(highlight->lines[1], 0) == kKeyword);       // open
-  CHECK(styleAtColumn(highlight->lines[1], 5) == kClass);         // System.Collections
-  CHECK(styleAtColumn(highlight->lines[2], 1) == kPreprocessor);  // #
-  CHECK(styleAtColumn(highlight->lines[2], 1) == kPreprocessor);  // #if token
-  CHECK(styleAtColumn(highlight->lines[3], 1) == kPunctuation);   // [<
-  CHECK(styleAtColumn(highlight->lines[3], 3) == kAnnotation);    // Obsolete
-  CHECK(styleAtColumn(highlight->lines[4], 0) == kKeyword);       // type
-  CHECK(styleAtColumn(highlight->lines[4], 5) == kClass);         // Color
-  CHECK(styleAtColumn(highlight->lines[5], 0) == kKeyword);       // let
-  CHECK(styleAtColumn(highlight->lines[5], 4) == kKeyword);       // rec
-  CHECK(styleAtColumn(highlight->lines[5], 8) == kMethod);        // fib
-  CHECK(styleAtColumn(highlight->lines[6], 0) == kKeyword);       // let
-  CHECK(styleAtColumn(highlight->lines[6], 4) == kVariable);      // x
-  CHECK(styleAtColumn(highlight->lines[6], 8) == kNumber);        // 42
-  CHECK(styleAtColumn(highlight->lines[7], 4) == kVariable);      // msg
-  CHECK(styleAtColumn(highlight->lines[7], 10) == kString);       // "hello"
-  CHECK(styleAtColumn(highlight->lines[8], 4) == kVariable);      // flag
-  CHECK(styleAtColumn(highlight->lines[8], 11) == kBuiltin);      // true
-  CHECK(styleAtColumn(highlight->lines[9], 0) == kComment);       // // comment start
-  CHECK(styleAtColumn(highlight->lines[9], 3) == kUrl);           // line comment URL
-  CHECK(styleAtColumn(highlight->lines[10], 0) == kComment);      // (* comment start
-  CHECK(styleAtColumn(highlight->lines[10], 3) == kUrl);          // block comment URL
+  CHECK(styleAtColumn(highlight, 0, 0) == kKeyword);      // namespace
+  CHECK(styleAtColumn(highlight, 0, 10) == kClass);       // MyApp
+  CHECK(styleAtColumn(highlight, 1, 0) == kKeyword);      // open
+  CHECK(styleAtColumn(highlight, 1, 5) == kClass);        // System.Collections
+  CHECK(styleAtColumn(highlight, 2, 1) == kPreprocessor); // #if
+  CHECK(styleAtColumn(highlight, 3, 1) == kPunctuation);  // [<
+  CHECK(styleAtColumn(highlight, 3, 3) == kAnnotation);   // Obsolete
+  CHECK(styleAtColumn(highlight, 4, 0) == kKeyword);      // type
+  CHECK(styleAtColumn(highlight, 4, 5) == kClass);        // Color
+  CHECK(styleAtColumn(highlight, 5, 0) == kKeyword);      // let
+  CHECK(styleAtColumn(highlight, 5, 4) == kKeyword);      // rec
+  CHECK(styleAtColumn(highlight, 5, 8) == kMethod);       // fib
+  CHECK(styleAtColumn(highlight, 6, 0) == kKeyword);      // let
+  CHECK(styleAtColumn(highlight, 6, 4) == kVariable);     // x
+  CHECK(styleAtColumn(highlight, 6, 8) == kNumber);       // 42
+  CHECK(styleAtColumn(highlight, 7, 4) == kVariable);     // msg
+  CHECK(styleAtColumn(highlight, 7, 10) == kString);      // "hello"
+  CHECK(styleAtColumn(highlight, 8, 4) == kVariable);     // flag
+  CHECK(styleAtColumn(highlight, 8, 11) == kBuiltin);     // true
+  CHECK(styleAtColumn(highlight, 9, 0) == kComment);      // // comment start
+  CHECK(styleAtColumn(highlight, 9, 3) == kUrl);          // line comment URL
+  CHECK(styleAtColumn(highlight, 10, 0) == kComment);     // (* comment start
+  CHECK(styleAtColumn(highlight, 10, 3) == kUrl);         // block comment URL
 }
 
 TEST_CASE("F# indent guides fall back to indentation") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kFsharpSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kFsharpSyntaxPath));
 
   SharedPtr<Document> document = makeSharedPtr<Document>("example.fs",
     "module Report\n"
@@ -101,17 +96,16 @@ TEST_CASE("F# indent guides fall back to indentation") {
     "            |> String.concat \", \"\n"
     "\n"
     "        $\"{bucket}: {names}\")");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE_FALSE(result->guide_lines.empty());
-  for (const IndentGuideLine& guide : result->guide_lines) {
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE_FALSE(result.guide_lines.empty());
+  for (const IndentGuideLine& guide : result.guide_lines) {
     CHECK(guide.scope_rule_id == -1);
   }
-  CHECK(findGuideByColumn(*result, 0) != nullptr);
-  CHECK(findGuideByColumn(*result, 4) != nullptr);
-  CHECK(findGuideByColumn(*result, 8) != nullptr);
-  CHECK(findGuideByPosition(*result, 16, 19, 25) == nullptr);
+  CHECK(findGuideByColumn(result, 0) != nullptr);
+  CHECK(findGuideByColumn(result, 4) != nullptr);
+  CHECK(findGuideByColumn(result, 8) != nullptr);
+  CHECK(findGuideByPosition(result, 16, 19, 25) == nullptr);
 }

@@ -1,366 +1,206 @@
 package com.qiplat.sweetline;
 
 import java.lang.foreign.MemorySegment;
-import java.util.ArrayList;
 import java.util.List;
 
+import static java.lang.foreign.ValueLayout.JAVA_BOOLEAN;
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_SHORT;
 
 /**
- * Parses int32_t* buffers returned by the SweetLine C API into Java data objects.
- * All parsing methods expect a non-null MemorySegment pointing to the native buffer.
+ * Decodes SweetLine native structs and flat {@code int32_t} buffers into Java records.
  */
 final class BufferParser {
 
     private BufferParser() {
     }
 
-    /**
-     * Parse full document highlight from native buffer.
-     * <p>Layout:
-     * <pre>
-     * buffer[0] = flags
-     * buffer[1] = stride
-     * buffer[2] = lineCount
-     * Followed by lineCount line entries:
-     * lineEntry[0] = spanCount of current line
-     * followed by spanCount * stride int32_t fields
-     * </pre>
-     */
-    static DocumentHighlight readDocumentHighlight(MemorySegment bufferPtr) {
-        DocumentHighlight highlight = new DocumentHighlight();
-        if (bufferPtr.equals(MemorySegment.NULL)) {
-            return highlight;
+    static List<Token> readTokens(MemorySegment tokensSeg, int count) {
+        if (count <= 0 || tokensSeg.equals(MemorySegment.NULL)) {
+            return List.of();
         }
-
-        // Read header: [flags, stride, lineCount]
-        MemorySegment header = bufferPtr.reinterpret(3L * JAVA_INT.byteSize());
-        int flags = header.getAtIndex(JAVA_INT, 0);
-        int stride = header.getAtIndex(JAVA_INT, 1);
-        int lineCount = Math.max(header.getAtIndex(JAVA_INT, 2), 0);
-        boolean hasStartIndex = flagsHasStartIndex(flags);
-        boolean inlineStyle = flagsUsesInlineStyle(flags);
-        if (!isValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-            return highlight;
+        Token[] tokens = new Token[count];
+        long stride = SweetLineNative.SL_TOKEN.byteSize();
+        for (int i = 0; i < count; i++) {
+            long base = i * stride;
+            int start = tokensSeg.get(JAVA_INT, base + SweetLineNative.OFF_TOKEN_START);
+            int length = tokensSeg.get(JAVA_INT, base + SweetLineNative.OFF_TOKEN_LENGTH);
+            int styleId = Short.toUnsignedInt(tokensSeg.get(JAVA_SHORT, base + SweetLineNative.OFF_TOKEN_STYLE_ID));
+            int flags = Short.toUnsignedInt(tokensSeg.get(JAVA_SHORT, base + SweetLineNative.OFF_TOKEN_FLAGS));
+            tokens[i] = new Token(start, length, styleId, flags);
         }
-        MemorySegment buffer = bufferPtr.reinterpret(Long.MAX_VALUE);
-
-        int idx = 3;
-        for (int line = 0; line < lineCount; line++) {
-            LineHighlight lineHighlight = new LineHighlight();
-            highlight.lines().add(lineHighlight);
-            int spanCount = Math.max(buffer.getAtIndex(JAVA_INT, idx++), 0);
-            for (int i = 0; i < spanCount; i++) {
-                int startColumn = buffer.getAtIndex(JAVA_INT, idx++);
-                int length = buffer.getAtIndex(JAVA_INT, idx++);
-                int startIndex = hasStartIndex ? buffer.getAtIndex(JAVA_INT, idx++) : 0;
-                int endColumn = startColumn + length;
-                int endIndex = hasStartIndex ? startIndex + length : 0;
-                TextRange range = new TextRange(
-                        new TextPosition(line, startColumn, startIndex),
-                        new TextPosition(line, endColumn, endIndex)
-                );
-                if (inlineStyle) {
-                    int fg = buffer.getAtIndex(JAVA_INT, idx++);
-                    int bg = buffer.getAtIndex(JAVA_INT, idx++);
-                    int fontAttr = buffer.getAtIndex(JAVA_INT, idx++);
-                    lineHighlight.spans().add(new TokenSpan(range, new InlineStyle(fg, bg, fontAttr)));
-                } else {
-                    int styleId = buffer.getAtIndex(JAVA_INT, idx++);
-                    lineHighlight.spans().add(new TokenSpan(range, styleId));
-                }
-            }
-        }
-        return highlight;
+        return List.of(tokens);
     }
 
-    /**
-     * Parse highlight slice for specified line range from native buffer.
-     * <p>Layout:
-     * <pre>
-     * buffer[0] = flags
-     * buffer[1] = stride
-     * buffer[2] = startLine
-     * buffer[3] = totalLineCount
-     * buffer[4] = lineCount
-     * Followed by lineCount line entries:
-     * lineEntry[0] = spanCount of current line
-     * followed by spanCount * stride int32_t fields
-     * </pre>
-     */
-    static DocumentHighlightSlice readDocumentHighlightSlice(MemorySegment bufferPtr) {
-        if (bufferPtr.equals(MemorySegment.NULL)) {
-            return new DocumentHighlightSlice(0, 0, new ArrayList<>());
+    static List<LineEntry> readLineEntries(MemorySegment linesSeg, int count) {
+        if (count <= 0 || linesSeg.equals(MemorySegment.NULL)) {
+            return List.of();
         }
-
-        MemorySegment header = bufferPtr.reinterpret(5L * JAVA_INT.byteSize());
-        int flags = header.getAtIndex(JAVA_INT, 0);
-        int stride = Math.max(header.getAtIndex(JAVA_INT, 1), 0);
-        int startLine = header.getAtIndex(JAVA_INT, 2);
-        int totalLineCount = header.getAtIndex(JAVA_INT, 3);
-        int lineCount = Math.max(header.getAtIndex(JAVA_INT, 4), 0);
-        boolean hasStartIndex = flagsHasStartIndex(flags);
-        boolean inlineStyle = flagsUsesInlineStyle(flags);
-        if (!isValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-            return new DocumentHighlightSlice(startLine, totalLineCount, new ArrayList<>());
+        LineEntry[] entries = new LineEntry[count];
+        long stride = SweetLineNative.SL_LINE_ENTRY.byteSize();
+        for (int i = 0; i < count; i++) {
+            long base = i * stride;
+            int tokenOffset = linesSeg.get(JAVA_INT, base + SweetLineNative.OFF_LINE_ENTRY_TOKEN_OFFSET);
+            int tokenCount = linesSeg.get(JAVA_INT, base + SweetLineNative.OFF_LINE_ENTRY_TOKEN_COUNT);
+            int endState = linesSeg.get(JAVA_INT, base + SweetLineNative.OFF_LINE_ENTRY_END_STATE);
+            int flags = Byte.toUnsignedInt(linesSeg.get(JAVA_BYTE, base + SweetLineNative.OFF_LINE_ENTRY_FLAGS));
+            entries[i] = new LineEntry(tokenOffset, tokenCount, endState, flags);
         }
-        MemorySegment buffer = bufferPtr.reinterpret(Long.MAX_VALUE);
-
-        List<LineHighlight> lines = new ArrayList<>(lineCount);
-        for (int i = 0; i < lineCount; i++) {
-            lines.add(new LineHighlight());
-        }
-
-        int idx = 5;
-        for (int i = 0; i < lineCount; i++) {
-            int spanCount = Math.max(buffer.getAtIndex(JAVA_INT, idx++), 0);
-            int line = startLine + i;
-            LineHighlight lineHighlight = lines.get(i);
-            for (int s = 0; s < spanCount; s++) {
-                int startColumn = buffer.getAtIndex(JAVA_INT, idx++);
-                int length = buffer.getAtIndex(JAVA_INT, idx++);
-                int startIndex = hasStartIndex ? buffer.getAtIndex(JAVA_INT, idx++) : 0;
-                int endColumn = startColumn + length;
-                int endIndex = hasStartIndex ? startIndex + length : 0;
-                TextRange range = new TextRange(
-                        new TextPosition(line, startColumn, startIndex),
-                        new TextPosition(line, endColumn, endIndex)
-                );
-                if (inlineStyle) {
-                    int fg = buffer.getAtIndex(JAVA_INT, idx++);
-                    int bg = buffer.getAtIndex(JAVA_INT, idx++);
-                    int fontAttr = buffer.getAtIndex(JAVA_INT, idx++);
-                    lineHighlight.spans().add(new TokenSpan(range, new InlineStyle(fg, bg, fontAttr)));
-                } else {
-                    int styleId = buffer.getAtIndex(JAVA_INT, idx++);
-                    lineHighlight.spans().add(new TokenSpan(range, styleId));
-                }
-            }
-        }
-        return new DocumentHighlightSlice(startLine, totalLineCount, lines);
+        return List.of(entries);
     }
 
-    /**
-     * Parse single line analysis result from native buffer.
-     * <p>Layout:
-     * <pre>
-     * buffer[0] = flags
-     * buffer[1] = stride
-     * buffer[2] = spanCount
-     * buffer[3] = endState
-     * buffer[4] = charCount
-     * Followed by spanCount * stride int32_t fields
-     * </pre>
-     */
-    static LineAnalyzeResult readLineAnalyzeResult(MemorySegment bufferPtr) {
-        return readLineAnalyzeResult(bufferPtr, 0);
+    static HighlightResult readHighlightResult(MemorySegment outSeg, MemorySegment linesSeg,
+                                               MemorySegment tokensSeg, ColumnUnit columnUnit) {
+        int linesCount = outSeg.get(JAVA_INT, SweetLineNative.OFF_HL_OUT_LINES_COUNT);
+        int tokensCount = outSeg.get(JAVA_INT, SweetLineNative.OFF_HL_OUT_TOKENS_COUNT);
+        int startLine = outSeg.get(JAVA_INT, SweetLineNative.OFF_HL_OUT_START_LINE);
+        int totalLineCount = outSeg.get(JAVA_INT, SweetLineNative.OFF_HL_OUT_TOTAL_LINES);
+        int exactFrontierLine = outSeg.get(JAVA_INT, SweetLineNative.OFF_HL_OUT_FRONTIER);
+        AdvanceStatus status = AdvanceStatus.fromValue(outSeg.get(JAVA_INT, SweetLineNative.OFF_HL_OUT_STATUS));
+        boolean isApproximate = outSeg.get(JAVA_BOOLEAN, SweetLineNative.OFF_HL_OUT_APPROX);
+
+        List<LineEntry> lines = readLineEntries(linesSeg, linesCount);
+        List<Token> tokens = readTokens(tokensSeg, tokensCount);
+        return new HighlightResult(startLine, totalLineCount, exactFrontierLine, columnUnit,
+                status, isApproximate, lines, tokens);
     }
 
-    static LineAnalyzeResult readLineAnalyzeResult(MemorySegment bufferPtr, int lineNumber) {
-        if (bufferPtr.equals(MemorySegment.NULL)) {
-            return new LineAnalyzeResult(new LineHighlight(), 0, 0);
+    static List<Style> readStyles(MemorySegment stylesSeg, int count) {
+        if (count <= 0 || stylesSeg.equals(MemorySegment.NULL)) {
+            return List.of();
         }
-
-        MemorySegment header = bufferPtr.reinterpret(5L * JAVA_INT.byteSize());
-        int flags = header.getAtIndex(JAVA_INT, 0);
-        int stride = header.getAtIndex(JAVA_INT, 1);
-        int spanCount = header.getAtIndex(JAVA_INT, 2);
-        int endState = header.getAtIndex(JAVA_INT, 3);
-        int charCount = header.getAtIndex(JAVA_INT, 4);
-
-        boolean hasStartIndex = flagsHasStartIndex(flags);
-        boolean inlineStyle = flagsUsesInlineStyle(flags);
-        if (!isValidSpanStride(stride, hasStartIndex, inlineStyle)) {
-            return new LineAnalyzeResult(new LineHighlight(), endState, charCount);
+        Style[] styles = new Style[count];
+        long stride = SweetLineNative.SL_STYLE.byteSize();
+        for (int i = 0; i < count; i++) {
+            long base = i * stride;
+            int fg = stylesSeg.get(JAVA_INT, base + SweetLineNative.OFF_STYLE_FOREGROUND);
+            int bg = stylesSeg.get(JAVA_INT, base + SweetLineNative.OFF_STYLE_BACKGROUND);
+            int flags = Short.toUnsignedInt(stylesSeg.get(JAVA_SHORT, base + SweetLineNative.OFF_STYLE_FLAGS));
+            styles[i] = new Style(fg, bg, flags);
         }
-        MemorySegment buffer = bufferPtr.reinterpret(Long.MAX_VALUE);
-
-        LineHighlight lineHighlight = new LineHighlight();
-        int idx = 5;
-        for (int i = 0; i < spanCount; i++) {
-            int startColumn = buffer.getAtIndex(JAVA_INT, idx++);
-            int length = buffer.getAtIndex(JAVA_INT, idx++);
-            int startIndex = hasStartIndex ? buffer.getAtIndex(JAVA_INT, idx++) : 0;
-            int endColumn = startColumn + length;
-            int endIndex = hasStartIndex ? startIndex + length : 0;
-
-            TextRange range = new TextRange(
-                    new TextPosition(lineNumber, startColumn, startIndex),
-                    new TextPosition(lineNumber, endColumn, endIndex)
-            );
-
-            if (inlineStyle) {
-                int fg = buffer.getAtIndex(JAVA_INT, idx++);
-                int bg = buffer.getAtIndex(JAVA_INT, idx++);
-                int fontAttr = buffer.getAtIndex(JAVA_INT, idx++);
-                lineHighlight.spans().add(new TokenSpan(range, new InlineStyle(fg, bg, fontAttr)));
-            } else {
-                int styleId = buffer.getAtIndex(JAVA_INT, idx++);
-                lineHighlight.spans().add(new TokenSpan(range, styleId));
-            }
-        }
-        return new LineAnalyzeResult(lineHighlight, endState, charCount);
+        return List.of(styles);
     }
 
-    /**
-     * Parse indent guide analysis result from native buffer.
-     * <p>Layout:
-     * <pre>
-     * buffer[0] = start line
-     * buffer[1] = line state count
-     * buffer[2] = guide line count
-     * Followed by guide_lines data (variable length due to branches)
-     * Followed by line_states data
-     * </pre>
-     */
-    static IndentGuideResult readIndentGuideResult(MemorySegment bufferPtr) {
-        if (bufferPtr.equals(MemorySegment.NULL)) {
-            return new IndentGuideResult();
+    static EditResult readEditResult(MemorySegment seg) {
+        boolean converged = seg.get(JAVA_BOOLEAN, SweetLineNative.OFF_EDIT_RES_CONVERGED);
+        int dirtyStartLine = seg.get(JAVA_INT, SweetLineNative.OFF_EDIT_RES_DIRTY_START);
+        int dirtyLineCount = seg.get(JAVA_INT, SweetLineNative.OFF_EDIT_RES_DIRTY_COUNT);
+        int exactFrontierLine = seg.get(JAVA_INT, SweetLineNative.OFF_EDIT_RES_FRONTIER);
+        return new EditResult(converged, dirtyStartLine, dirtyLineCount, exactFrontierLine);
+    }
+
+    static AdvanceResult readAdvanceResult(MemorySegment seg) {
+        AdvanceStatus status = AdvanceStatus.fromValue(seg.get(JAVA_INT, SweetLineNative.OFF_ADV_STATUS));
+        int exactFrontierLine = seg.get(JAVA_INT, SweetLineNative.OFF_ADV_FRONTIER);
+        int processedLines = seg.get(JAVA_INT, SweetLineNative.OFF_ADV_PROCESSED);
+        boolean hasStateChange = seg.get(JAVA_BOOLEAN, SweetLineNative.OFF_ADV_HAS_CHANGE);
+        int changedStartLine = seg.get(JAVA_INT, SweetLineNative.OFF_ADV_CHANGED_START);
+        int changedLineCount = seg.get(JAVA_INT, SweetLineNative.OFF_ADV_CHANGED_COUNT);
+        return new AdvanceResult(status, exactFrontierLine, processedLines,
+                hasStateChange, changedStartLine, changedLineCount);
+    }
+
+    static LineEdit readLineEdit(MemorySegment seg) {
+        int startLine = seg.get(JAVA_INT, SweetLineNative.OFF_LINE_EDIT_START);
+        int oldEndLine = seg.get(JAVA_INT, SweetLineNative.OFF_LINE_EDIT_OLD_END);
+        int newEndLine = seg.get(JAVA_INT, SweetLineNative.OFF_LINE_EDIT_NEW_END);
+        return new LineEdit(startLine, oldEndLine, newEndLine);
+    }
+
+    static BracketMatch readBracketMatch(MemorySegment seg) {
+        int selfLine = seg.get(JAVA_INT, SweetLineNative.OFF_MATCH_SELF_LINE);
+        int selfCol = seg.get(JAVA_INT, SweetLineNative.OFF_MATCH_SELF_COL);
+        int selfLen = seg.get(JAVA_INT, SweetLineNative.OFF_MATCH_SELF_LEN);
+        int partnerLine = seg.get(JAVA_INT, SweetLineNative.OFF_MATCH_PARTNER_LINE);
+        int partnerCol = seg.get(JAVA_INT, SweetLineNative.OFF_MATCH_PARTNER_COL);
+        int partnerLen = seg.get(JAVA_INT, SweetLineNative.OFF_MATCH_PARTNER_LEN);
+        Range self = new Range(selfLine, selfCol, selfLine, selfCol + selfLen);
+        Range partner = new Range(partnerLine, partnerCol, partnerLine, partnerCol + partnerLen);
+        return new BracketMatch(self, partner);
+    }
+
+    static IndentGuideResult readIndentGuideResult(MemorySegment dataSeg, int length) {
+        if (length < 4 || dataSeg.equals(MemorySegment.NULL)) {
+            return IndentGuideResult.empty();
         }
+        int guideCount = Math.max(0, dataSeg.getAtIndex(JAVA_INT, 0));
+        int lineStateCount = Math.max(0, dataSeg.getAtIndex(JAVA_INT, 1));
+        int startLine = dataSeg.getAtIndex(JAVA_INT, 2);
+        int totalLineCount = dataSeg.getAtIndex(JAVA_INT, 3);
 
-        MemorySegment header = bufferPtr.reinterpret(3L * JAVA_INT.byteSize());
-        int startLine = header.getAtIndex(JAVA_INT, 0);
-        int lineStateCount = Math.max(header.getAtIndex(JAVA_INT, 1), 0);
-        int guideCount = Math.max(header.getAtIndex(JAVA_INT, 2), 0);
-        IndentGuideResult result = new IndentGuideResult(startLine, new ArrayList<>(), new ArrayList<>());
-
-        // The actual size may be larger due to branches, use a generous reinterpret upper bound.
-        // A better approach: first scan guide lines to compute real size.
-        // Since we need sequential access, reinterpret with a generous upper bound.
-        long maxSize = 3L + (long) guideCount * 1024 + (long) lineStateCount * 4; // generous
-        MemorySegment buffer = bufferPtr.reinterpret(maxSize * JAVA_INT.byteSize());
-
-        int idx = 3;
+        int idx = 4;
+        IndentGuideLine[] guides = new IndentGuideLine[guideCount];
         for (int i = 0; i < guideCount; i++) {
-            int column = buffer.getAtIndex(JAVA_INT, idx++);
-            int guidStartLine = buffer.getAtIndex(JAVA_INT, idx++);
-            int guidEndLine = buffer.getAtIndex(JAVA_INT, idx++);
-            int flags = buffer.getAtIndex(JAVA_INT, idx++);
-            boolean continuesBefore = (flags & 1) != 0;
-            boolean continuesAfter = (flags & (1 << 1)) != 0;
-            int branchCount = Math.max(buffer.getAtIndex(JAVA_INT, idx++), 0);
+            int column = dataSeg.getAtIndex(JAVA_INT, idx++);
+            int guideStartLine = dataSeg.getAtIndex(JAVA_INT, idx++);
+            int guideEndLine = dataSeg.getAtIndex(JAVA_INT, idx++);
+            int nestingLevel = dataSeg.getAtIndex(JAVA_INT, idx++);
+            int scopeRuleId = dataSeg.getAtIndex(JAVA_INT, idx++);
+            boolean continuesBefore = dataSeg.getAtIndex(JAVA_INT, idx++) != 0;
+            boolean continuesAfter = dataSeg.getAtIndex(JAVA_INT, idx++) != 0;
+            int branchCount = Math.max(0, dataSeg.getAtIndex(JAVA_INT, idx++));
 
-            IndentGuideLine guide = new IndentGuideLine(column, guidStartLine, guidEndLine, continuesBefore, continuesAfter);
+            BranchPoint[] branches = new BranchPoint[branchCount];
             for (int j = 0; j < branchCount; j++) {
-                int bLine = buffer.getAtIndex(JAVA_INT, idx++);
-                int bColumn = buffer.getAtIndex(JAVA_INT, idx++);
-                guide.branches().add(new IndentGuideLine.BranchPoint(bLine, bColumn));
+                int branchLine = dataSeg.getAtIndex(JAVA_INT, idx++);
+                int branchCol = dataSeg.getAtIndex(JAVA_INT, idx++);
+                branches[j] = new BranchPoint(branchLine, branchCol);
             }
-            result.guideLines().add(guide);
+            guides[i] = new IndentGuideLine(column, guideStartLine, guideEndLine, nestingLevel,
+                    scopeRuleId, continuesBefore, continuesAfter, List.of(branches));
         }
 
+        LineScopeState[] lineStates = new LineScopeState[lineStateCount];
         for (int i = 0; i < lineStateCount; i++) {
-            int nestingLevel = buffer.getAtIndex(JAVA_INT, idx++);
-            int scopeState = buffer.getAtIndex(JAVA_INT, idx++);
-            int scopeColumn = buffer.getAtIndex(JAVA_INT, idx++);
-            int indentLevel = buffer.getAtIndex(JAVA_INT, idx++);
-            result.lineStates().add(new LineScopeState(nestingLevel, scopeState, scopeColumn, indentLevel));
+            int nestingLevel = dataSeg.getAtIndex(JAVA_INT, idx++);
+            ScopeState scopeState = ScopeState.fromValue(dataSeg.getAtIndex(JAVA_INT, idx++));
+            int scopeColumn = dataSeg.getAtIndex(JAVA_INT, idx++);
+            int indentLevel = dataSeg.getAtIndex(JAVA_INT, idx++);
+            lineStates[i] = new LineScopeState(nestingLevel, scopeState, scopeColumn, indentLevel);
         }
 
-        return result;
+        return new IndentGuideResult(startLine, totalLineCount, List.of(guides), List.of(lineStates));
     }
 
-    static BracketPairResult readBracketPairResult(MemorySegment bufferPtr) {
-        if (bufferPtr.equals(MemorySegment.NULL)) {
-            return new BracketPairResult();
+    static BracketResult readBracketResult(MemorySegment dataSeg, int length) {
+        if (length < 4 || dataSeg.equals(MemorySegment.NULL)) {
+            return BracketResult.empty();
+        }
+        int startLine = dataSeg.getAtIndex(JAVA_INT, 0);
+        int totalLineCount = dataSeg.getAtIndex(JAVA_INT, 1);
+        int visibleLineCount = Math.max(0, dataSeg.getAtIndex(JAVA_INT, 2));
+        int tokenStride = dataSeg.getAtIndex(JAVA_INT, 3);
+        if (tokenStride < 8) {
+            return new BracketResult(startLine, totalLineCount, List.of());
         }
 
-        MemorySegment header = bufferPtr.reinterpret(3L * JAVA_INT.byteSize());
-        int flags = header.getAtIndex(JAVA_INT, 0);
-        int stride = Math.max(header.getAtIndex(JAVA_INT, 1), 0);
-        int lineCount = Math.max(header.getAtIndex(JAVA_INT, 2), 0);
-        boolean hasStartIndex = flagsHasStartIndex(flags);
-        if (!isValidBracketTokenStride(stride, hasStartIndex)) {
-            return new BracketPairResult();
-        }
-        List<LineBracketPairs> lines = readBracketLines(bufferPtr, 3, 0, lineCount, hasStartIndex);
-        return new BracketPairResult(0, lineCount, lines);
-    }
-
-    static BracketPairResult readBracketPairResultSlice(MemorySegment bufferPtr) {
-        if (bufferPtr.equals(MemorySegment.NULL)) {
-            return new BracketPairResult();
-        }
-
-        MemorySegment header = bufferPtr.reinterpret(5L * JAVA_INT.byteSize());
-        int flags = header.getAtIndex(JAVA_INT, 0);
-        int stride = Math.max(header.getAtIndex(JAVA_INT, 1), 0);
-        int startLine = header.getAtIndex(JAVA_INT, 2);
-        int totalLineCount = header.getAtIndex(JAVA_INT, 3);
-        int lineCount = Math.max(header.getAtIndex(JAVA_INT, 4), 0);
-        boolean hasStartIndex = flagsHasStartIndex(flags);
-        if (!isValidBracketTokenStride(stride, hasStartIndex)) {
-            return new BracketPairResult(startLine, totalLineCount, new ArrayList<>());
-        }
-        List<LineBracketPairs> lines = readBracketLines(bufferPtr, 5, startLine, lineCount, hasStartIndex);
-        return new BracketPairResult(startLine, totalLineCount, lines);
-    }
-
-    private static List<LineBracketPairs> readBracketLines(
-            MemorySegment bufferPtr,
-            int startIndex,
-            int startLine,
-            int lineCount,
-            boolean hasStartIndex) {
-        MemorySegment buffer = bufferPtr.reinterpret(Long.MAX_VALUE);
-        List<LineBracketPairs> lines = new ArrayList<>(lineCount);
-        int idx = startIndex;
-        for (int i = 0; i < lineCount; i++) {
-            int tokenCount = Math.max(buffer.getAtIndex(JAVA_INT, idx++), 0);
+        int idx = 4;
+        LineBrackets[] lines = new LineBrackets[visibleLineCount];
+        for (int i = 0; i < visibleLineCount; i++) {
             int line = startLine + i;
-            LineBracketPairs lineResult = new LineBracketPairs();
-            for (int token = 0; token < tokenCount; token++) {
-                int column = buffer.getAtIndex(JAVA_INT, idx++);
-                int length = buffer.getAtIndex(JAVA_INT, idx++);
-                int tokenStartIndex = hasStartIndex ? buffer.getAtIndex(JAVA_INT, idx++) : 0;
-                int depth = buffer.getAtIndex(JAVA_INT, idx++);
-                int kind = buffer.getAtIndex(JAVA_INT, idx++);
-                int matchState = buffer.getAtIndex(JAVA_INT, idx++);
-                int partnerLine = buffer.getAtIndex(JAVA_INT, idx++);
-                int partnerColumn = buffer.getAtIndex(JAVA_INT, idx++);
-                int partnerLength = buffer.getAtIndex(JAVA_INT, idx++);
-                int partnerStartIndex = hasStartIndex ? buffer.getAtIndex(JAVA_INT, idx++) : 0;
+            int tokenCount = Math.max(0, dataSeg.getAtIndex(JAVA_INT, idx++));
+            BracketToken[] tokens = new BracketToken[tokenCount];
+            for (int t = 0; t < tokenCount; t++) {
+                int base = idx;
+                int startCol = dataSeg.getAtIndex(JAVA_INT, base);
+                int endCol = dataSeg.getAtIndex(JAVA_INT, base + 1);
+                int depth = dataSeg.getAtIndex(JAVA_INT, base + 2);
+                BracketKind kind = BracketKind.fromValue(dataSeg.getAtIndex(JAVA_INT, base + 3));
+                BracketMatchState state = BracketMatchState.fromValue(dataSeg.getAtIndex(JAVA_INT, base + 4));
+                int partnerLine = dataSeg.getAtIndex(JAVA_INT, base + 5);
+                int partnerStartCol = dataSeg.getAtIndex(JAVA_INT, base + 6);
+                int partnerEndCol = dataSeg.getAtIndex(JAVA_INT, base + 7);
+                idx += tokenStride;
 
-                TextRange range = new TextRange(
-                        new TextPosition(line, column, tokenStartIndex),
-                        new TextPosition(line, column + length, hasStartIndex ? tokenStartIndex + length : 0)
-                );
-                TextRange partnerRange = null;
-                if (partnerLine >= 0 && partnerColumn >= 0 && partnerLength >= 0) {
-                    partnerRange = new TextRange(
-                            new TextPosition(partnerLine, partnerColumn, partnerStartIndex),
-                            new TextPosition(partnerLine, partnerColumn + partnerLength,
-                                    hasStartIndex ? partnerStartIndex + partnerLength : 0)
-                    );
-                }
-                lineResult.tokens().add(new BracketToken(
-                        range,
-                        depth,
-                        BracketTokenKind.fromValue(kind),
-                        BracketMatchState.fromValue(matchState),
-                        partnerRange
-                ));
+                Range range = new Range(line, startCol, line, endCol);
+                Range partnerRange = state == BracketMatchState.MATCHED
+                        ? new Range(partnerLine, partnerStartCol, partnerLine, partnerEndCol)
+                        : null;
+                tokens[t] = new BracketToken(range, depth, kind, state, partnerRange);
             }
-            lines.add(lineResult);
+            lines[i] = new LineBrackets(List.of(tokens));
         }
-        return lines;
-    }
-
-    private static boolean isValidSpanStride(int stride, boolean hasStartIndex, boolean inlineStyle) {
-        int expected = 2 + (hasStartIndex ? 1 : 0) + (inlineStyle ? 3 : 1);
-        return stride == expected;
-    }
-
-    private static boolean isValidBracketTokenStride(int stride, boolean hasStartIndex) {
-        int expected = 8 + (hasStartIndex ? 2 : 0);
-        return stride == expected;
-    }
-
-    private static boolean flagsUsesInlineStyle(int flags) {
-        return (flags & (1 << 1)) != 0;
-    }
-
-    private static boolean flagsHasStartIndex(int flags) {
-        return (flags & 1) != 0;
+        return new BracketResult(startLine, totalLineCount, List.of(lines));
     }
 }

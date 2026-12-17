@@ -7,44 +7,67 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": ["if", "else", "for", "while", "repeat", "next", "break", "return", "switch", "in"]
+  },
+  "delimited": [
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString2",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "singleString2",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "doubleStringContent"]
-      }
-    ],
-    "singleQuotedStringRule": [
-      {
-        "pattern": "(')((?:[^'\\\\]|\\\\.)*)(')",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "singleStringContent"]
-      }
-    ],
-    "stringEscapeRule": [
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "stringAnyCharRule": [
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ]
   },
@@ -56,8 +79,7 @@
         "state": "funcParams"
       },
       {
-        "pattern": "\\b(?:if|else|for|while|repeat|next|break|return|switch|in)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "pattern": "\\b(?:TRUE|FALSE|NULL|NA|NaN|Inf|-Inf)\\b",
@@ -113,17 +135,7 @@
         "style": "number"
       },
       {
-        "include": "lineCommentRule"
-      },
-      {
-        "pattern": "\"",
-        "style": "string",
-        "state": "doubleString"
-      },
-      {
-        "pattern": "'",
-        "style": "string",
-        "state": "singleString"
+        "useDelimited": ["lineComment", "doubleString2", "singleString2"]
       },
       {
         "pattern": "[+\\-*/^$@~<>=!&|:]",
@@ -161,10 +173,7 @@
         "style": "number"
       },
       {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule"]
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["doubleString", "singleString", "lineComment"]
       },
       {
         "pattern": "[,:]",
@@ -174,84 +183,13 @@
         "onLineEndState": "funcParams"
       }
     ],
-    "doubleString": [
-      {
-        "pattern": "\"",
-        "style": "string",
-        "state": "default"
-      },
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "singleString": [
-      {
-        "pattern": "'",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "doubleStringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "singleStringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
-    "skips": [
-      { "kind": "lineComment", "start": "#" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
-      { "kind": "string", "start": "'", "end": "'", "escape": "\\" }
-    ],
     "rules": [
       { "kind": "delimiter", "start": "{", "end": "}" }
     ]

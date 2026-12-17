@@ -9,6 +9,76 @@
     "builtinType": "(?:address|bool|string|byte|bytes(?:[0-9]+)?|u?int(?:[0-9]+)?|fixed(?:[0-9]+x[0-9]+)?|ufixed(?:[0-9]+x[0-9]+)?|mapping|function)",
     "builtinValue": "(?:true|false|msg|block|tx|abi|this|super|type|keccak256|sha256|ripemd160|ecrecover|addmod|mulmod|gasleft|require|assert)"
   },
+  "keywords": {
+    "keyword": [
+      "emit", "revert", "delete", "new", "return", "break", "continue", "if", "else", "for",
+      "while", "do", "try", "catch", "unchecked", "virtual", "override", "public", "private",
+      "internal", "external", "view", "pure", "payable", "constant", "immutable", "indexed",
+      "anonymous", "as", "from", "global"
+    ],
+    "importListKeyword": {
+      "style": "keyword",
+      "words": ["as", "from", "global"]
+    },
+    "functionParamsKeyword": {
+      "style": "keyword",
+      "words": [
+        "indexed", "memory", "storage", "calldata", "payable", "public", "private", "internal",
+        "external", "virtual", "override", "returns"
+      ]
+    },
+    "functionTailKeyword": {
+      "style": "keyword",
+      "words": [
+        "public", "private", "internal", "external", "virtual", "override", "view", "pure",
+        "payable", "constant", "immutable", "calldata", "memory", "storage", "anonymous"
+      ]
+    },
+    "returnsParamsKeyword": {
+      "style": "keyword",
+      "words": [
+        "indexed", "memory", "storage", "calldata", "payable", "public", "private", "internal",
+        "external", "virtual", "override"
+      ]
+    },
+    "declarationParamsKeyword": {
+      "style": "keyword",
+      "words": [
+        "indexed", "memory", "storage", "calldata", "payable", "public", "private", "internal",
+        "external", "virtual", "override", "anonymous"
+      ]
+    },
+    "assemblyBlockKeyword": {
+      "style": "keyword",
+      "words": [
+        "let", "function", "if", "for", "switch", "case", "default", "break", "continue",
+        "leave", "return", "revert"
+      ]
+    },
+    "builtin": [
+      "add", "sub", "mul", "div", "mod", "exp", "signextend", "keccak256", "mload", "mstore",
+      "mstore8", "sload", "sstore", "log0", "log1", "log2", "log3", "log4", "calldataload",
+      "calldatasize", "calldatacopy", "codecopy", "extcodecopy", "returndatacopy", "create",
+      "create2", "call", "callcode", "delegatecall", "staticcall", "gas", "gasprice", "address",
+      "balance", "origin", "caller", "callvalue", "selfbalance", "chainid", "basefee", "pop",
+      "not", "lt", "gt", "slt", "sgt", "eq", "iszero", "and", "or", "xor", "byte", "shl", "shr",
+      "sar", "addmod", "mulmod", "datasize", "dataoffset", "linkersymbol", "setimmutable",
+      "loadimmutable"
+    ],
+    "assemblyBlockBuiltin": {
+      "style": "builtin",
+      "words": ["true", "false"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -20,13 +90,6 @@
       {
         "pattern": "@(?:title|notice|dev|param|return|inheritdoc|author|custom:[A-Za-z0-9_.:-]+)",
         "style": "annotation"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "docLineCommentRule": [
@@ -109,7 +172,7 @@
         "include": "docLineCommentRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\\b(pragma)\\b${whiteSpace}+(solidity|abicoder|experimental|license)\\b",
@@ -185,8 +248,7 @@
         "styles": [1, "keyword", 2, "class", 3, "keyword", 4, "builtin"]
       },
       {
-        "pattern": "\\b(?:emit|revert|delete|new|return|break|continue|if|else|for|while|do|try|catch|unchecked|virtual|override|public|private|internal|external|view|pure|payable|constant|immutable|indexed|anonymous|as|from|global)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "include": "mappingTypeRule"
@@ -238,8 +300,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(?:as|from|global)\\b",
-        "style": "keyword"
+        "useKeywords": "importListKeyword"
       },
       {
         "pattern": "${identifier}",
@@ -259,7 +320,7 @@
         "include": "doubleQuotedStringRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "importList"
@@ -292,7 +353,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "inheritanceList"
@@ -305,8 +366,7 @@
         "state": "functionTail"
       },
       {
-        "pattern": "\\b(?:indexed|memory|storage|calldata|payable|public|private|internal|external|virtual|override|returns)\\b",
-        "style": "keyword"
+        "useKeywords": "functionParamsKeyword"
       },
       {
         "pattern": "\\b(address)\\b${whiteSpace}+(payable)\\b${whiteSpace}+(${identifier})",
@@ -367,7 +427,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "functionParams"
@@ -390,15 +450,14 @@
         "state": "returnsParams"
       },
       {
-        "pattern": "\\b(?:public|private|internal|external|virtual|override|view|pure|payable|constant|immutable|calldata|memory|storage|anonymous)\\b",
-        "style": "keyword"
+        "useKeywords": "functionTailKeyword"
       },
       {
         "pattern": "\\b${identifier}\\b",
         "style": "method"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "[,=:+\\-*/<>&|!?.]",
@@ -415,8 +474,7 @@
         "state": "functionTail"
       },
       {
-        "pattern": "\\b(?:indexed|memory|storage|calldata|payable|public|private|internal|external|virtual|override)\\b",
-        "style": "keyword"
+        "useKeywords": "returnsParamsKeyword"
       },
       {
         "pattern": "\\b(address)\\b${whiteSpace}+(payable)\\b${whiteSpace}+(${identifier})",
@@ -477,7 +535,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "returnsParams"
@@ -490,8 +548,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(?:indexed|memory|storage|calldata|payable|public|private|internal|external|virtual|override|anonymous)\\b",
-        "style": "keyword"
+        "useKeywords": "declarationParamsKeyword"
       },
       {
         "pattern": "\\b(address)\\b${whiteSpace}+(payable)\\b${whiteSpace}+(${identifier})",
@@ -552,7 +609,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "declarationParams"
@@ -623,7 +680,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "structBody"
@@ -644,7 +701,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "enumBody"
@@ -673,7 +730,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "mappingType"
@@ -686,16 +743,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(?:let|function|if|for|switch|case|default|break|continue|leave|return|revert)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:add|sub|mul|div|mod|exp|signextend|keccak256|mload|mstore|mstore8|sload|sstore|log0|log1|log2|log3|log4|calldataload|calldatasize|calldatacopy|codecopy|extcodecopy|returndatacopy|create|create2|call|callcode|delegatecall|staticcall|gas|gasprice|address|balance|origin|caller|callvalue|selfbalance|chainid|basefee|pop|not|lt|gt|slt|sgt|eq|iszero|and|or|xor|byte|shl|shr|sar|addmod|mulmod|datasize|dataoffset|linkersymbol|setimmutable|loadimmutable)\\b",
-        "style": "builtin"
-      },
-      {
-        "pattern": "\\b(?:true|false)\\b",
-        "style": "builtin"
+        "useKeywords": ["assemblyBlockKeyword", "builtin", "assemblyBlockBuiltin"]
       },
       {
         "pattern": "\\b${qualifiedIdentifier}\\b",
@@ -723,7 +771,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "assemblyBlock"
@@ -766,15 +814,6 @@
         "onLineEndState": "docBlockComment"
       }
     ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
     "docLineCommentContent": [
       {
         "include": "urlRule"
@@ -798,11 +837,15 @@
         "pattern": "${any}",
         "style": "string"
       }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
+      }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "//" },
       { "kind": "blockComment", "start": "/*", "end": "*/" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" },

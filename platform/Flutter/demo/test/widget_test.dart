@@ -26,7 +26,7 @@ void main() {
   });
 
   test('sweetline native asset can create engine', () {
-    final engine = HighlightEngine();
+    final engine = Engine();
     engine.close();
   });
 }

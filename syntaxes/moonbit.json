@@ -8,6 +8,54 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "as", "async", "await", "break", "catch", "const", "continue", "derive", "else", "enum",
+      "extern", "fn", "for", "guard", "if", "impl", "in", "is", "let", "loop", "match", "mut",
+      "priv", "pub", "raise", "return", "static", "struct", "test", "trait", "try", "type",
+      "typealias", "using", "var", "while", "with"
+    ],
+    "builtin": ["true", "false", "None", "Some", "Ok", "Err"],
+    "builtin2": {
+      "style": "builtin",
+      "words": [
+        "Unit", "Bool", "Byte", "Bytes", "Char", "Double", "Float", "Int", "Int64", "UInt",
+        "UInt64", "String", "Array", "FixedArray", "Map", "Set", "Option", "Result", "Json",
+        "Iter", "Logger", "Error"
+      ]
+    },
+    "typeHeaderKeyword": {
+      "style": "keyword",
+      "words": ["with", "derive", "extends"]
+    },
+    "typeHeaderBuiltin": {
+      "style": "builtin",
+      "words": [
+        "Unit", "Bool", "Byte", "Bytes", "Char", "Double", "Float", "Int", "Int64", "UInt",
+        "UInt64", "String", "Array", "FixedArray", "Map", "Set", "Option", "Result", "Json",
+        "Iter"
+      ]
+    },
+    "implHeaderKeyword": {
+      "style": "keyword",
+      "words": ["with", "for"]
+    },
+    "genericTypeKeyword": {
+      "style": "keyword",
+      "words": ["with", "as"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -59,9 +107,7 @@
   "states": {
     "default": [
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockComment"
+        "useDelimited": "blockComment"
       },
       {
         "include": "lineCommentRule"
@@ -128,16 +174,7 @@
         "styles": [1, "keyword", 2, "variable"]
       },
       {
-        "pattern": "\\b(?:as|async|await|break|catch|const|continue|derive|else|enum|extern|fn|for|guard|if|impl|in|is|let|loop|match|mut|priv|pub|raise|return|static|struct|test|trait|try|type|typealias|using|var|while|with)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false|None|Some|Ok|Err)\\b",
-        "style": "builtin"
-      },
-      {
-        "pattern": "\\b(?:Unit|Bool|Byte|Bytes|Char|Double|Float|Int|Int64|UInt|UInt64|String|Array|FixedArray|Map|Set|Option|Result|Json|Iter|Logger|Error)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "builtin", "builtin2"]
       },
       {
         "include": "attributeRule"
@@ -203,12 +240,7 @@
     ],
     "typeHeader": [
       {
-        "pattern": "\\b(with|derive|extends)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:Unit|Bool|Byte|Bytes|Char|Double|Float|Int|Int64|UInt|UInt64|String|Array|FixedArray|Map|Set|Option|Result|Json|Iter)\\b",
-        "style": "builtin"
+        "useKeywords": ["typeHeaderKeyword", "typeHeaderBuiltin"]
       },
       {
         "include": "genericTypeRefRule"
@@ -236,8 +268,7 @@
     ],
     "implHeader": [
       {
-        "pattern": "\\b(with|for)\\b",
-        "style": "keyword"
+        "useKeywords": "implHeaderKeyword"
       },
       {
         "pattern": "\\b${typeIdentifier}\\b",
@@ -280,8 +311,7 @@
         "styles": [1, "variable", 2, "punctuation"]
       },
       {
-        "pattern": "\\b(?:true|false|None|Some|Ok|Err)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "includes": ["doubleQuotedStringRule", "charLiteralRule"]
@@ -314,8 +344,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(?:Unit|Bool|Byte|Bytes|Char|Double|Float|Int|Int64|UInt|UInt64|String|Array|FixedArray|Map|Set|Option|Result|Json|Iter)\\b",
-        "style": "builtin"
+        "useKeywords": "typeHeaderBuiltin"
       },
       {
         "include": "genericTypeRefRule"
@@ -338,12 +367,7 @@
     ],
     "genericType": [
       {
-        "pattern": "\\b(with|as)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:Unit|Bool|Byte|Bytes|Char|Double|Float|Int|Int64|UInt|UInt64|String|Array|FixedArray|Map|Set|Option|Result|Json|Iter)\\b",
-        "style": "builtin"
+        "useKeywords": ["genericTypeKeyword", "typeHeaderBuiltin"]
       },
       {
         "pattern": "\\b${typeIdentifier}\\b",
@@ -394,28 +418,15 @@
         "style": "comment"
       }
     ],
-    "blockComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "blockComment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
       { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
       { "kind": "string", "start": "`", "end": "`", "multiLine": true }

@@ -6,15 +6,14 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
-  "fragments": {
-    "lineCommentRule": [
-      {
-        "pattern": "(%)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ]
-  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "%",
+      "style": "comment"
+    }
+  ],
   "states": {
     "default": [
       {
@@ -100,7 +99,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       }
     ],
     "sectionTitle": [
@@ -278,12 +277,6 @@
       },
       {
         "onLineEndState": "default"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

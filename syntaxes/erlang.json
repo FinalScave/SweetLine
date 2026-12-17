@@ -1,7 +1,7 @@
 {
   "name": "erlang",
-  "fileSuffixes": [".erl", ".hrl"],
   "fileNames": ["rebar.config", "rebar.config.script", "sys.config", "app.config", "vm.args"],
+  "fileSuffixes": [".erl", ".hrl"],
   "fileNamePatterns": [".*\\.app\\.src"],
   "variables": {
     "lowerIdentifier": "[a-z][A-Za-z0-9_@]*",
@@ -11,25 +11,37 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "case", "if", "receive", "try", "fun", "begin", "end", "after", "of", "when", "catch",
+      "else", "maybe", "let", "query"
+    ],
+    "builtin": ["true", "false"]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "%",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(%)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
       }
     ],
     "quotedAtomRule": [
@@ -61,7 +73,7 @@
   "states": {
     "default": [
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "^${whiteSpace}*(-)(module)(\\()(${lowerIdentifier})(\\))",
@@ -107,12 +119,7 @@
         "style": "macro"
       },
       {
-        "pattern": "\\b(?:case|if|receive|try|fun|begin|end|after|of|when|catch|else|maybe|let|query)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "builtin"]
       },
       {
         "include": "bitTypeRule"
@@ -142,7 +149,7 @@
         "style": "number"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "\\b${lowerIdentifier}\\b",
@@ -176,7 +183,7 @@
         "include": "quotedAtomRule"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "<<",
@@ -236,7 +243,7 @@
         "style": "variable"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "include": "bitTypeRule"
@@ -271,7 +278,7 @@
         "include": "quotedAtomRule"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "<<",
@@ -326,7 +333,7 @@
         "include": "quotedAtomRule"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "include": "bitTypeRule"
@@ -355,18 +362,6 @@
         "style": "punctuation"
       }
     ],
-    "stringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "include": "stringEscapeRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
     "quotedAtomContent": [
       {
         "include": "urlRule"
@@ -377,15 +372,6 @@
       {
         "pattern": "${any}",
         "style": "property"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ],
     "bitSyntax": [
@@ -401,7 +387,7 @@
         "include": "quotedAtomRule"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "${upperIdentifier}",
@@ -427,20 +413,43 @@
         "pattern": "(?::|/|-|=|,|\\[|\\]|\\{|\\}|\\(|\\)|<|>)",
         "style": "punctuation"
       }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
+      }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "%" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" }
     ],
     "rules": [
       { "kind": "word", "start": "begin", "end": "end" },
-      { "kind": "word", "start": "case", "end": "end", "branches": ["of","when","catch","after","else"] },
-      { "kind": "word", "start": "if", "end": "end", "branches": ["when","else"] },
-      { "kind": "word", "start": "receive", "end": "end", "branches": ["after","when"] },
-      { "kind": "word", "start": "try", "end": "end", "branches": ["of","catch","after"] },
+      {
+        "kind": "word",
+        "start": "case",
+        "end": "end",
+        "branches": ["of", "when", "catch", "after", "else"]
+      },
+      {
+        "kind": "word",
+        "start": "if",
+        "end": "end",
+        "branches": ["when", "else"]
+      },
+      {
+        "kind": "word",
+        "start": "receive",
+        "end": "end",
+        "branches": ["after", "when"]
+      },
+      {
+        "kind": "word",
+        "start": "try",
+        "end": "end",
+        "branches": ["of", "catch", "after"]
+      },
       { "kind": "word", "start": "fun", "end": "end" }
     ]
   },

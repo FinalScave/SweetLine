@@ -154,7 +154,7 @@ function(sweetline_configure_compile_target target_name)
     target_compile_definitions(${target_name} PRIVATE
             TESTS_DIR="${PROJECT_SOURCE_DIR}/tests"
             SYNTAX_DIR="${PROJECT_SOURCE_DIR}/syntaxes"
-            SWEETLINE_DEBUG=1
+            $<$<CONFIG:Debug>:SWEETLINE_DEBUG=1>
             SWEETLINE_EXPORT=1
             ONIG_STATIC=ON
     )

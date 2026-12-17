@@ -1,11 +1,11 @@
-import { sweetline } from "@qiplat/sweetline";
-import { ResourceUtils } from "./ResourceUtils";
-import { HighlightTheme } from "./HighlightTheme";
+import { sweetline } from '@qiplat/sweetline';
+import { ResourceUtils } from './ResourceUtils';
+import { HighlightTheme } from './HighlightTheme';
 
-const TAG = "SampleHighlight";
-const SYNTAX_RAWFILE_DIR = "syntaxes";
-const EXAMPLE_RAWFILE_DIR = "examples";
-const SYNTAX_SAMPLE_FILE = "json-sweetline.json";
+const TAG = 'SampleHighlight';
+const SYNTAX_RAWFILE_DIR = 'syntaxes';
+const EXAMPLE_RAWFILE_DIR = 'examples';
+const SYNTAX_SAMPLE_FILE = 'json-sweetline.json';
 
 interface SpanItem {
   text: string;
@@ -19,12 +19,12 @@ interface BracketRenderToken {
 }
 
 const EXCLUDED_COMMON_SYNTAX_FILES: string[] = [
-  "yaml(non zero width).json",
+  'yaml(non zero width).json',
 ];
 
 function isCommonSyntaxFile(fileName: string): boolean {
-  return fileName.endsWith(".json")
-    && !fileName.endsWith("-inlineStyle.json")
+  return fileName.endsWith('.json')
+    && !fileName.endsWith('-inlineStyle.json')
     && !EXCLUDED_COMMON_SYNTAX_FILES.includes(fileName);
 }
 
@@ -35,8 +35,7 @@ function rawfilePath(directory: string, fileName: string): string {
 @Entry
 @Component
 struct Index {
-  private commonEngine: sweetline.HighlightEngine =
-    new sweetline.HighlightEngine(new sweetline.HighlightConfig(true, false));
+  private commonEngine: sweetline.Engine = new sweetline.Engine();
   private documentAnalyzer: sweetline.DocumentAnalyzer | null = null;
   private readonly bracketPalette: number[] = [
     0xFF7DD3FC,
@@ -62,18 +61,24 @@ struct Index {
     if (this.hasPreparedSyntaxes || this.isPreparingSyntaxes) {
       return;
     }
-    this.registerStyleNames(this.commonEngine);
-    this.commonEngine.defineMacro("OHOS");
+    this.registerStyles(this.commonEngine);
+    this.commonEngine.defineMacro('OHOS');
     this.isPreparingSyntaxes = true;
     this.analyzeTime = 'Compiling demo syntaxes...';
     void this.prepareDemoSyntaxes();
   }
 
+  aboutToDisappear(): void {
+    if (this.documentAnalyzer !== null) {
+      this.documentAnalyzer.close();
+      this.documentAnalyzer = null;
+    }
+    this.commonEngine.close();
+  }
+
   build() {
     Column() {
-      // Top toolbar
       Row() {
-        // Theme name
         Text(this.currentTheme.name)
           .fontSize(12)
           .fontColor(this.argbToColor(this.currentTheme.textColor))
@@ -83,8 +88,7 @@ struct Index {
             this.showThemeDialog();
           })
 
-        // File selector
-        Select(this.exampleFiles.map((file, index) => {
+        Select(this.exampleFiles.map((file: string) => {
           return { value: file } as SelectOption;
         }))
           .selected(this.selectedFileIndex)
@@ -104,15 +108,14 @@ struct Index {
       .padding({ left: 8, right: 8 })
       .justifyContent(FlexAlign.SpaceBetween)
 
-      // Code highlight display area
       Scroll() {
         Text() {
-          ForEach(this.highlightSpans, (item: SpanItem, index: number) => {
+          ForEach(this.highlightSpans, (item: SpanItem) => {
             Span(item.text)
               .fontColor(this.argbToColor(item.color))
               .fontSize(12)
               .fontFamily('monospace')
-          }, (item: SpanItem, index: number) => `${this.renderVersion}_${index}`)
+          }, (_item: SpanItem, index: number) => `${this.renderVersion}_${index}`)
         }
         .width('100%')
         .padding(8)
@@ -122,7 +125,6 @@ struct Index {
       .scrollBar(BarState.Auto)
       .edgeEffect(EdgeEffect.Spring)
 
-      // Bottom status bar
       Row() {
         Text(this.analyzeTime)
           .fontSize(11)
@@ -140,11 +142,11 @@ struct Index {
   }
 
   /**
-   * Show theme selection dialog
+   * Show theme selection action sheet.
    */
   private showThemeDialog(): void {
-    let sheets: Array<SheetInfo> = this.themes.map((theme, index) => {
-      let info: SheetInfo = {
+    const sheets: Array<SheetInfo> = this.themes.map((theme: HighlightTheme, index: number) => {
+      const info: SheetInfo = {
         title: theme.name,
         action: () => {
           this.currentThemeIndex = index;
@@ -163,29 +165,29 @@ struct Index {
     });
   }
 
-  private registerStyleNames(engine: sweetline.HighlightEngine): void {
-    engine.registerStyleName("keyword", 1);
-    engine.registerStyleName("string", 2);
-    engine.registerStyleName("number", 3);
-    engine.registerStyleName("comment", 4);
-    engine.registerStyleName("class", 5);
-    engine.registerStyleName("method", 6);
-    engine.registerStyleName("variable", 7);
-    engine.registerStyleName("punctuation", 8);
-    engine.registerStyleName("annotation", 9);
-    engine.registerStyleName("preprocessor", 10);
-    engine.registerStyleName("macro", 11);
-    engine.registerStyleName("lifetime", 12);
-    engine.registerStyleName("selector", 13);
-    engine.registerStyleName("builtin", 14);
-    engine.registerStyleName("url", 15);
-    engine.registerStyleName("property", 16);
+  private registerStyles(engine: sweetline.Engine): void {
+    engine.registerStyle('keyword', HighlightTheme.STYLE_KEYWORD);
+    engine.registerStyle('string', HighlightTheme.STYLE_STRING);
+    engine.registerStyle('number', HighlightTheme.STYLE_NUMBER);
+    engine.registerStyle('comment', HighlightTheme.STYLE_COMMENT);
+    engine.registerStyle('class', HighlightTheme.STYLE_CLASS);
+    engine.registerStyle('method', HighlightTheme.STYLE_METHOD);
+    engine.registerStyle('variable', HighlightTheme.STYLE_VARIABLE);
+    engine.registerStyle('punctuation', HighlightTheme.STYLE_PUNCTUATION);
+    engine.registerStyle('annotation', HighlightTheme.STYLE_ANNOTATION);
+    engine.registerStyle('preprocessor', HighlightTheme.STYLE_PREPROCESSOR);
+    engine.registerStyle('macro', HighlightTheme.STYLE_MACRO);
+    engine.registerStyle('lifetime', HighlightTheme.STYLE_LIFETIME);
+    engine.registerStyle('selector', HighlightTheme.STYLE_SELECTOR);
+    engine.registerStyle('builtin', HighlightTheme.STYLE_BUILTIN);
+    engine.registerStyle('url', HighlightTheme.STYLE_URL);
+    engine.registerStyle('property', HighlightTheme.STYLE_PROPERTY);
   }
 
   private async prepareDemoSyntaxes(): Promise<void> {
     try {
       const context = this.getUIContext().getHostContext();
-      if (context == undefined) {
+      if (context === undefined) {
         this.analyzeTime = 'Failed to access demo resources';
         return;
       }
@@ -215,21 +217,22 @@ struct Index {
   }
 
   private async precompileCommonSyntaxes(context: Context | undefined, syntaxFiles: string[]): Promise<number> {
-    let syntaxJsonMap: Map<string, string> = new Map();
+    const syntaxJsonMap: Map<string, string> = new Map();
     for (const syntaxFile of syntaxFiles) {
-      syntaxJsonMap.set(syntaxFile, await ResourceUtils.readRawTextFile(context, rawfilePath(SYNTAX_RAWFILE_DIR, syntaxFile)));
+      const content = await ResourceUtils.readRawTextFile(context, rawfilePath(SYNTAX_RAWFILE_DIR, syntaxFile));
+      syntaxJsonMap.set(syntaxFile, content);
     }
 
     let pending: string[] = syntaxFiles.slice();
     let compiledCount = 0;
     while (pending.length > 0) {
-      let nextPending: string[] = [];
+      const nextPending: string[] = [];
       let madeProgress = false;
 
       for (const syntaxFile of pending) {
         try {
           const syntaxJson = syntaxJsonMap.get(syntaxFile);
-          this.commonEngine.compileSyntaxFromJson(syntaxJson !== undefined ? syntaxJson : '');
+          this.commonEngine.compileJson(syntaxJson !== undefined ? syntaxJson : '');
           compiledCount++;
           madeProgress = true;
         } catch (error) {
@@ -258,18 +261,18 @@ struct Index {
   }
 
   /**
-   * Load example file list
+   * Load example file list from rawfile resources.
    */
   private loadExampleFiles(exampleFileList?: string[], syntaxFileList?: string[]): void {
     try {
-      let files: string[] = [];
+      const files: string[] = [];
       let exampleFiles: string[] = [];
       let syntaxFiles: string[] = [];
       if (exampleFileList !== undefined) {
         exampleFiles = exampleFileList;
       } else {
         const context = this.getUIContext().getHostContext();
-        if (context != undefined) {
+        if (context !== undefined) {
           exampleFiles = ResourceUtils.listRawFileNames(context, EXAMPLE_RAWFILE_DIR);
         }
       }
@@ -277,7 +280,7 @@ struct Index {
         syntaxFiles = syntaxFileList;
       } else {
         const context = this.getUIContext().getHostContext();
-        if (context != undefined) {
+        if (context !== undefined) {
           syntaxFiles = ResourceUtils.listRawFileNames(context, SYNTAX_RAWFILE_DIR);
         }
       }
@@ -306,7 +309,7 @@ struct Index {
   }
 
   /**
-   * Re-highlight the currently selected file
+   * Re-highlight the currently selected file after a theme switch.
    */
   private reHighlightCurrentFile(): void {
     if (this.selectedFileIndex >= 0 && this.selectedFileIndex < this.exampleFiles.length) {
@@ -315,7 +318,7 @@ struct Index {
   }
 
   /**
-   * Highlight the specified file
+   * Trigger highlighting for the given demo file.
    */
   private highlightFile(testFileName: string): void {
     if (!this.hasPreparedSyntaxes) {
@@ -325,19 +328,25 @@ struct Index {
   }
 
   /**
-   * Perform highlight analysis
+   * Perform syntax highlighting and bracket pair analysis for a demo file.
    */
   private async highlight(testFileName: string): Promise<void> {
     try {
       const context = this.getUIContext().getHostContext();
       const testCode = await ResourceUtils.readRawTextFile(context, this.resolveDemoSampleRawfilePath(testFileName));
-      const document = new sweetline.Document(testFileName, testCode);
 
-      let loadStart = Date.now();
-      this.documentAnalyzer = this.commonEngine.loadDocument(document);
-      let loadTime = Date.now() - loadStart;
-      console.info(TAG, `====loadDocument: ${loadTime}ms`);
-      if (this.documentAnalyzer == null) {
+      if (this.documentAnalyzer !== null) {
+        this.documentAnalyzer.close();
+        this.documentAnalyzer = null;
+      }
+
+      const document = new sweetline.Document(testFileName, testCode);
+      const loadStart = Date.now();
+      this.documentAnalyzer = this.commonEngine.createDocumentAnalyzer(document);
+      document.close();
+      const loadTime = Date.now() - loadStart;
+      console.info(TAG, `createDocumentAnalyzer: ${loadTime}ms`);
+      if (this.documentAnalyzer === null) {
         this.analyzeTime = this.syntaxWarmupSummary.length > 0
           ? `${this.syntaxWarmupSummary} | No matching syntax for ${testFileName}`
           : `No matching syntax for ${testFileName}`;
@@ -346,43 +355,30 @@ struct Index {
         return;
       }
 
-      let analyzeStart = Date.now();
-      const highlight = this.documentAnalyzer.analyze();
-      const brackets = this.documentAnalyzer.analyzeBracketPairs();
-      let analyzeElapsed = Date.now() - analyzeStart;
-      console.info(TAG, `====analyze: ${analyzeElapsed}ms`);
+      const analyzeStart = Date.now();
+      const highlight = this.documentAnalyzer.analyze(sweetline.ColumnUnit.UTF16_CODE_UNITS);
+      const brackets = this.documentAnalyzer.analyzeBracketPairs(sweetline.ColumnUnit.UTF16_CODE_UNITS);
+      const analyzeElapsed = Date.now() - analyzeStart;
+      console.info(TAG, `analyze: ${analyzeElapsed}ms`);
       this.analyzeTime = this.syntaxWarmupSummary.length > 0
         ? `${this.syntaxWarmupSummary} | Load: ${loadTime}ms | Analyze: ${analyzeElapsed}ms`
         : `Load: ${loadTime}ms | Analyze: ${analyzeElapsed}ms`;
 
-      if (highlight) {
-        this.buildSpanItems(testCode, highlight, brackets);
-      }
+      this.buildSpanItems(testCode, highlight, brackets);
     } catch (e) {
       console.error(TAG, `Highlight analysis error: ${e}`);
     }
   }
 
   /**
-   * Build highlight results into SpanItem array for rendering
+   * Build flat HighlightResult and BracketResult into SpanItem array for rendering.
    */
-  private buildSpanItems(fullText: string,
-                         highlight: sweetline.DocumentHighlight,
-                         brackets: sweetline.BracketPairResult | null): void {
-    let items: SpanItem[] = [];
-    const lines = fullText.split('\n');
+  private buildSpanItems(fullText: string, highlight: sweetline.HighlightResult,
+                         brackets: sweetline.BracketResult | null): void {
+    const items: SpanItem[] = [];
+    const lines = fullText.split(/\r\n|\r|\n/);
 
-    // Build mapping by actual line numbers, highlight.lines excludes lines without tokens
-    let lineHighlightMap = new Map<number, sweetline.LineHighlight>();
-    for (let i = 0; i < highlight.lines.length; i++) {
-      const lh = highlight.lines[i];
-      if (lh.spans.length > 0) {
-        const actualLine = lh.spans[0].range.start.line;
-        lineHighlightMap.set(actualLine, lh);
-      }
-    }
-
-    let lineBracketMap = new Map<number, sweetline.LineBracketPairs>();
+    const lineBracketMap = new Map<number, sweetline.LineBrackets>();
     if (brackets !== null) {
       for (let i = 0; i < brackets.lines.length; i++) {
         lineBracketMap.set(brackets.startLine + i, brackets.lines[i]);
@@ -397,38 +393,42 @@ struct Index {
         items.push({ text: '\n', color: this.currentTheme.textColor });
       }
 
-      const lineHighlight = lineHighlightMap.get(lineNum);
-      if (!lineHighlight) {
-        // No highlight token for this line, use default color
+      const relLine = lineNum - highlight.startLine;
+      const lineEntry = (relLine >= 0 && relLine < highlight.lines.length)
+        ? highlight.lines[relLine]
+        : null;
+      if (lineEntry === null || lineEntry.tokenCount <= 0) {
         if (lineText.length > 0) {
-          this.pushTextWithBracketColors(items, lineText, 0, lineText.length,
-            this.currentTheme.textColor, lineBrackets);
+          this.pushTextWithBracketColors(
+            items, lineText, 0, lineText.length, this.currentTheme.textColor, lineBrackets);
         }
         continue;
       }
 
       let lastCol = 0;
-      for (let spanIdx = 0; spanIdx < lineHighlight.spans.length; spanIdx++) {
-        const span = lineHighlight.spans[spanIdx];
-        const startCol = span.range.start.column;
-        // Cross-line span: limit endCol to current line length
-        const endCol = span.range.start.line === span.range.end.line
-          ? Math.min(span.range.end.column, lineText.length)
-          : lineText.length;
+      const tokenStartIdx = lineEntry.tokenOffset;
+      const tokenEndIdx = Math.min(tokenStartIdx + lineEntry.tokenCount, highlight.tokens.length);
+      for (let t = tokenStartIdx; t < tokenEndIdx; t++) {
+        const token = highlight.tokens[t];
+        const startCol = this.clampColumn(token.start, lineText.length);
+        const endCol = this.clampColumn(token.start + token.length, lineText.length);
 
         if (startCol > lastCol) {
-          this.pushTextWithBracketColors(items, lineText, lastCol, startCol,
-            this.currentTheme.textColor, lineBrackets);
+          this.pushTextWithBracketColors(
+            items, lineText, lastCol, startCol, this.currentTheme.textColor, lineBrackets);
         }
-
-        this.pushTextWithBracketColors(items, lineText, startCol, endCol,
-          this.currentTheme.getColor(span.styleId), lineBrackets);
-        lastCol = endCol;
+        if (endCol > startCol) {
+          const color = token.styleId > 0
+            ? this.currentTheme.getColor(token.styleId)
+            : this.currentTheme.textColor;
+          this.pushTextWithBracketColors(items, lineText, startCol, endCol, color, lineBrackets);
+          lastCol = Math.max(lastCol, endCol);
+        }
       }
 
       if (lastCol < lineText.length) {
-        this.pushTextWithBracketColors(items, lineText, lastCol, lineText.length,
-          this.currentTheme.textColor, lineBrackets);
+        this.pushTextWithBracketColors(
+          items, lineText, lastCol, lineText.length, this.currentTheme.textColor, lineBrackets);
       }
     }
 
@@ -436,12 +436,8 @@ struct Index {
     this.highlightSpans = items;
   }
 
-  private pushTextWithBracketColors(items: SpanItem[],
-                                    lineText: string,
-                                    startCol: number,
-                                    endCol: number,
-                                    baseColor: number,
-                                    lineBrackets?: sweetline.LineBracketPairs): void {
+  private pushTextWithBracketColors(items: SpanItem[], lineText: string, startCol: number, endCol: number,
+                                    baseColor: number, lineBrackets?: sweetline.LineBrackets): void {
     const start = this.clampColumn(startCol, lineText.length);
     const end = this.clampColumn(endCol, lineText.length);
     if (end <= start) {
@@ -467,11 +463,9 @@ struct Index {
     }
   }
 
-  private collectBracketTokens(lineText: string,
-                               startCol: number,
-                               endCol: number,
-                               lineBrackets?: sweetline.LineBracketPairs): BracketRenderToken[] {
-    let tokens: BracketRenderToken[] = [];
+  private collectBracketTokens(lineText: string, startCol: number, endCol: number,
+                               lineBrackets?: sweetline.LineBrackets): BracketRenderToken[] {
+    const tokens: BracketRenderToken[] = [];
     if (lineBrackets === undefined || lineBrackets.tokens.length === 0) {
       return tokens;
     }
@@ -497,11 +491,11 @@ struct Index {
   }
 
   private bracketColor(token: sweetline.BracketToken): number {
-    if (token.matchState === sweetline.BracketMatchState.UNMATCHED) {
+    if (token.state === sweetline.BracketMatchState.UNMATCHED) {
       return 0xFFFF6B6B;
     }
     const color = this.bracketPalette[Math.abs(token.depth) % this.bracketPalette.length];
-    if (token.matchState === sweetline.BracketMatchState.UNKNOWN) {
+    if (token.state === sweetline.BracketMatchState.UNKNOWN) {
       return (color & 0x00FFFFFF) | 0xAA000000;
     }
     return color;
@@ -510,8 +504,9 @@ struct Index {
   private clampColumn(value: number, maxValue: number): number {
     return Math.max(0, Math.min(value, maxValue));
   }
+
   /**
-   * Convert ARGB integer color value to ArkTS Color
+   * Convert ARGB integer color value to an ArkTS rgba string.
    */
   private argbToColor(argb: number): string {
     const a = (argb >>> 24) & 0xFF;

@@ -1,21 +1,36 @@
 package com.qiplat.sweetline;
 
+import java.util.Collections;
+import java.util.List;
+
 /**
- * Single line syntax highlight analysis result
+ * Result of analyzing a single line via {@link Engine#analyzeLine}.
  */
-public class LineAnalyzeResult {
-    /**
-     * Highlight sequence of the current line
-     */
-    public LineHighlight highlight;
+public final class LineAnalyzeResult {
+    /** Lexical state ID at the end of the line. */
+    public final int endState;
+    /** Whether highlighting on this line was truncated by {@link AnalyzerConfig#maxLineBytes}. */
+    public final boolean isTruncated;
+    /** Unmodifiable list of tokens emitted for the line. */
+    public final List<Token> tokens;
 
     /**
-     * End state after line analysis
+     * Construct a single-line analysis result.
+     *
+     * @param endState Ending lexical state ID.
+     * @param isTruncated Whether the line was truncated.
+     * @param tokens Tokens produced for the line.
      */
-    public int endState;
+    public LineAnalyzeResult(int endState, boolean isTruncated, List<Token> tokens) {
+        this.endState = endState;
+        this.isTruncated = isTruncated;
+        this.tokens = tokens != null ? Collections.unmodifiableList(tokens) : Collections.<Token>emptyList();
+    }
 
     /**
-     * Total character count analyzed in the current line, excluding line ending
+     * @return Empty single-line analysis result.
      */
-    public int charCount;
+    public static LineAnalyzeResult empty() {
+        return new LineAnalyzeResult(0, false, Collections.<Token>emptyList());
+    }
 }

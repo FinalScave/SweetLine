@@ -5,396 +5,452 @@ import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.CharacterStyle;
 
-import com.qiplat.sweetline.DocumentHighlight;
-import com.qiplat.sweetline.DocumentHighlightSlice;
-import com.qiplat.sweetline.BracketPairResult;
+import com.qiplat.sweetline.AdvanceResult;
+import com.qiplat.sweetline.AdvanceStatus;
+import com.qiplat.sweetline.BracketKind;
+import com.qiplat.sweetline.BracketMatch;
+import com.qiplat.sweetline.BracketMatchState;
+import com.qiplat.sweetline.BracketResult;
 import com.qiplat.sweetline.BracketToken;
+import com.qiplat.sweetline.BranchPoint;
+import com.qiplat.sweetline.ColumnUnit;
+import com.qiplat.sweetline.EditResult;
+import com.qiplat.sweetline.HighlightResult;
 import com.qiplat.sweetline.IndentGuideLine;
 import com.qiplat.sweetline.IndentGuideResult;
-import com.qiplat.sweetline.InlineStyle;
 import com.qiplat.sweetline.LineAnalyzeResult;
-import com.qiplat.sweetline.LineBracketPairs;
+import com.qiplat.sweetline.LineBrackets;
+import com.qiplat.sweetline.LineEdit;
+import com.qiplat.sweetline.LineEntry;
 import com.qiplat.sweetline.LineScopeState;
-import com.qiplat.sweetline.LineHighlight;
+import com.qiplat.sweetline.Position;
+import com.qiplat.sweetline.Range;
+import com.qiplat.sweetline.ScopeState;
 import com.qiplat.sweetline.SpannableStyleFactory;
-import com.qiplat.sweetline.TextLineInfo;
-import com.qiplat.sweetline.TextPosition;
-import com.qiplat.sweetline.TextRange;
-import com.qiplat.sweetline.TokenSpan;
+import com.qiplat.sweetline.Style;
+import com.qiplat.sweetline.StylePalette;
+import com.qiplat.sweetline.Token;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Serialization and deserialization utilities for flat JNI {@code int[]} buffers and UTF-16 {@link Spannable} rendering.
+ */
 public final class NativeBufferPack {
-    public static long packTextPosition(TextPosition position) {
-        return ((long) position.line << 32) | (position.column & 0XFFFFFFFFL);
+    private NativeBufferPack() {
     }
 
-    public static TextPosition unpackTextPosition(long bits) {
-        int line = (int) (bits >> 32);
-        int column = (int) (bits & 0XFFFFFFFFL);
-        return new TextPosition(line, column);
-    }
-
-    public static int[] packTextLineInfo(TextLineInfo info) {
-        int[] arr = new int[3];
-        arr[0] = info.line;
-        arr[1] = info.startState;
-        arr[2] = info.startCharOffset;
-        return arr;
-    }
-
-    public static void unpackInlineStyleTags(int tags, InlineStyle inlineStyle) {
-        if ((tags & InlineStyle.STYLE_BOLD) != 0) {
-            inlineStyle.isBold = true;
+    /**
+     * Pack a list of {@link LineEdit} records into a flat {@code int[]} of triples
+     * {@code [startLine, oldEndLine, newEndLine, ...]}.
+     *
+     * @param edits List of line edits.
+     * @return Flat packed array (empty array if {@code edits} is null or empty).
+     */
+    public static int[] packLineEdits(List<LineEdit> edits) {
+        if (edits == null || edits.isEmpty()) {
+            return new int[0];
         }
-        if ((tags & InlineStyle.STYLE_ITALIC) != 0) {
-            inlineStyle.isItalic = true;
+        int[] packed = new int[edits.size() * 3];
+        for (int i = 0; i < edits.size(); i++) {
+            LineEdit edit = edits.get(i);
+            int base = i * 3;
+            packed[base] = edit.startLine;
+            packed[base + 1] = edit.oldEndLine;
+            packed[base + 2] = edit.newEndLine;
         }
-        if ((tags & InlineStyle.STYLE_STRIKE_THROUGH) != 0) {
-            inlineStyle.isStrikethrough = true;
-        }
+        return packed;
     }
 
-    public static DocumentHighlight readDocumentHighlight(int[] buffer) {
-        DocumentHighlight highlight = new DocumentHighlight();
+    /**
+     * Unpack a {@link LineEdit} from {@code int[3]}.
+     *
+     * @param buffer Flat {@code int[]} {@code [startLine, oldEndLine, newEndLine]}.
+     * @return Unpacked {@link LineEdit}.
+     */
+    public static LineEdit readLineEdit(int[] buffer) {
         if (buffer == null || buffer.length < 3) {
-            return highlight;
+            return new LineEdit(0, 0, 0);
         }
-        int flags = buffer[0];
-        int stride = Math.max(buffer[1], 0);
-        int lineCount = Math.max(buffer[2], 0);
-        boolean hasStartIndex = flagsHasStartIndex(flags);
-        boolean isInlineStyle = flagsUsesInlineStyle(flags);
-        if (!isValidSpanStride(stride, hasStartIndex, isInlineStyle)) {
-            return highlight;
-        }
-        int index = 3;
-        int spanFieldCount = spanFieldCount(stride);
-        for (int line = 0; line < lineCount && index < buffer.length; line++) {
-            LineHighlight lineHighlight = new LineHighlight();
-            highlight.lines.add(lineHighlight);
-            int spanCount = Math.max(buffer[index++], 0);
-            for (int i = 0; i < spanCount; i++) {
-                if (index + spanFieldCount > buffer.length) {
-                    return highlight;
-                }
-                int startColumn = buffer[index++];
-                int length = buffer[index++];
-                int startIndex = hasStartIndex ? buffer[index++] : 0;
-                int endColumn = startColumn + length;
-                int endIndex = hasStartIndex ? startIndex + length : 0;
-
-                TextRange range = new TextRange(
-                        new TextPosition(line, startColumn, startIndex),
-                        new TextPosition(line, endColumn, endIndex)
-                );
-
-                if (isInlineStyle) {
-                    InlineStyle inlineStyle = new InlineStyle();
-                    inlineStyle.foreground = buffer[index++];
-                    inlineStyle.background = buffer[index++];
-                    unpackInlineStyleTags(buffer[index++], inlineStyle);
-                    lineHighlight.spans.add(new TokenSpan(range, inlineStyle));
-                } else {
-                    int styleId = buffer[index++];
-                    lineHighlight.spans.add(new TokenSpan(range, styleId));
-                }
-            }
-        }
-        return highlight;
+        return new LineEdit(buffer[0], buffer[1], buffer[2]);
     }
 
-    public static DocumentHighlightSlice readDocumentHighlightSlice(int[] buffer) {
-        DocumentHighlightSlice slice = new DocumentHighlightSlice();
-        if (buffer == null || buffer.length < 5) {
-            return slice;
+    /**
+     * Unpack a {@link HighlightResult} from its flat JNI {@code int[]} buffer.
+     *
+     * @param buffer Packed highlight buffer.
+     * @return Unpacked {@link HighlightResult}.
+     */
+    public static HighlightResult readHighlightResult(int[] buffer) {
+        if (buffer == null || buffer.length < 8) {
+            return HighlightResult.empty(ColumnUnit.UTF16_CODE_UNITS);
         }
-        int flags = buffer[0];
-        int stride = Math.max(buffer[1], 0);
-        slice.startLine = buffer[2];
-        slice.totalLineCount = buffer[3];
-        int lineCount = Math.max(buffer[4], 0);
-        boolean hasStartIndex = flagsHasStartIndex(flags);
-        boolean isInlineStyle = flagsUsesInlineStyle(flags);
-        if (!isValidSpanStride(stride, hasStartIndex, isInlineStyle)) {
-            return slice;
+        int startLine = buffer[0];
+        int totalLineCount = buffer[1];
+        int exactFrontierLine = buffer[2];
+        ColumnUnit columnUnit = ColumnUnit.fromValue(buffer[3]);
+        AdvanceStatus status = AdvanceStatus.fromValue(buffer[4]);
+        boolean isApproximate = buffer[5] != 0;
+        int lineCount = Math.max(0, buffer[6]);
+        int tokenCount = Math.max(0, buffer[7]);
+        long required = 8L + (long) lineCount * 4L + (long) tokenCount * 4L;
+        if (required > buffer.length) {
+            return HighlightResult.empty(columnUnit);
         }
-        int spanFieldCount = spanFieldCount(stride);
-        int index = 5;
+
+        int idx = 8;
+        LineEntry[] lines = new LineEntry[lineCount];
         for (int i = 0; i < lineCount; i++) {
-            slice.lines.add(new LineHighlight());
-            if (index >= buffer.length) {
+            lines[i] = new LineEntry(buffer[idx], buffer[idx + 1], buffer[idx + 2], buffer[idx + 3]);
+            idx += 4;
+        }
+        Token[] tokens = new Token[tokenCount];
+        for (int i = 0; i < tokenCount; i++) {
+            tokens[i] = new Token(buffer[idx], buffer[idx + 1], buffer[idx + 2], buffer[idx + 3]);
+            idx += 4;
+        }
+        return new HighlightResult(startLine, totalLineCount, exactFrontierLine, columnUnit,
+                status, isApproximate, lines, tokens);
+    }
+
+    /**
+     * Unpack a {@link LineAnalyzeResult} from its flat JNI {@code int[]} buffer.
+     *
+     * @param buffer Packed single-line buffer.
+     * @return Unpacked {@link LineAnalyzeResult}.
+     */
+    public static LineAnalyzeResult readLineAnalyzeResult(int[] buffer) {
+        if (buffer == null || buffer.length < 3) {
+            return LineAnalyzeResult.empty();
+        }
+        int endState = buffer[0];
+        boolean isTruncated = buffer[1] != 0;
+        int tokenCount = Math.max(0, buffer[2]);
+        if (3L + (long) tokenCount * 4L > buffer.length) {
+            return new LineAnalyzeResult(endState, isTruncated, Collections.<Token>emptyList());
+        }
+        List<Token> tokens = new ArrayList<>(tokenCount);
+        int idx = 3;
+        for (int i = 0; i < tokenCount; i++) {
+            tokens.add(new Token(buffer[idx], buffer[idx + 1], buffer[idx + 2], buffer[idx + 3]));
+            idx += 4;
+        }
+        return new LineAnalyzeResult(endState, isTruncated, tokens);
+    }
+
+    /**
+     * Unpack an {@link IndentGuideResult} from its flat JNI {@code int[]} buffer.
+     *
+     * @param buffer Packed indent guide buffer matching {@code c_sweetline.h} layout.
+     * @return Unpacked {@link IndentGuideResult}.
+     */
+    public static IndentGuideResult readIndentGuideResult(int[] buffer) {
+        if (buffer == null || buffer.length < 4) {
+            return IndentGuideResult.empty();
+        }
+        int guideCount = Math.max(0, buffer[0]);
+        int lineStateCount = Math.max(0, buffer[1]);
+        int startLine = buffer[2];
+        int totalLineCount = buffer[3];
+
+        int idx = 4;
+        List<IndentGuideLine> guides = new ArrayList<>(guideCount);
+        for (int i = 0; i < guideCount; i++) {
+            if (idx + 8 > buffer.length) {
                 break;
             }
-            int spanCount = Math.max(buffer[index++], 0);
-            int line = slice.startLine + i;
-            LineHighlight lineHighlight = slice.lines.get(i);
-            for (int s = 0; s < spanCount; s++) {
-                if (index + spanFieldCount > buffer.length) {
-                    return slice;
+            int column = buffer[idx++];
+            int gStartLine = buffer[idx++];
+            int gEndLine = buffer[idx++];
+            int nestingLevel = buffer[idx++];
+            int scopeRuleId = buffer[idx++];
+            boolean continuesBefore = buffer[idx++] != 0;
+            boolean continuesAfter = buffer[idx++] != 0;
+            int branchCount = Math.max(0, buffer[idx++]);
+            List<BranchPoint> branches = new ArrayList<>(branchCount);
+            for (int j = 0; j < branchCount; j++) {
+                if (idx + 2 > buffer.length) {
+                    break;
                 }
-                int startColumn = buffer[index++];
-                int length = buffer[index++];
-                int startIndex = hasStartIndex ? buffer[index++] : 0;
-                int endColumn = startColumn + length;
-                int endIndex = hasStartIndex ? startIndex + length : 0;
-
-                TextRange range = new TextRange(
-                        new TextPosition(line, startColumn, startIndex),
-                        new TextPosition(line, endColumn, endIndex)
-                );
-                if (isInlineStyle) {
-                    InlineStyle inlineStyle = new InlineStyle();
-                    inlineStyle.foreground = buffer[index++];
-                    inlineStyle.background = buffer[index++];
-                    unpackInlineStyleTags(buffer[index++], inlineStyle);
-                    lineHighlight.spans.add(new TokenSpan(range, inlineStyle));
-                } else {
-                    int styleId = buffer[index++];
-                    lineHighlight.spans.add(new TokenSpan(range, styleId));
-                }
+                branches.add(new BranchPoint(buffer[idx], buffer[idx + 1]));
+                idx += 2;
             }
+            guides.add(new IndentGuideLine(column, gStartLine, gEndLine, nestingLevel, scopeRuleId,
+                    continuesBefore, continuesAfter, branches));
         }
-        return slice;
+
+        List<LineScopeState> states = new ArrayList<>(lineStateCount);
+        for (int i = 0; i < lineStateCount; i++) {
+            if (idx + 4 > buffer.length) {
+                break;
+            }
+            int nestingLevel = buffer[idx++];
+            ScopeState scopeState = ScopeState.fromValue(buffer[idx++]);
+            int scopeColumn = buffer[idx++];
+            int indentLevel = buffer[idx++];
+            states.add(new LineScopeState(nestingLevel, scopeState, scopeColumn, indentLevel));
+        }
+        return new IndentGuideResult(startLine, totalLineCount, guides, states);
     }
 
-    public static Spannable readSpannable(String text, int[] buffer, SpannableStyleFactory styleFactory) {
-        SpannableString result = new SpannableString(text);
-        if (buffer == null || buffer.length < 3) {
-            return result;
+    /**
+     * Unpack a {@link BracketResult} from its flat JNI {@code int[]} buffer.
+     *
+     * @param buffer Packed bracket buffer matching {@code c_sweetline.h} layout.
+     * @return Unpacked {@link BracketResult}.
+     */
+    public static BracketResult readBracketResult(int[] buffer) {
+        if (buffer == null || buffer.length < 4) {
+            return BracketResult.empty();
         }
-        int flags = buffer[0];
-        int stride = Math.max(buffer[1], 0);
-        int lineCount = Math.max(buffer[2], 0);
-        boolean hasStartIndex = flagsHasStartIndex(flags);
-        if (!hasStartIndex) {
-            throw new IllegalStateException("Cannot readSpannable() without startIndex of TokenSpan");
-        }
-        boolean isInlineStyle = flagsUsesInlineStyle(flags);
-        if (!isValidSpanStride(stride, hasStartIndex, isInlineStyle)) {
-            return result;
-        }
-        int spanFieldCount = spanFieldCount(stride);
-        int index = 3;
-        for (int line = 0; line < lineCount && index < buffer.length; line++) {
-            int spanCount = Math.max(buffer[index++], 0);
-            for (int i = 0; i < spanCount; i++) {
-                if (index + spanFieldCount > buffer.length) {
-                    return result;
-                }
-                int column = buffer[index++];
-                int length = buffer[index++];
-                int startIndex = buffer[index++];
-                int endIndex = startIndex + length;
+        int startLine = buffer[0];
+        int totalLineCount = buffer[1];
+        int visibleLineCount = Math.max(0, buffer[2]);
+        int tokenStride = Math.max(8, buffer[3]);
 
-                CharacterStyle characterStyle;
-                if (isInlineStyle) {
-                    InlineStyle inlineStyle = new InlineStyle();
-                    inlineStyle.foreground = buffer[index++];
-                    inlineStyle.background = buffer[index++];
-                    unpackInlineStyleTags(buffer[index++], inlineStyle);
-                    characterStyle = styleFactory.createCharacterStyle(inlineStyle);
-                } else {
-                    int styleId = buffer[index++];
-                    characterStyle = styleFactory.createCharacterStyle(styleId);
+        int idx = 4;
+        List<LineBrackets> lines = new ArrayList<>(visibleLineCount);
+        for (int i = 0; i < visibleLineCount; i++) {
+            if (idx >= buffer.length) {
+                break;
+            }
+            int tokenCount = Math.max(0, buffer[idx++]);
+            int line = startLine + i;
+            List<BracketToken> tokens = new ArrayList<>(tokenCount);
+            for (int t = 0; t < tokenCount; t++) {
+                if (idx + tokenStride > buffer.length) {
+                    break;
                 }
+                int startCol = buffer[idx];
+                int endCol = buffer[idx + 1];
+                int depth = buffer[idx + 2];
+                BracketKind kind = BracketKind.fromValue(buffer[idx + 3]);
+                BracketMatchState state = BracketMatchState.fromValue(buffer[idx + 4]);
+                int partnerLine = buffer[idx + 5];
+                int partnerStartCol = buffer[idx + 6];
+                int partnerEndCol = buffer[idx + 7];
+                idx += tokenStride;
 
-                if (startIndex < 0 || endIndex < startIndex || endIndex > text.length()) {
+                Range range = new Range(line, startCol, line, endCol);
+                Range partnerRange = state == BracketMatchState.MATCHED
+                        ? new Range(partnerLine, partnerStartCol, partnerLine, partnerEndCol)
+                        : null;
+                tokens.add(new BracketToken(range, partnerRange, depth, kind, state));
+            }
+            lines.add(new LineBrackets(tokens));
+        }
+        return new BracketResult(startLine, totalLineCount, lines);
+    }
+
+    /**
+     * Unpack an {@link EditResult} from {@code int[4]}.
+     *
+     * @param buffer Packed edit result buffer.
+     * @return Unpacked {@link EditResult}.
+     */
+    public static EditResult readEditResult(int[] buffer) {
+        if (buffer == null || buffer.length < 4) {
+            return new EditResult(true, 0, 0, 0);
+        }
+        return new EditResult(buffer[0] != 0, buffer[1], buffer[2], buffer[3]);
+    }
+
+    /**
+     * Unpack an {@link AdvanceResult} from {@code int[6]}.
+     *
+     * @param buffer Packed advance result buffer.
+     * @return Unpacked {@link AdvanceResult}.
+     */
+    public static AdvanceResult readAdvanceResult(int[] buffer) {
+        if (buffer == null || buffer.length < 6) {
+            return new AdvanceResult(AdvanceStatus.COMPLETE, 0, 0, false, 0, 0);
+        }
+        return new AdvanceResult(AdvanceStatus.fromValue(buffer[0]), buffer[1], buffer[2],
+                buffer[3] != 0, buffer[4], buffer[5]);
+    }
+
+    /**
+     * Unpack a {@link BracketMatch} from {@code int[6]}, returning {@code null} if unmatched.
+     *
+     * @param buffer Packed match array or {@code null}.
+     * @return Unpacked {@link BracketMatch}, or {@code null}.
+     */
+    public static BracketMatch readBracketMatch(int[] buffer) {
+        if (buffer == null || buffer.length < 6) {
+            return null;
+        }
+        return new BracketMatch(buffer[0], buffer[1], buffer[2], buffer[3], buffer[4], buffer[5]);
+    }
+
+    /**
+     * Unpack a {@link StylePalette} from its packed {@code int[]} and optional name array.
+     *
+     * @param buffer Packed palette {@code [hasInlineStyles, count, (fg, bg, flags)*count]}.
+     * @param names Optional style names array indexed by style ID.
+     * @return Unpacked {@link StylePalette}, or {@code null} if {@code buffer} is null or malformed.
+     */
+    public static StylePalette readStylePalette(int[] buffer, String[] names) {
+        if (buffer == null || buffer.length < 2) {
+            return null;
+        }
+        boolean hasInlineStyles = buffer[0] != 0;
+        int count = Math.max(0, buffer[1]);
+        List<String> nameList = names != null ? Arrays.asList(names) : Collections.<String>emptyList();
+        List<Style> styleList;
+        if (hasInlineStyles && 2L + (long) count * 3L <= buffer.length) {
+            styleList = new ArrayList<>(count);
+            int idx = 2;
+            for (int i = 0; i < count; i++) {
+                styleList.add(new Style(buffer[idx], buffer[idx + 1], buffer[idx + 2]));
+                idx += 3;
+            }
+        } else {
+            styleList = Collections.emptyList();
+        }
+        return new StylePalette(nameList, styleList, hasInlineStyles);
+    }
+
+    /**
+     * Compute the UTF-16 starting character offset of every line in {@code text}, matching
+     * SweetLine {@code Document} line splitting semantics for LF, CRLF, and CR endings.
+     *
+     * @param text Source text.
+     * @return Array of starting UTF-16 offsets indexed by zero-based line number.
+     */
+    public static int[] computeLineOffsets(CharSequence text) {
+        if (text == null || text.length() == 0) {
+            return new int[0];
+        }
+        int len = text.length();
+        int lineCount = 1;
+        for (int i = 0; i < len; i++) {
+            char c = text.charAt(i);
+            if (c == '\r') {
+                if (i + 1 < len && text.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                lineCount++;
+            } else if (c == '\n') {
+                lineCount++;
+            }
+        }
+        int[] offsets = new int[lineCount];
+        offsets[0] = 0;
+        int line = 1;
+        for (int i = 0; i < len; i++) {
+            char c = text.charAt(i);
+            if (c == '\r') {
+                if (i + 1 < len && text.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                offsets[line++] = i + 1;
+            } else if (c == '\n') {
+                offsets[line++] = i + 1;
+            }
+        }
+        return offsets;
+    }
+
+    /**
+     * Convert a flat UTF-16 character index within {@code text} to a zero-based {@link Position}.
+     *
+     * @param text Source text.
+     * @param offset Zero-based UTF-16 character index.
+     * @return Zero-based {@link Position} in {@link ColumnUnit#UTF16_CODE_UNITS}.
+     */
+    public static Position offsetToPosition(CharSequence text, int offset) {
+        if (text == null || offset <= 0) {
+            return new Position(0, 0);
+        }
+        int clamped = Math.min(offset, text.length());
+        int line = 0;
+        int col = 0;
+        for (int i = 0; i < clamped; i++) {
+            char c = text.charAt(i);
+            if (c == '\r') {
+                if (i + 1 < clamped && text.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                line++;
+                col = 0;
+            } else if (c == '\n') {
+                line++;
+                col = 0;
+            } else {
+                col++;
+            }
+        }
+        return new Position(line, col);
+    }
+
+    /**
+     * Render a UTF-16 {@link HighlightResult} onto an Android {@link Spannable} using a style-ID factory.
+     *
+     * @param text Full document text.
+     * @param result Highlight result produced with {@link ColumnUnit#UTF16_CODE_UNITS}.
+     * @param styleFactory Factory creating Android {@link CharacterStyle} spans.
+     * @return Styled {@link Spannable}.
+     */
+    public static Spannable readSpannable(String text, HighlightResult result, SpannableStyleFactory styleFactory) {
+        return readSpannable(text, result, null, styleFactory);
+    }
+
+    /**
+     * Render a UTF-16 {@link HighlightResult} onto an Android {@link Spannable}, resolving inline
+     * styles from {@code palette} when {@link StylePalette#hasInlineStyles} is {@code true}.
+     *
+     * @param text Full document text.
+     * @param result Highlight result produced with {@link ColumnUnit#UTF16_CODE_UNITS}.
+     * @param palette Optional syntax {@link StylePalette} for inline-style resolution.
+     * @param styleFactory Factory creating Android {@link CharacterStyle} spans.
+     * @return Styled {@link Spannable}.
+     */
+    public static Spannable readSpannable(String text, HighlightResult result, StylePalette palette,
+                                          SpannableStyleFactory styleFactory) {
+        String safeText = text != null ? text : "";
+        SpannableString spannable = new SpannableString(safeText);
+        if (result == null || styleFactory == null || safeText.isEmpty() || result.lines.length == 0) {
+            return spannable;
+        }
+        int[] lineOffsets = computeLineOffsets(safeText);
+        int textLen = safeText.length();
+        boolean useInline = palette != null && palette.hasInlineStyles;
+
+        for (int i = 0; i < result.lines.length; i++) {
+            int docLine = result.startLine + i;
+            if (docLine < 0 || docLine >= lineOffsets.length) {
+                continue;
+            }
+            LineEntry entry = result.lines[i];
+            if (entry == null || entry.tokenCount <= 0) {
+                continue;
+            }
+            int lineStart = lineOffsets[docLine];
+            for (int t = 0; t < entry.tokenCount; t++) {
+                int tokenIdx = entry.tokenOffset + t;
+                if (tokenIdx < 0 || tokenIdx >= result.tokens.length) {
+                    break;
+                }
+                Token token = result.tokens[tokenIdx];
+                if (token == null || token.styleId == 0 || token.length <= 0) {
                     continue;
                 }
-                result.setSpan(characterStyle, startIndex, endIndex, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-        }
-        return result;
-    }
-
-    public static LineAnalyzeResult readLineAnalyzeResult(int[] buffer, int lineNumber) {
-        LineAnalyzeResult result = new LineAnalyzeResult();
-        if (buffer == null || buffer.length < 5) {
-            return result;
-        }
-        int flags = buffer[0];
-        int stride = buffer[1];
-        int spanCount = buffer[2];
-        result.endState = buffer[3];
-        result.charCount = buffer[4];
-        boolean hasStartIndex = flagsHasStartIndex(flags);
-        boolean isInlineStyle = flagsUsesInlineStyle(flags);
-        if (!isValidSpanStride(stride, hasStartIndex, isInlineStyle)) {
-            return result;
-        }
-        int spanFieldCount = spanFieldCount(stride);
-        LineHighlight lineHighlight = new LineHighlight();
-        int index = 5;
-        for (int i = 0; i < spanCount; i++) {
-            if (index + spanFieldCount > buffer.length) {
-                break;
-            }
-            int startColumn = buffer[index++];
-            int length = buffer[index++];
-            int startIndex = hasStartIndex ? buffer[index++] : 0;
-            int endColumn = startColumn + length;
-            int endIndex = hasStartIndex ? startIndex + length : 0;
-
-            TextRange range = new TextRange(
-                    new TextPosition(lineNumber, startColumn, startIndex),
-                    new TextPosition(lineNumber, endColumn, endIndex)
-            );
-
-            if (isInlineStyle) {
-                InlineStyle inlineStyle = new InlineStyle();
-                inlineStyle.foreground = buffer[index++];
-                inlineStyle.background = buffer[index++];
-                unpackInlineStyleTags(buffer[index++], inlineStyle);
-                lineHighlight.spans.add(new TokenSpan(range, inlineStyle));
-            } else {
-                int styleId = buffer[index++];
-                lineHighlight.spans.add(new TokenSpan(range, styleId));
-            }
-        }
-        result.highlight = lineHighlight;
-        return result;
-    }
-
-    public static IndentGuideResult readIndentGuideResult(int[] buffer) {
-        IndentGuideResult result = new IndentGuideResult();
-        if (buffer == null || buffer.length < 3) {
-            return result;
-        }
-        result.startLine = buffer[0];
-        int lineStateCount = Math.max(buffer[1], 0);
-        int guideCount = Math.max(buffer[2], 0);
-
-        int idx = 3;
-        for (int i = 0; i < guideCount; i++) {
-            IndentGuideLine guide = new IndentGuideLine();
-            guide.column = buffer[idx++];
-            guide.startLine = buffer[idx++];
-            guide.endLine = buffer[idx++];
-            int flags = buffer[idx++];
-            guide.continuesBefore = (flags & 1) != 0;
-            guide.continuesAfter = (flags & (1 << 1)) != 0;
-            int branchCount = Math.max(buffer[idx++], 0);
-            for (int j = 0; j < branchCount; j++) {
-                IndentGuideLine.BranchPoint bp = new IndentGuideLine.BranchPoint();
-                bp.line = buffer[idx++];
-                bp.column = buffer[idx++];
-                guide.branches.add(bp);
-            }
-            result.guideLines.add(guide);
-        }
-        for (int i = 0; i < lineStateCount; i++) {
-            LineScopeState state = new LineScopeState();
-            state.nestingLevel = buffer[idx++];
-            state.scopeState = buffer[idx++];
-            state.scopeColumn = buffer[idx++];
-            state.indentLevel = buffer[idx++];
-            result.lineStates.add(state);
-        }
-        return result;
-    }
-
-    public static BracketPairResult readBracketPairResult(int[] buffer) {
-        BracketPairResult result = new BracketPairResult();
-        if (buffer == null || buffer.length < 3) {
-            return result;
-        }
-        int flags = buffer[0];
-        int stride = Math.max(buffer[1], 0);
-        int lineCount = Math.max(buffer[2], 0);
-        boolean hasStartIndex = flagsHasStartIndex(flags);
-        if (!isValidBracketTokenStride(stride, hasStartIndex)) {
-            return result;
-        }
-        result.totalLineCount = lineCount;
-        readBracketLines(buffer, 3, 0, lineCount, hasStartIndex, result);
-        return result;
-    }
-
-    public static BracketPairResult readBracketPairResultSlice(int[] buffer) {
-        BracketPairResult result = new BracketPairResult();
-        if (buffer == null || buffer.length < 5) {
-            return result;
-        }
-        int flags = buffer[0];
-        int stride = Math.max(buffer[1], 0);
-        result.startLine = buffer[2];
-        result.totalLineCount = buffer[3];
-        int lineCount = Math.max(buffer[4], 0);
-        boolean hasStartIndex = flagsHasStartIndex(flags);
-        if (!isValidBracketTokenStride(stride, hasStartIndex)) {
-            return result;
-        }
-        readBracketLines(buffer, 5, result.startLine, lineCount, hasStartIndex, result);
-        return result;
-    }
-
-    private static boolean isValidSpanStride(int stride, boolean hasStartIndex, boolean isInlineStyle) {
-        int expected = 2 + (hasStartIndex ? 1 : 0) + (isInlineStyle ? 3 : 1);
-        return stride == expected;
-    }
-
-    private static void readBracketLines(
-            int[] buffer,
-            int startIndex,
-            int startLine,
-            int lineCount,
-            boolean hasStartIndex,
-            BracketPairResult result) {
-        int tokenFieldCount = 8 + (hasStartIndex ? 2 : 0);
-        int index = startIndex;
-        for (int i = 0; i < lineCount; i++) {
-            LineBracketPairs lineResult = new LineBracketPairs();
-            result.lines.add(lineResult);
-            if (index >= buffer.length) {
-                return;
-            }
-            int tokenCount = Math.max(buffer[index++], 0);
-            int line = startLine + i;
-            for (int token = 0; token < tokenCount; token++) {
-                if (index + tokenFieldCount > buffer.length) {
-                    return;
+                int spanStart = lineStart + token.start;
+                int spanEnd = spanStart + token.length;
+                if (spanStart < 0 || spanEnd <= spanStart || spanEnd > textLen) {
+                    continue;
                 }
-                int column = buffer[index++];
-                int length = buffer[index++];
-                int tokenStartIndex = hasStartIndex ? buffer[index++] : 0;
-                int depth = buffer[index++];
-                int kind = buffer[index++];
-                int matchState = buffer[index++];
-                int partnerLine = buffer[index++];
-                int partnerColumn = buffer[index++];
-                int partnerLength = buffer[index++];
-                int partnerStartIndex = hasStartIndex ? buffer[index++] : 0;
-
-                TextRange range = new TextRange(
-                        new TextPosition(line, column, tokenStartIndex),
-                        new TextPosition(line, column + length, hasStartIndex ? tokenStartIndex + length : 0)
-                );
-                TextRange partnerRange = null;
-                if (partnerLine >= 0 && partnerColumn >= 0 && partnerLength >= 0) {
-                    partnerRange = new TextRange(
-                            new TextPosition(partnerLine, partnerColumn, partnerStartIndex),
-                            new TextPosition(partnerLine, partnerColumn + partnerLength,
-                                    hasStartIndex ? partnerStartIndex + partnerLength : 0)
-                    );
+                CharacterStyle style = useInline
+                        ? styleFactory.createCharacterStyle(palette.style(token.styleId))
+                        : styleFactory.createCharacterStyle(token.styleId);
+                if (style != null) {
+                    spannable.setSpan(style, spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
-                lineResult.tokens.add(new BracketToken(range, depth, kind, matchState, partnerRange));
             }
         }
-    }
-
-    private static boolean isValidBracketTokenStride(int stride, boolean hasStartIndex) {
-        int expected = 8 + (hasStartIndex ? 2 : 0);
-        return stride == expected;
-    }
-
-    private static boolean flagsUsesInlineStyle(int flags) {
-        return (flags & (1 << 1)) != 0;
-    }
-
-    private static boolean flagsHasStartIndex(int flags) {
-        return (flags & 1) != 0;
-    }
-
-    private static int spanFieldCount(int stride) {
-        return stride;
+        return spannable;
     }
 }

@@ -9,6 +9,17 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "delimited": [
+    {
+      "name": "htmlComment",
+      "kind": "blockComment",
+      "start": "<!--",
+      "end": "-->",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -29,9 +40,7 @@
         "state": "template"
       },
       {
-        "pattern": "<!--",
-        "style": "comment",
-        "state": "htmlComment"
+        "useDelimited": "htmlComment"
       },
       {
         "pattern": "\\{\\/\\*[\\S\\s]*?\\*\\/\\}",
@@ -301,20 +310,6 @@
         "includes": ["quotedAttrContentRules"]
       }
     ],
-    "htmlComment": [
-      {
-        "pattern": "-->",
-        "style": "comment",
-        "state": "template"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
     "scriptJsContent": [
       {
         "pattern": "(</)${whiteSpace}*(script)${whiteSpace}*(>)",
@@ -363,6 +358,11 @@
       },
       {
         "importSyntax": "less"
+      }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
       }
     ]
   }

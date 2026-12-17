@@ -6,6 +6,35 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "delimited": [
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "singleString2",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -31,25 +60,11 @@
         "styles": [1, "punctuation", 2, "variable"]
       }
     ],
-    "singleQuotedStringRule": [
-      {
-        "pattern": "(')([^']*)(')",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "singleQuotedStringContent"]
-      }
-    ],
     "doubleQuotedStringRule": [
       {
         "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
         "styles": [1, "string", 3, "string"],
         "subStates": [2, "doubleQuotedStringContent"]
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "numberLiteralRule": [
@@ -133,18 +148,13 @@
         "style": "string"
       },
       {
-        "include": "singleQuotedStringRule"
-      },
-      {
-        "pattern": "'",
-        "style": "string",
-        "state": "singleQuoteString"
+        "useDelimited": ["singleString", "singleString2"]
       },
       {
         "include": "numberLiteralRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "<<-?'?(\\w+)'?",
@@ -184,19 +194,6 @@
         "include": "stringAnyCharRule"
       }
     ],
-    "singleQuoteString": [
-      {
-        "pattern": "'",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "include": "stringAnyCharRule"
-      }
-    ],
     "doubleQuotedStringContent": [
       {
         "includes": ["bracedVariableRule", "simpleVariableRule", "specialVariableRule"]
@@ -214,23 +211,6 @@
       },
       {
         "include": "stringAnyCharRule"
-      }
-    ],
-    "singleQuotedStringContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "include": "stringAnyCharRule"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ],
     "commandSubstitution": [
@@ -271,7 +251,10 @@
         "include": "doubleQuotedStringRule"
       },
       {
-        "includes": ["singleQuotedStringRule", "numberLiteralRule"]
+        "useDelimited": "singleString"
+      },
+      {
+        "include": "numberLiteralRule"
       },
       {
         "pattern": "\\|\\||&&|[|&;\\[\\]><!=+\\-*/%]",
@@ -299,7 +282,10 @@
         "include": "doubleQuotedStringRule"
       },
       {
-        "includes": ["singleQuotedStringRule", "numberLiteralRule"]
+        "useDelimited": "singleString"
+      },
+      {
+        "include": "numberLiteralRule"
       },
       {
         "pattern": "[|&;><]",
@@ -315,18 +301,26 @@
       {
         "includes": ["bracedVariableRule", "simpleVariableRule", "urlRule", "stringAnyCharRule"]
       }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
+      }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "#" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
-      { "kind": "string", "start": "'", "end": "'" },
       { "kind": "string", "start": "`", "end": "`", "escape": "\\" }
     ],
     "rules": [
       { "kind": "word", "start": "do", "end": "done" },
-      { "kind": "word", "start": "then", "end": "fi", "branches": ["elif","else"] },
+      {
+        "kind": "word",
+        "start": "then",
+        "end": "fi",
+        "branches": ["elif", "else"]
+      },
       { "kind": "word", "start": "case", "end": "esac" }
     ]
   },

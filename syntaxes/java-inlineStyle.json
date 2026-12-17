@@ -1,7 +1,6 @@
 {
   "name": "java",
   "fileSuffixes": [".java"],
-  "styles": [{"name": "keyword", "foreground": "#FF569CD6", "tags": ["bold", "italic"]}, {"name": "string", "foreground": "#FFBD63C5"}, {"name": "number", "foreground": "#FFE4FAD5"}, {"name": "comment", "foreground": "#FF60AE6F"}, {"name": "class", "foreground": "#FF4EC9B0"}, {"name": "method", "foreground": "#FF9CDCFE"}, {"name": "variable", "foreground": "#FF9B9BC8"}, {"name": "punctuation", "foreground": "#FFD69D85"}, {"name": "annotation", "foreground": "#FFFFFD9B"}, {"name": "builtin", "foreground": "#FFFFB86C"}, {"name": "url", "foreground": "#FF4FC1FF"}],
   "variables": {
     "identifierStart": "[\\p{Han}\\w_$]+",
     "identifierPart": "[\\p{Han}\\w_$0-9]*",
@@ -10,6 +9,121 @@
     "any": "[\\S\\s]",
     "primitiveType": "void|boolean|byte|char|short|int|long|float|double"
   },
+  "styles": [
+    {
+      "name": "keyword",
+      "foreground": "#FF569CD6",
+      "tags": ["bold", "italic"]
+    },
+    {
+      "name": "string",
+      "foreground": "#FFBD63C5"
+    },
+    {
+      "name": "number",
+      "foreground": "#FFE4FAD5"
+    },
+    {
+      "name": "comment",
+      "foreground": "#FF60AE6F"
+    },
+    {
+      "name": "class",
+      "foreground": "#FF4EC9B0"
+    },
+    {
+      "name": "method",
+      "foreground": "#FF9CDCFE"
+    },
+    {
+      "name": "variable",
+      "foreground": "#FF9B9BC8"
+    },
+    {
+      "name": "punctuation",
+      "foreground": "#FFD69D85"
+    },
+    {
+      "name": "annotation",
+      "foreground": "#FFFFFD9B"
+    },
+    {
+      "name": "builtin",
+      "foreground": "#FFFFB86C"
+    },
+    {
+      "name": "url",
+      "foreground": "#FF4FC1FF"
+    }
+  ],
+  "keywords": {
+    "keyword": [
+      "public", "private", "protected", "static", "final", "abstract",
+      "synchronized", "transient", "native", "volatile", "strictfp",
+      "sealed", "permits", "default",
+      "extends", "implements", "new", "this", "super", "instanceof", "throw", "throws", "switch",
+      "case", "if", "else", "for", "while", "do", "break", "continue", "return", "try", "catch",
+      "finally", "assert", "yield", "var"
+    ],
+    "primitiveKeyword": {
+      "style": "keyword",
+      "words": ["void", "boolean", "byte", "char", "short", "int", "long", "float", "double"]
+    },
+    "builtin": ["true", "false", "null"],
+    "classHeaderKeyword": {
+      "style": "keyword",
+      "words": ["extends", "implements", "permits"]
+    },
+    "genericTypeKeyword": {
+      "style": "keyword",
+      "words": ["extends", "super"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "tripleDoubleString",
+      "kind": "string",
+      "start": "\"\"\"",
+      "end": "\"\"\"",
+      "escape": "\\",
+      "multiLine": true,
+      "style": "string",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment"
+    }
+  ],
   "states": {
     "default": [
       {
@@ -45,16 +159,11 @@
         "styles": [1, "keyword", 2, "variable", 3, "punctuation"]
       },
       {
-        "pattern": "\\b(public|private|protected|static|final|abstract|synchronized|transient|native|volatile|strictfp|sealed|non-sealed|permits|default)\\b",
-        "styles": [1, "keyword"]
+        "pattern": "\\bnon-sealed\\b",
+        "style": "keyword"
       },
       {
-        "pattern": "\\b(extends|implements|new|this|super|instanceof|throw|throws|switch|case|if|else|for|while|do|break|continue|return|try|catch|finally|assert|yield|var)\\b",
-        "styles": [1, "keyword"]
-      },
-      {
-        "pattern": "\\b(true|false|null)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": ["keyword", "builtin"]
       },
       {
         "pattern": "(@${identifier})${whiteSpace}*(\\()",
@@ -99,8 +208,7 @@
         "styles": [1, "keyword", 2, "punctuation", 3, "variable", 4, "punctuation"]
       },
       {
-        "pattern": "\\b(${primitiveType})\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "primitiveKeyword"
       },
       {
         "pattern": "\\b(${identifier})${whiteSpace}*(<)([^()]*)(>)((?:\\[\\])*)${whiteSpace}+(${identifier})${whiteSpace}*(\\()",
@@ -129,17 +237,7 @@
         "styles": [1, "method", 2, "punctuation"]
       },
       {
-        "pattern": "\"\"\"",
-        "style": "string",
-        "state": "textBlock"
-      },
-      {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
-      },
-      {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
+        "useDelimited": ["tripleDoubleString", "doubleString", "singleString"]
       },
       {
         "pattern": "\\b0[xX][0-9a-fA-F_]+[lL]?\\b",
@@ -159,13 +257,7 @@
         "state": "docComment"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
-      },
-      {
-        "pattern": "//${any}*",
-        "style": "comment"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "->|::",
@@ -183,8 +275,7 @@
         "subStates": [2, "genericType"]
       },
       {
-        "pattern": "\\b(extends|implements|permits)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "classHeaderKeyword"
       },
       {
         "pattern": "(${identifier})${whiteSpace}*(<)([^()]*)(>)",
@@ -246,8 +337,7 @@
     ],
     "genericType": [
       {
-        "pattern": "\\b(extends|super)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "genericTypeKeyword"
       },
       {
         "pattern": "\\?",
@@ -290,16 +380,10 @@
         "styles": [1, "class", 2, "punctuation", 3, "variable"]
       },
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
+        "useDelimited": ["doubleString", "singleString"]
       },
       {
-        "pattern": "'(?:[^'\\\\]|\\\\.)*'",
-        "style": "string"
-      },
-      {
-        "pattern": "\\b(true|false|null)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "builtin"
       },
       {
         "pattern": "\\b(?:[0-9][0-9_]*\\.?[0-9_]*(?:[eE][+-]?[0-9_]+)?[fFdDlL]?)\\b",
@@ -316,21 +400,6 @@
       {
         "pattern": "[,{}\\[\\]]",
         "style": "punctuation"
-      }
-    ],
-    "textBlock": [
-      {
-        "pattern": "\"\"\"",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ],
     "docComment": [
@@ -375,29 +444,19 @@
         "pattern": "${any}",
         "style": "comment"
       }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
-      { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
       { "kind": "string", "start": "`", "end": "`", "multiLine": true }
     ],
     "rules": [
-      { "kind": "delimiter", "start": "{", "end": "}", "branches": ["case"] }
+      {
+        "kind": "delimiter",
+        "start": "{",
+        "end": "}",
+        "branches": ["case"]
+      }
     ]
   },
   "bracketRules": {

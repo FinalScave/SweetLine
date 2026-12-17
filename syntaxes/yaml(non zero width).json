@@ -6,6 +6,20 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": ["true", "false", "yes", "no", "on", "off", "null"]
+  },
+  "delimited": [
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    }
+  ],
   "states": {
     "default": [
       {
@@ -41,16 +55,14 @@
         "styles": [1, "punctuation"]
       },
       {
-        "pattern": "\\b(true|false|yes|no|on|off|null)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "keyword"
       },
       {
         "pattern": "~",
         "style": "keyword"
       },
       {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "'(?:[^']*(?:''[^']*)*)'",

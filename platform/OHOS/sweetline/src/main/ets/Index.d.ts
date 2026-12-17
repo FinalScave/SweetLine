@@ -1,43 +1,838 @@
 export declare namespace sweetline {
 
   /**
-   * Text position descriptor
+   * Column coordinate encoding used for tokens, brackets, and document edits.
    */
-  export class TextPosition {
+  export enum ColumnUnit {
     /**
-     * Line number (0-based)
+     * UTF-8 byte offset within the line.
      */
-    public line: number;
+    UTF8_BYTES = 0,
     /**
-     * Column number (0-based)
+     * Unicode scalar value (code point) offset within the line.
      */
-    public column: number;
+    UTF8_CODEPOINTS = 1,
     /**
-     * Character index in the full text (0-based)
+     * UTF-16 code unit offset within the line (matches ArkTS/JavaScript string indices).
      */
-    public index: number;
-
-    public constructor();
-    public constructor(line: number, column: number);
-    public constructor(line: number, column: number, index: number);
+    UTF16_CODE_UNITS = 2
   }
 
   /**
-   * Text range descriptor
+   * Completion status of a budgeted or cancellable incremental analysis call.
+   */
+  export enum AdvanceStatus {
+    /**
+     * Requested target was fully analyzed.
+     */
+    COMPLETE = 0,
+    /**
+     * Stopped early because the line, byte, or time budget was exhausted.
+     */
+    BUDGET_EXCEEDED = 1,
+    /**
+     * Stopped early because cancellation was requested.
+     */
+    CANCELLED = 2
+  }
+
+  /**
+   * Highlight accuracy mode when querying a viewport beyond the exact lexical frontier.
+   */
+  export enum HighlightMode {
+    /**
+     * Strictly advance the exact lexical frontier through the viewport end (subject to budget).
+     */
+    EXACT = 0,
+    /**
+     * Immediately approximate via local lookback if the exact frontier is behind.
+     */
+    APPROXIMATE = 1
+  }
+
+  /**
+   * Structural scope transition state of a line for indent guide analysis.
+   */
+  export enum ScopeState {
+    /**
+     * Line opens a scope block.
+     */
+    START = 0,
+    /**
+     * Line closes a scope block.
+     */
+    END = 1,
+    /**
+     * Regular content line inside the current scope depth.
+     */
+    CONTENT = 2
+  }
+
+  /**
+   * Direction of a bracket token.
+   */
+  export enum BracketKind {
+    /**
+     * Opening bracket marker (such as `(`, `[`, `{`).
+     */
+    OPEN = 0,
+    /**
+     * Closing bracket marker (such as `)`, `]`, `}`).
+     */
+    CLOSE = 1
+  }
+
+  /**
+   * Match resolution state of a bracket token.
+   */
+  export enum BracketMatchState {
+    /**
+     * Matching partner bracket was located and partnerRange is valid.
+     */
+    MATCHED = 0,
+    /**
+     * No matching partner exists anywhere in the document.
+     */
+    UNMATCHED = 1,
+    /**
+     * Search stopped before EOF due to budget or cancellation.
+     */
+    UNKNOWN = 2
+  }
+
+  /**
+   * Zero-based (line, column) position within a document.
+   */
+  export class Position {
+    /**
+     * Zero-based line index.
+     */
+    public line: number;
+    /**
+     * Zero-based column offset within the line in the requested ColumnUnit.
+     */
+    public column: number;
+
+    /**
+     * Construct a document position.
+     * @param line Zero-based line index.
+     * @param column Zero-based column offset.
+     */
+    public constructor(line?: number, column?: number);
+  }
+
+  /**
+   * Text range defined by start and end positions.
    */
   export class TextRange {
     /**
-     * Start position
+     * Inclusive start position.
      */
-    public start: TextPosition;
+    public start: Position;
     /**
-     * End position
+     * End position (exclusive for half-open ranges such as patches and tokens).
      */
-    public end: TextPosition;
+    public end: Position;
 
-    public constructor(start: TextPosition, end: TextPosition);
+    /**
+     * Construct a text range.
+     * @param start Start position.
+     * @param end End position.
+     */
+    public constructor(start?: Position, end?: Position);
+
+    /**
+     * Check whether a position falls within [start, end] (inclusive).
+     * @param pos Position to test.
+     * @returns True if pos lies within this range.
+     */
+    public contains(pos: Position): boolean;
   }
 
+  /**
+   * Zero-based line range `[startLine, startLine + lineCount)`.
+   */
+  export class LineRange {
+    /**
+     * Zero-based index of the first line.
+     */
+    public startLine: number;
+    /**
+     * Number of lines in the range.
+     */
+    public lineCount: number;
+
+    /**
+     * Construct a line range.
+     * @param startLine Zero-based starting line index.
+     * @param lineCount Number of lines in the range.
+     */
+    public constructor(startLine?: number, lineCount?: number);
+  }
+
+  /**
+   * Lightweight line-topology edit descriptor notified after host buffer mutation.
+   */
+  export class LineEdit {
+    /**
+     * Inclusive zero-based index of the first affected line.
+     */
+    public startLine: number;
+    /**
+     * Inclusive zero-based index of the last affected line before the edit.
+     */
+    public oldEndLine: number;
+    /**
+     * Inclusive zero-based index of the last affected line after the edit.
+     */
+    public newEndLine: number;
+
+    /**
+     * Construct a line edit descriptor.
+     * @param startLine First affected line index.
+     * @param oldEndLine Last affected line index before the edit.
+     * @param newEndLine Last affected line index after the edit.
+     */
+    public constructor(startLine?: number, oldEndLine?: number, newEndLine?: number);
+  }
+
+  /**
+   * Cooperative line, byte, and wall-clock time budget for incremental analysis.
+   */
+  export class Budget {
+    /**
+     * Maximum number of lines to process (0 means unlimited).
+     */
+    public maxLines: number;
+    /**
+     * Maximum number of UTF-8 bytes to process (0 means unlimited).
+     */
+    public maxBytes: number;
+    /**
+     * Maximum wall-clock duration in microseconds (0 means unlimited).
+     */
+    public maxMicroseconds: number;
+    /**
+     * Cooperative cancellation flag; true stops work immediately.
+     */
+    public cancelled: boolean;
+
+    /**
+     * Construct an incremental analysis budget.
+     * @param maxLines Maximum lines to process (0 = unlimited).
+     * @param maxBytes Maximum UTF-8 bytes to process (0 = unlimited).
+     * @param maxMicroseconds Maximum duration in microseconds (0 = unlimited).
+     * @param cancelled Whether execution is already cancelled.
+     */
+    public constructor(maxLines?: number, maxBytes?: number, maxMicroseconds?: number, cancelled?: boolean);
+  }
+
+  /**
+   * Runtime configuration for Analyzer and DocumentAnalyzer.
+   */
+  export class AnalyzerConfig {
+    /**
+     * Visual tab width in columns for indent guide calculations.
+     */
+    public tabSize: number;
+    /**
+     * Per-line safety truncation threshold in UTF-8 bytes (0 disables truncation).
+     */
+    public maxLineBytes: number;
+    /**
+     * Oniguruma per-match backtracking retry limit (0 uses library default).
+     */
+    public regexRetryLimit: number;
+    /**
+     * Number of preceding lines scanned when approximating unreached viewports.
+     */
+    public approximateLookback: number;
+    /**
+     * Enable structural indent guide analysis.
+     */
+    public enableIndentGuides: boolean;
+    /**
+     * Enable structural bracket pair analysis.
+     */
+    public enableBracketPairs: boolean;
+
+    /**
+     * Construct an analyzer configuration with default values.
+     * @param tabSize Visual tab width in columns (default 4).
+     * @param maxLineBytes Per-line byte truncation limit (default 16384).
+     * @param regexRetryLimit Oniguruma regex retry cap (default 100000).
+     * @param approximateLookback Lookback lines for approximate highlighting (default 64).
+     * @param enableIndentGuides Enable indent guide tracking (default true).
+     * @param enableBracketPairs Enable bracket pair tracking (default true).
+     */
+    public constructor(tabSize?: number, maxLineBytes?: number, regexRetryLimit?: number,
+                       approximateLookback?: number, enableIndentGuides?: boolean, enableBracketPairs?: boolean);
+  }
+
+  /**
+   * Static visual style definition (ARGB colors and font attribute bit flags).
+   */
+  export class Style {
+    /**
+     * Bold font bit flag for Style.flags.
+     */
+    public static readonly FLAG_BOLD: number;
+    /**
+     * Italic font bit flag for Style.flags.
+     */
+    public static readonly FLAG_ITALIC: number;
+    /**
+     * Strikethrough font bit flag for Style.flags.
+     */
+    public static readonly FLAG_STRIKETHROUGH: number;
+
+    /**
+     * Foreground color in 0xAARRGGBB format (0 means unspecified).
+     */
+    public foreground: number;
+    /**
+     * Background color in 0xAARRGGBB format (0 means unspecified).
+     */
+    public background: number;
+    /**
+     * Bitmask of FLAG_BOLD, FLAG_ITALIC, and FLAG_STRIKETHROUGH.
+     */
+    public flags: number;
+
+    /**
+     * Construct a style entry.
+     * @param foreground Foreground ARGB color.
+     * @param background Background ARGB color.
+     * @param flags Bitmask of style attribute flags.
+     */
+    public constructor(foreground?: number, background?: number, flags?: number);
+
+    /**
+     * Check whether the bold flag is set.
+     * @returns True if bold is enabled.
+     */
+    public isBold(): boolean;
+
+    /**
+     * Check whether the italic flag is set.
+     * @returns True if italic is enabled.
+     */
+    public isItalic(): boolean;
+
+    /**
+     * Check whether the strikethrough flag is set.
+     * @returns True if strikethrough is enabled.
+     */
+    public isStrikethrough(): boolean;
+  }
+
+  /**
+   * Static style table attached to a compiled syntax.
+   */
+  export class StylePalette {
+    /**
+     * Style names indexed by styleId (index 0 is always "default").
+     */
+    public names: Array<string>;
+    /**
+     * Inline style definitions indexed by styleId when hasInlineStyles is true.
+     */
+    public styles: Array<Style>;
+    /**
+     * True if the syntax was compiled with inline styles enabled.
+     */
+    public hasInlineStyles: boolean;
+
+    /**
+     * Construct a style palette.
+     * @param names Style names indexed by styleId.
+     * @param styles Inline style definitions indexed by styleId.
+     * @param hasInlineStyles Whether inline styles are populated.
+     */
+    public constructor(names?: Array<string>, styles?: Array<Style>, hasInlineStyles?: boolean);
+
+    /**
+     * Look up the registered style name for a style ID.
+     * @param styleId Numeric style ID emitted in Token.styleId.
+     * @returns Registered style name, or "default" if out of range.
+     */
+    public styleName(styleId: number): string;
+
+    /**
+     * Look up the inline Style definition for a style ID.
+     * @param styleId Numeric style ID emitted in Token.styleId.
+     * @returns Inline Style definition, or a zero-initialized Style if unavailable.
+     */
+    public style(styleId: number): Style;
+  }
+
+  /**
+   * Compact highlight token span within a single line.
+   */
+  export class Token {
+    /**
+     * Starting column offset within the line in the requested ColumnUnit.
+     */
+    public start: number;
+    /**
+     * Token length within the line in the requested ColumnUnit.
+     */
+    public length: number;
+    /**
+     * Numeric style ID (0 means unstyled; non-zero indexes into StylePalette or host theme).
+     */
+    public styleId: number;
+    /**
+     * Reserved token flags.
+     */
+    public flags: number;
+
+    /**
+     * Construct a highlight token.
+     * @param start Starting column offset within the line.
+     * @param length Token length within the line.
+     * @param styleId Numeric style ID.
+     * @param flags Reserved bit flags.
+     */
+    public constructor(start?: number, length?: number, styleId?: number, flags?: number);
+  }
+
+  /**
+   * Per-line index metadata stored inside HighlightResult.
+   */
+  export class LineEntry {
+    /**
+     * Bit flag indicating the line exceeded AnalyzerConfig.maxLineBytes and was truncated.
+     */
+    public static readonly FLAG_TRUNCATED: number;
+
+    /**
+     * Starting index into HighlightResult.tokens for this line.
+     */
+    public tokenOffset: number;
+    /**
+     * Number of contiguous tokens belonging to this line.
+     */
+    public tokenCount: number;
+    /**
+     * Interned lexical state/stack ID at the end of this line.
+     */
+    public endState: number;
+    /**
+     * Bitmask of line flags (such as FLAG_TRUNCATED).
+     */
+    public flags: number;
+
+    /**
+     * Construct a per-line entry descriptor.
+     * @param tokenOffset Starting index in HighlightResult.tokens.
+     * @param tokenCount Number of tokens on this line.
+     * @param endState Lexical end-state ID.
+     * @param flags Bitmask of line flags.
+     */
+    public constructor(tokenOffset?: number, tokenCount?: number, endState?: number, flags?: number);
+
+    /**
+     * Check whether highlighting on this line was truncated by maxLineBytes.
+     * @returns True if truncated.
+     */
+    public isTruncated(): boolean;
+  }
+
+  /**
+   * Flat highlight result containing per-line slice descriptors and contiguous tokens.
+   */
+  export class HighlightResult {
+    /**
+     * Zero-based starting line index represented by lines[0].
+     */
+    public startLine: number;
+    /**
+     * Total line count of the document at query time.
+     */
+    public totalLineCount: number;
+    /**
+     * Exact lexical state frontier (exclusive) at query completion.
+     */
+    public exactFrontierLine: number;
+    /**
+     * Column encoding used by all tokens in this result.
+     */
+    public columnUnit: ColumnUnit;
+    /**
+     * Advance status encountered while satisfying this query.
+     */
+    public status: AdvanceStatus;
+    /**
+     * True if tokens were produced via local lookback approximation rather than exact state.
+     */
+    public isApproximate: boolean;
+    /**
+     * Per-line token slice descriptors covering `[startLine, startLine + lines.length)`.
+     */
+    public lines: Array<LineEntry>;
+    /**
+     * Contiguous flat array of tokens referenced by LineEntry.tokenOffset and LineEntry.tokenCount.
+     */
+    public tokens: Array<Token>;
+
+    /**
+     * Return the total number of tokens across all lines in this result.
+     * @returns Total token count.
+     */
+    public spanCount(): number;
+
+    /**
+     * Return the tokens belonging to a relative line index within this result.
+     * @param relativeLine Zero-based offset into lines (`0 .. lines.length - 1`).
+     * @returns Array of tokens for that line.
+     */
+    public tokensOfLine(relativeLine: number): Array<Token>;
+  }
+
+  /**
+   * Result of analyzing a single line with Engine.analyzeLine().
+   */
+  export class LineAnalyzeResult {
+    /**
+     * Highlight tokens matched on the analyzed line.
+     */
+    public tokens: Array<Token>;
+    /**
+     * Lexical state/stack ID at the end of the analyzed line.
+     */
+    public endState: number;
+    /**
+     * Bitmask of line flags (such as LineEntry.FLAG_TRUNCATED).
+     */
+    public flags: number;
+
+    /**
+     * Construct a single-line analysis result.
+     * @param tokens Matched tokens on the line.
+     * @param endState Lexical end-state ID.
+     * @param flags Line flags bitmask.
+     */
+    public constructor(tokens?: Array<Token>, endState?: number, flags?: number);
+
+    /**
+     * Check whether highlighting on this line was truncated by maxLineBytes.
+     * @returns True if truncated.
+     */
+    public isTruncated(): boolean;
+  }
+
+  /**
+   * Summary returned from Analyzer.applyEdits() and Analyzer.applyEdit().
+   */
+  export class EditResult {
+    /**
+     * True if lexical state converged back into the cached reusable tail or reached EOF.
+     */
+    public converged: boolean;
+    /**
+     * Zero-based first line whose highlight may have changed.
+     */
+    public dirtyStartLine: number;
+    /**
+     * Number of lines whose highlight may have changed.
+     */
+    public dirtyLineCount: number;
+    /**
+     * Current exact lexical frontier (exclusive line index).
+     */
+    public exactFrontierLine: number;
+
+    /**
+     * Construct an edit result summary.
+     * @param converged Whether lexical states converged.
+     * @param dirtyStartLine First potentially dirty line.
+     * @param dirtyLineCount Number of potentially dirty lines.
+     * @param exactFrontierLine Current exact lexical frontier (exclusive).
+     */
+    public constructor(converged?: boolean, dirtyStartLine?: number, dirtyLineCount?: number, exactFrontierLine?: number);
+  }
+
+  /**
+   * Progress summary returned from Analyzer.advanceHighlight() and Analyzer.advanceStructure().
+   */
+  export class AdvanceResult {
+    /**
+     * Completion status (COMPLETE, BUDGET_EXCEEDED, or CANCELLED).
+     */
+    public status: AdvanceStatus;
+    /**
+     * Updated exact frontier (exclusive line index).
+     */
+    public exactFrontierLine: number;
+    /**
+     * Number of lines processed during this call.
+     */
+    public processedLines: number;
+    /**
+     * True if any previously cached line state changed during advancement.
+     */
+    public hasStateChange: boolean;
+    /**
+     * First line whose cached state changed (valid when hasStateChange is true).
+     */
+    public changedStartLine: number;
+    /**
+     * Number of lines in the changed state span (valid when hasStateChange is true).
+     */
+    public changedLineCount: number;
+
+    /**
+     * Construct an advancement progress summary.
+     * @param status Completion status.
+     * @param exactFrontierLine Updated exact frontier.
+     * @param processedLines Number of lines processed.
+     * @param hasStateChange Whether any cached line state changed.
+     * @param changedStartLine First changed line index.
+     * @param changedLineCount Number of changed lines.
+     */
+    public constructor(status?: AdvanceStatus, exactFrontierLine?: number, processedLines?: number,
+                       hasStateChange?: boolean, changedStartLine?: number, changedLineCount?: number);
+  }
+
+  /**
+   * Per-line scope nesting and indentation metadata.
+   */
+  export class LineScopeState {
+    /**
+     * Active scope nesting depth.
+     */
+    public nestingLevel: number;
+    /**
+     * Scope transition state of this line.
+     */
+    public scopeState: ScopeState;
+    /**
+     * Column where the scope start/end marker occurs (0 for CONTENT lines).
+     */
+    public scopeColumn: number;
+    /**
+     * Leading visual indentation level (leading whitespace columns divided by tabSize).
+     */
+    public indentLevel: number;
+
+    /**
+     * Construct a line scope state.
+     * @param nestingLevel Active scope nesting depth.
+     * @param scopeState Scope transition state.
+     * @param scopeColumn Column of the scope marker.
+     * @param indentLevel Leading indentation level.
+     */
+    public constructor(nestingLevel?: number, scopeState?: ScopeState, scopeColumn?: number, indentLevel?: number);
+  }
+
+  /**
+   * Branch keyword anchor (such as `else`, `elif`, `case`) attached to an indent guide line.
+   */
+  export class BranchPoint {
+    /**
+     * Zero-based line index of the branch keyword.
+     */
+    public line: number;
+    /**
+     * Zero-based column of the branch keyword.
+     */
+    public column: number;
+
+    /**
+     * Construct a branch point.
+     * @param line Zero-based line index.
+     * @param column Zero-based column offset.
+     */
+    public constructor(line?: number, column?: number);
+  }
+
+  /**
+   * Vertical indent guide segment spanning a visible or full line range.
+   */
+  export class IndentGuideLine {
+    /**
+     * Guide column offset.
+     */
+    public column: number;
+    /**
+     * Inclusive starting line within the queried range.
+     */
+    public startLine: number;
+    /**
+     * Inclusive ending line within the queried range.
+     */
+    public endLine: number;
+    /**
+     * Nesting level of this guide (0 = outermost).
+     */
+    public nestingLevel: number;
+    /**
+     * Matching ScopeRule ID, or -1 for pure-indentation fallback guides.
+     */
+    public scopeRuleId: number;
+    /**
+     * True if the scope opened before the queried startLine.
+     */
+    public continuesBefore: boolean;
+    /**
+     * True if the scope remains open beyond the queried end line.
+     */
+    public continuesAfter: boolean;
+    /**
+     * Visible branch points belonging to this scope.
+     */
+    public branches: Array<BranchPoint>;
+
+    /**
+     * Construct an indent guide segment.
+     * @param column Guide column offset.
+     * @param startLine Inclusive starting line.
+     * @param endLine Inclusive ending line.
+     * @param nestingLevel Nesting level.
+     * @param scopeRuleId Scope rule identifier (-1 for indentation fallback).
+     * @param continuesBefore Whether the scope started before the slice.
+     * @param continuesAfter Whether the scope continues after the slice.
+     */
+    public constructor(column?: number, startLine?: number, endLine?: number, nestingLevel?: number,
+                       scopeRuleId?: number, continuesBefore?: boolean, continuesAfter?: boolean);
+  }
+
+  /**
+   * Indent guide analysis output for a document or visible line slice.
+   */
+  export class IndentGuideResult {
+    /**
+     * Zero-based starting line of the queried slice.
+     */
+    public startLine: number;
+    /**
+     * Total line count of the document at query time.
+     */
+    public totalLineCount: number;
+    /**
+     * Vertical indent guide segments intersecting the queried slice.
+     */
+    public guideLines: Array<IndentGuideLine>;
+    /**
+     * Per-line scope states covering `[startLine, startLine + lineStates.length)`.
+     */
+    public lineStates: Array<LineScopeState>;
+  }
+
+  /**
+   * Single resolved bracket token with nesting depth and optional partner range.
+   */
+  export class BracketToken {
+    /**
+     * Position range of this bracket token.
+     */
+    public range: TextRange;
+    /**
+     * Position range of the matching partner bracket, or null when not MATCHED.
+     */
+    public partnerRange: TextRange | null;
+    /**
+     * Zero-based bracket nesting depth.
+     */
+    public depth: number;
+    /**
+     * Opening or closing direction.
+     */
+    public kind: BracketKind;
+    /**
+     * Match resolution state.
+     */
+    public state: BracketMatchState;
+
+    /**
+     * Construct a bracket token.
+     * @param range Bracket range.
+     * @param partnerRange Matching partner range, or null if unmatched/unknown.
+     * @param depth Zero-based nesting depth.
+     * @param kind Opening or closing kind.
+     * @param state Match resolution state.
+     */
+    public constructor(range?: TextRange, partnerRange?: TextRange | null, depth?: number,
+                       kind?: BracketKind, state?: BracketMatchState);
+  }
+
+  /**
+   * All bracket tokens occurring on a single line.
+   */
+  export class LineBrackets {
+    /**
+     * Ordered list of bracket tokens from left to right on this line.
+     */
+    public tokens: Array<BracketToken>;
+
+    /**
+     * Construct a per-line bracket list.
+     * @param tokens Bracket tokens on this line.
+     */
+    public constructor(tokens?: Array<BracketToken>);
+  }
+
+  /**
+   * Bracket pair analysis output for a document or visible line slice.
+   */
+  export class BracketResult {
+    /**
+     * Zero-based starting line of the queried slice.
+     */
+    public startLine: number;
+    /**
+     * Total line count of the document at query time.
+     */
+    public totalLineCount: number;
+    /**
+     * Per-line bracket lists covering `[startLine, startLine + lines.length)`.
+     */
+    public lines: Array<LineBrackets>;
+  }
+
+  /**
+   * Matched bracket pair coordinates returned by findMatchingBracket().
+   */
+  export class BracketMatch {
+    /**
+     * Range of the queried bracket.
+     */
+    public selfRange: TextRange;
+    /**
+     * Range of the matching partner bracket.
+     */
+    public partnerRange: TextRange;
+
+    /**
+     * Construct a bracket match pair.
+     * @param selfRange Range of the bracket at the queried cursor position.
+     * @param partnerRange Range of the matching partner bracket.
+     */
+    public constructor(selfRange?: TextRange, partnerRange?: TextRange);
+  }
+
+  /**
+   * External line provider interface implemented by host editors for zero-copy incremental analysis.
+   */
+  export interface LineSource {
+    /**
+     * Return the current total number of lines in the document.
+     * @returns Total line count.
+     */
+    lineCount(): number;
+
+    /**
+     * Read the text of a single line (excluding trailing `\r` and `\n`).
+     * @param line Zero-based line index.
+     * @returns Line text, or null if out of range.
+     */
+    readLine(line: number): string | null;
+  }
+
+  /**
+   * Error thrown when compiling a JSON syntax definition fails.
+   */
   export class SyntaxCompileError extends Error {
     public static readonly ERR_JSON_PROPERTY_MISSED: number;
     public static readonly ERR_JSON_PROPERTY_INVALID: number;
@@ -50,582 +845,404 @@ export declare namespace sweetline {
     public static readonly ERR_STATE_REFERENCE_NOT_FOUND: number;
     public static readonly ERR_INLINE_STYLE_REFERENCE_NOT_FOUND: number;
 
+    /**
+     * Numeric ERR_* error code from the SweetLine compiler.
+     */
     public errorCode: number;
 
+    /**
+     * Construct a syntax compilation error.
+     * @param errorCode Numeric ERR_* error code.
+     * @param message Human-readable diagnostic message.
+     */
     public constructor(errorCode: number, message: string);
   }
 
   /**
-   * Inline style definition embedded in syntax rules
-   */
-  export class InlineStyle {
-    public static readonly STYLE_BOLD: number;
-    public static readonly STYLE_ITALIC: number;
-    public static readonly STYLE_STRIKE_THROUGH: number;
-
-    /**
-     * Foreground color
-     */
-    public foreground: number;
-    /**
-     * Background color
-     */
-    public background: number;
-    /**
-     * Whether to display in bold
-     */
-    public isBold: boolean;
-    /**
-     * Whether to display in italic
-     */
-    public isItalic: boolean;
-    /**
-     * Whether to display with strikethrough
-     */
-    public isStrikethrough: boolean;
-  }
-
-  /**
-   * Each highlight token span
-   */
-  export class TokenSpan {
-    /**
-     * Highlight range
-     */
-    public range: TextRange;
-    /**
-     * Highlight style ID (only in non-inlineStyle mode))
-     */
-    public styleId: number;
-    /**
-     * Detailed style info for the token span (only in inlineStyle mode)
-     */
-    public inlineStyle: InlineStyle | null;
-
-    constructor(range: TextRange, styleId: number);
-    public static withInlineStyle(range: TextRange, inlineStyle: InlineStyle): TokenSpan;
-  }
-
-  /**
-   * Highlight token span sequence for each line
-   */
-  export class LineHighlight {
-    /**
-     * Highlight sequence
-     */
-    public spans: Array<TokenSpan>;
-  }
-
-  /**
-   * Highlight result for the entire document
-   */
-  export class DocumentHighlight {
-    /**
-     * Highlight sequence for each line
-     */
-    public lines: Array<LineHighlight>;
-  }
-
-  /**
-   * Line range descriptor (0-based)
-   */
-  export class LineRange {
-    /**
-     * Start line number
-     */
-    public startLine: number;
-    /**
-     * Line count
-     */
-    public lineCount: number;
-
-    public constructor(startLine?: number, lineCount?: number);
-  }
-
-  /**
-   * Highlight slice for the specified line range
-   */
-  export class DocumentHighlightSlice {
-    /**
-     * Slice start line
-     */
-    public startLine: number;
-    /**
-     * Total line count after patch
-     */
-    public totalLineCount: number;
-    /**
-     * Highlight sequence for slice lines
-     */
-    public lines: Array<LineHighlight>;
-  }
-
-  /**
-   * Bracket token kind.
-   */
-  export class BracketTokenKind {
-    public static readonly OPEN: number;
-    public static readonly CLOSE: number;
-  }
-
-  /**
-   * Bracket match state.
-   */
-  export class BracketMatchState {
-    public static readonly MATCHED: number;
-    public static readonly UNMATCHED: number;
-    public static readonly UNKNOWN: number;
-  }
-
-  /**
-   * Single bracket token.
-   */
-  export class BracketToken {
-    /**
-     * Bracket token range
-     */
-    public range: TextRange;
-    /**
-     * Nesting depth after opening or before closing
-     */
-    public depth: number;
-    /**
-     * Token kind, see BracketTokenKind
-     */
-    public kind: number;
-    /**
-     * Match state, see BracketMatchState
-     */
-    public matchState: number;
-    /**
-     * Matched partner range, null when unavailable
-     */
-    public partnerRange: TextRange | null;
-
-    public constructor();
-    public constructor(range: TextRange, depth: number, kind: number, matchState: number, partnerRange: TextRange | null);
-  }
-
-  /**
-   * Bracket token sequence for each line.
-   */
-  export class LineBracketPairs {
-    /**
-     * Bracket token sequence
-     */
-    public tokens: Array<BracketToken>;
-  }
-
-  /**
-   * Bracket pair analysis result.
-   */
-  export class BracketPairResult {
-    /**
-     * Actual start line of the returned slice
-     */
-    public startLine: number;
-    /**
-     * Total document line count
-     */
-    public totalLineCount: number;
-    /**
-     * Bracket tokens grouped by line
-     */
-    public lines: Array<LineBracketPairs>;
-  }
-
-  /**
-   * Line scope state for indent guide analysis
-   */
-  export class LineScopeState {
-    /**
-     * Nesting level of the line
-     */
-    public nestingLevel: number;
-    /**
-     * Scope state of the line: 0=START, 1=END, 2=CONTENT
-     */
-    public scopeState: number;
-    /**
-     * Column of the scope marker
-     */
-    public scopeColumn: number;
-    /**
-     * Indentation level of the line
-     */
-    public indentLevel: number;
-
-    public constructor();
-    public constructor(nestingLevel: number, scopeState: number, scopeColumn: number, indentLevel: number);
-  }
-
-  /**
-   * Branch point (e.g. position of else/case)
-   */
-  export class BranchPoint {
-    public line: number;
-    public column: number;
-
-    public constructor();
-    public constructor(line: number, column: number);
-  }
-
-  /**
-   * Single indent guide line (vertical line segment)
-   */
-  export class IndentGuideLine {
-    /**
-     * Column of the guide line (character column)
-     */
-    public column: number;
-    /**
-     * Start line number
-     */
-    public startLine: number;
-    /**
-     * End line number
-     */
-    public endLine: number;
-    /**
-     * Whether the guide continues from before the returned slice
-     */
-    public continuesBefore: boolean;
-    /**
-     * Whether the guide continues after the returned slice
-     */
-    public continuesAfter: boolean;
-    /**
-     * Branch point list (line/column positions of else/case etc.)
-     */
-    public branches: Array<BranchPoint>;
-
-    public constructor();
-    public constructor(column: number, startLine: number, endLine: number, continuesBefore: boolean, continuesAfter: boolean);
-  }
-
-  /**
-   * Indent guide analysis result
-   */
-  export class IndentGuideResult {
-    /**
-     * Actual start line of the returned slice
-     */
-    public startLine: number;
-    /**
-     * All vertical guide lines
-     */
-    public guideLines: Array<IndentGuideLine>;
-    /**
-     * Block state for each line
-     */
-    public lineStates: Array<LineScopeState>;
-  }
-
-  /**
-   * Text line metadata
-   */
-  export class TextLineInfo {
-    /**
-     * Line index
-     */
-    public line: number;
-    /**
-     * Start highlight state of the line
-     */
-    public startState: number;
-    /**
-     * Start character offset in the full text
-     */
-    public startCharOffset: number;
-
-    public constructor(line: number, startState: number);
-    public constructor(line: number, startState: number, startCharOffset: number);
-  }
-
-  /**
-   * Single line syntax highlight analysis result
-   */
-  export class LineAnalyzeResult {
-    /**
-     * Highlight sequence of the current line
-     */
-    public highlight: LineHighlight;
-    /**
-     * End state after line analysis
-     */
-    public endState: number;
-    /**
-     * Total character count analyzed in the current line, excluding line ending
-     */
-    public charCount: number;
-  }
-
-  /**
-   * Highlight configuration
-   */
-  export class HighlightConfig {
-    /**
-     * Whether the analysis result includes character index; without it, each TokenSpan only has line and column
-     */
-    public showIndex: boolean;
-    /**
-     * Whether to use inline styles, i.e. style definitions are embedded directly in syntax rule JSON, and the analysis result contains style info instead of returning style IDs
-     */
-    public inlineStyle: boolean;
-    /**
-     * Tab width, used for indent guide level calculation (1 tab = tabSize spaces))
-     */
-    public tabSize: number;
-
-    public constructor(showIndex: boolean, inlineStyle: boolean);
-    public constructor(showIndex: boolean, inlineStyle: boolean, tabSize: number);
-  }
-
-  /**
-   * Managed document with incremental update support
+   * Built-in chunked UTF-8 document supporting O(1) local patches and preserved line endings.
    */
   export class Document {
-    public constructor(uri: string, content: string);
+    /**
+     * Construct a document with an optional URI/file name and initial text.
+     * @param uri Document URI or file name used for syntax routing.
+     * @param text Initial document text.
+     */
+    public constructor(uri?: string, text?: string);
 
     /**
-     * Get the URI of the managed document
+     * Return the document URI or file name.
+     * @returns Document URI string.
      */
-    public getUri(): string;
+    public uri(): string;
+
     /**
-     * Total character count of the document
+     * Return the total number of lines in the document.
+     * @returns Total line count.
      */
-    public totalChars(): number;
+    public lineCount(): number;
+
     /**
-     * Get the total character count of a specific line
+     * Replace the entire document content with new text.
+     * @param text New full document text.
      */
-    public getLineCharCount(line: number): number;
+    public setText(text: string): void;
+
     /**
-     * Calculate the start character index of a specific line in the full text
-     */
-    public charIndexOfLine(line: number): number;
-    /**
-     * Convert a character index to a line/column position
-     */
-    public charIndexToPosition(index: number): TextPosition;
-    /**
-     * Get the total line count
-     */
-    public getLineCount(): number;
-    /**
-     * Get the text content of a specific line
-     */
-    public getLine(line: number): string;
-    /**
-     * Get the full text content
+     * Reconstruct the complete document text including preserved line endings.
+     * @returns Full document text.
      */
     public getText(): string;
+
     /**
-     * Release the native document handle
+     * Return the text of a single line (excluding trailing line endings).
+     * @param line Zero-based line index.
+     * @returns Line text, or an empty string if out of range.
+     */
+    public lineText(line: number): string;
+
+    /**
+     * Replace `[range.start, range.end)` with newText and return the resulting LineEdit.
+     * @param range Half-open text range to replace.
+     * @param newText Replacement text (may contain newlines).
+     * @param columnUnit Column encoding of range coordinates (defaults to UTF16_CODE_UNITS).
+     * @returns LineEdit describing the affected line topology for Analyzer.applyEdits().
+     */
+    public patch(range: TextRange, newText: string, columnUnit?: ColumnUnit): LineEdit;
+
+    /**
+     * Release the underlying native document immediately.
      */
     public close(): void;
   }
 
   /**
-   * Syntax rule
+   * Core incremental document analyzer bound to a compiled syntax and an external LineSource.
    */
-  export class SyntaxRule {
+  export class Analyzer {
     /**
-     * Get the name of the syntax rule
+     * Notify the analyzer of a batch of line edits after the host updates its LineSource.
+     * @param edits Array of line edit descriptors.
+     * @param localBudget Optional local convergence budget (omitting uses engine default).
+     * @returns EditResult containing convergence status, dirty range, and exact frontier.
      */
-    public getName(): string;
+    public applyEdits(edits: Array<LineEdit>, localBudget?: Budget): EditResult;
+
     /**
-     * Get the exact file names supported by the syntax rule
+     * Convenience helper for applying a single LineEdit.
+     * @param edit Single line edit descriptor.
+     * @param localBudget Optional local convergence budget.
+     * @returns EditResult containing convergence status, dirty range, and exact frontier.
      */
-    public getFileNames(): string[];
+    public applyEdit(edit: LineEdit, localBudget?: Budget): EditResult;
+
     /**
-     * Get the file suffixes supported by the syntax rule
+     * Incrementally advance the exact lexical frontier through targetLine within budget.
+     * @param targetLine Zero-based inclusive target line index.
+     * @param budget Optional time, line, byte, and cancellation budget.
+     * @returns AdvanceResult reporting status, updated frontier, and state changes.
      */
-    public getFileSuffixes(): string[];
+    public advanceHighlight(targetLine: number, budget?: Budget): AdvanceResult;
+
     /**
-     * Release the native syntax rule handle
+     * Incrementally advance the structural Dyck B-Tree (brackets & scopes) through targetLine.
+     * @param targetLine Zero-based inclusive target line index.
+     * @param budget Optional time, line, byte, and cancellation budget.
+     * @returns AdvanceResult reporting status and updated structural frontier.
+     */
+    public advanceStructure(targetLine: number, budget?: Budget): AdvanceResult;
+
+    /**
+     * Generate highlight tokens for `[startLine, startLine + lineCount)`.
+     * @param startLine Zero-based first line of the viewport.
+     * @param lineCount Number of lines to highlight.
+     * @param columnUnit Column encoding for emitted tokens (defaults to UTF16_CODE_UNITS).
+     * @param mode Exact or approximate mode when ahead of frontier (defaults to APPROXIMATE).
+     * @param budget Optional budget for state advancement.
+     * @returns HighlightResult for the requested slice.
+     */
+    public queryHighlight(startLine: number, lineCount: number, columnUnit?: ColumnUnit,
+                          mode?: HighlightMode, budget?: Budget): HighlightResult;
+
+    /**
+     * Compute visible indent guides for `[startLine, startLine + lineCount)`.
+     * @param startLine Zero-based first line of the viewport.
+     * @param lineCount Number of lines to inspect.
+     * @param budget Optional budget for advancing unsummarized regions.
+     * @returns IndentGuideResult for the requested slice.
+     */
+    public queryIndentGuides(startLine: number, lineCount: number, budget?: Budget): IndentGuideResult;
+
+    /**
+     * Compute bracket pairs for `[startLine, startLine + lineCount)`.
+     * @param startLine Zero-based first line of the viewport.
+     * @param lineCount Number of lines to inspect.
+     * @param columnUnit Column encoding for bracket ranges (defaults to UTF16_CODE_UNITS).
+     * @param budget Optional budget limiting forward partner search.
+     * @returns BracketResult for the requested slice.
+     */
+    public queryBracketPairs(startLine: number, lineCount: number, columnUnit?: ColumnUnit,
+                             budget?: Budget): BracketResult;
+
+    /**
+     * Find the matching partner for the bracket at `(line, column)`.
+     * @param line Zero-based line index.
+     * @param column Zero-based column offset in columnUnit.
+     * @param columnUnit Column encoding (defaults to UTF16_CODE_UNITS).
+     * @param budget Optional budget for unsummarized regions.
+     * @returns BracketMatch on success, or null if no matched bracket sits at `(line, column)`.
+     */
+    public findMatchingBracket(line: number, column: number, columnUnit?: ColumnUnit,
+                               budget?: Budget): BracketMatch | null;
+
+    /**
+     * Return the exclusive line index through which exact lexical states are valid.
+     * @returns Exclusive highlight frontier line.
+     */
+    public highlightFrontier(): number;
+
+    /**
+     * Return the exclusive line index through which the structural Dyck B-Tree is valid.
+     * @returns Exclusive structural frontier line.
+     */
+    public structureFrontier(): number;
+
+    /**
+     * Release the underlying native analyzer immediately.
      */
     public close(): void;
   }
 
   /**
-   * Plain text highlight analyzer, no incremental update support, suitable for full analysis scenarios
-   */
-  export class TextAnalyzer {
-    /**
-     * Analyze a text and return the highlight result for the entire text
-     * @param text Full text content
-     * @return Highlight result
-     */
-    public analyzeText(text: string): DocumentHighlight;
-    /**
-     * Analyze a single line of text
-     * @param text Single line text content
-     * @param info Metadata for the current line
-     * @return Single line analysis result
-     */
-    public analyzeLine(text: string, info: TextLineInfo): LineAnalyzeResult;
-    /**
-     * Perform indent guide analysis on a text.
-     * @param text Full text content
-     * @returns Indent guide analysis result
-     */
-    public analyzeIndentGuides(text: string): IndentGuideResult;
-    /**
-     * Perform bracket pair analysis on a text.
-     * @param text Full text content
-     * @returns Bracket pair analysis result
-     */
-    public analyzeBracketPairs(text: string): BracketPairResult;
-    /**
-     * Release the native text analyzer handle
-     */
-    public close(): void;
-  }
-
-  /**
-   * Highlight analyzer
+   * Synchronous high-level facade combining an in-memory Document with an incremental Analyzer.
    */
   export class DocumentAnalyzer {
     /**
-     * Perform full highlight analysis on the text
-     * @return Highlight result
+     * Highlight the entire document synchronously.
+     * @param columnUnit Column encoding for emitted tokens (defaults to UTF16_CODE_UNITS).
+     * @returns HighlightResult covering all document lines.
      */
-    public analyze(): DocumentHighlight;
-    /**
-     * Analyze enough lines to cover the specified visible line range
-     * @param visibleRange Visible line range
-     * @returns Highlight slice for the specified line range
-     */
-    public analyzeLineRange(visibleRange: LineRange): DocumentHighlightSlice;
-    /**
-     * Incrementally re-analyze the text based on patch content
-     * @param range Change range of the patch
-     * @param newText Patched text
-     * @return Highlight result
-     */
-    public analyzeIncremental(range: TextRange, newText: string): DocumentHighlight;
-    /**
-     * Incrementally re-analyze and return only highlight slice for the specified visible line range
-     * @param range Change range of the patch
-     * @param newText Patched text
-     * @param visibleRange Visible line range
-     * @returns Highlight slice for the specified line range
-     */
-    public analyzeIncrementalInLineRange(range: TextRange, newText: string, visibleRange: LineRange): DocumentHighlightSlice;
-    /**
-     * Get highlight slice from the current cached result (requires prior call to analyze or analyzeIncremental)
-     * @param visibleRange Visible line range
-     * @returns Highlight slice for the specified line range
-     */
-    public getHighlightSlice(visibleRange: LineRange): DocumentHighlightSlice;
-    /**
-     * Incrementally re-analyze the text based on patch content (by character index)
-     * @param startIndex Start index of the patch change
-     * @param endIndex End index of the patch change
-     * @param newText Patched text
-     * @return Highlight result
-     */
-    public analyzeIncrementalByIndex(startIndex: number, endIndex: number, newText: string): DocumentHighlight;
+    public analyze(columnUnit?: ColumnUnit): HighlightResult;
 
     /**
-     * Perform indent guide analysis on the managed document
-     * @returns Indent guide analysis result
+     * Highlight a specific line range.
+     * @param range Line range to highlight.
+     * @param columnUnit Column encoding for emitted tokens (defaults to UTF16_CODE_UNITS).
+     * @param mode Exact or approximate mode (defaults to EXACT).
+     * @returns HighlightResult for range.
+     */
+    public analyzeRange(range: LineRange, columnUnit?: ColumnUnit, mode?: HighlightMode): HighlightResult;
+
+    /**
+     * Patch the underlying Document and return the updated full-document highlight.
+     * @param range Half-open text range to replace.
+     * @param newText Replacement text.
+     * @param columnUnit Column encoding for range and emitted tokens (defaults to UTF16_CODE_UNITS).
+     * @returns Updated HighlightResult covering all lines.
+     */
+    public patchAndAnalyze(range: TextRange, newText: string, columnUnit?: ColumnUnit): HighlightResult;
+
+    /**
+     * Patch the underlying Document and return the updated highlight for visibleRange.
+     * @param range Half-open text range to replace.
+     * @param newText Replacement text.
+     * @param visibleRange Visible viewport range to highlight after patching.
+     * @param columnUnit Column encoding for range and emitted tokens (defaults to UTF16_CODE_UNITS).
+     * @returns Updated HighlightResult for visibleRange.
+     */
+    public patchAndAnalyzeRange(range: TextRange, newText: string, visibleRange: LineRange,
+                                columnUnit?: ColumnUnit): HighlightResult;
+
+    /**
+     * Compute indent guides for the entire document.
+     * @returns IndentGuideResult covering all lines.
      */
     public analyzeIndentGuides(): IndentGuideResult;
 
     /**
-     * Perform indent guide analysis for the specified visible line range
-     * @param visibleRange Visible line range
-     * @returns Indent guide analysis result for the specified line range
+     * Compute indent guides for a specific line range.
+     * @param range Visible line range to analyze.
+     * @returns IndentGuideResult for range.
      */
-    public analyzeIndentGuidesInLineRange(visibleRange: LineRange): IndentGuideResult;
+    public analyzeIndentGuidesRange(range: LineRange): IndentGuideResult;
 
     /**
-     * Perform bracket pair analysis on the managed document
-     * @returns Bracket pair analysis result
+     * Compute bracket pairs for the entire document.
+     * @param columnUnit Column encoding for bracket ranges (defaults to UTF16_CODE_UNITS).
+     * @returns BracketResult covering all lines.
      */
-    public analyzeBracketPairs(): BracketPairResult;
+    public analyzeBracketPairs(columnUnit?: ColumnUnit): BracketResult;
 
     /**
-     * Perform bracket pair analysis for the specified visible line range
-     * @param visibleRange Visible line range
-     * @returns Bracket pair analysis result for the specified line range
+     * Compute bracket pairs for a specific line range.
+     * @param range Visible line range to analyze.
+     * @param columnUnit Column encoding for bracket ranges (defaults to UTF16_CODE_UNITS).
+     * @param budget Optional budget limiting forward partner search.
+     * @returns BracketResult for range.
      */
-    public analyzeBracketPairsInLineRange(visibleRange: LineRange): BracketPairResult;
+    public analyzeBracketPairsRange(range: LineRange, columnUnit?: ColumnUnit, budget?: Budget): BracketResult;
 
     /**
-     * Get the managed document
+     * Find the matching partner bracket at `(line, column)`.
+     * @param line Zero-based line index.
+     * @param column Zero-based column offset in columnUnit.
+     * @param columnUnit Column encoding (defaults to UTF16_CODE_UNITS).
+     * @returns BracketMatch on success, or null if unmatched.
      */
-    public getDocument(): Document;
+    public findMatchingBracket(line: number, column: number, columnUnit?: ColumnUnit): BracketMatch | null;
+
     /**
-     * Release the native document analyzer handle
+     * Return a handle to the underlying shared Document.
+     * @returns Document instance, or null if this analyzer is closed.
+     */
+    public document(): Document | null;
+
+    /**
+     * Return a handle to the underlying incremental Analyzer.
+     * @returns Analyzer instance, or null if this analyzer is closed.
+     */
+    public core(): Analyzer | null;
+
+    /**
+     * Release the underlying native document analyzer immediately.
      */
     public close(): void;
   }
 
   /**
-   * Highlight engine
+   * Grammar compiler, style registry, analyzer factory, and one-shot highlighting facade.
    */
-  export class HighlightEngine {
-    public constructor(config: HighlightConfig);
+  export class Engine {
+    /**
+     * Construct a new SweetLine Engine.
+     */
+    public constructor();
 
     /**
-     * Register a highlight style for name mapping
-     * @param styleName Style name
-     * @param styleId Style ID
+     * Define a compile-time macro evaluated by `#ifdef` directives in `importSyntax` rules.
+     * @param name Macro identifier.
      */
-    public registerStyleName(styleName: string, styleId: number): boolean;
+    public defineMacro(name: string): void;
+
     /**
-     * Get the registered style name by style ID
-     * @param styleId Style ID
-     * @return Style name
+     * Remove a previously defined compile-time macro.
+     * @param name Macro identifier.
      */
-    public getStyleName(styleId: number): string;
+    public undefineMacro(name: string): void;
+
     /**
-     * Define a macro for controlling #ifdef conditional compilation in importSyntax
-     * @param macroName Macro name
+     * Check whether a compile-time macro is currently defined.
+     * @param name Macro identifier.
+     * @returns True if defined.
      */
-    public defineMacro(macroName: string): boolean;
+    public isMacroDefined(name: string): boolean;
+
     /**
-     * Undefine a macro
-     * @param macroName Macro name
+     * Bind a style name (such as `"keyword"`) to a numeric style ID in the shared style table.
+     * @param name Style name referenced in syntax JSON rules.
+     * @param styleId Positive numeric ID emitted in Token.styleId.
      */
-    public undefineMacro(macroName: string): boolean;
+    public registerStyle(name: string, styleId: number): void;
+
     /**
-     * Compile syntax rule from JSON
-     * @param syntaxJson JSON content of the syntax rule
-     * @throws SyntaxCompileError on compilation error
+     * Look up the style name registered for styleId.
+     * @param styleId Numeric style ID.
+     * @returns Registered style name, or `"default"` if unregistered.
      */
-    public compileSyntaxFromJson(syntaxJson: string): SyntaxRule | null;
+    public styleName(styleId: number): string;
+
     /**
-     * Compile syntax rule
-     * @param path Syntax rule definition file path (JSON)
-     * @throws SyntaxCompileError on compilation error
+     * Compile and register a syntax definition from JSON text.
+     * @param json JSON content of the syntax definition.
+     * @param inlineStyle True to compile embedded `styles[]` into the syntax StylePalette (default false).
+     * @returns Compiled syntax name.
+     * @throws SyntaxCompileError on JSON, schema, regex, state, or style validation error.
      */
-    public compileSyntaxFromFile(path: string): SyntaxRule | null;
+    public compileJson(json: string, inlineStyle?: boolean): string;
+
     /**
-     * Create a text highlight analyzer by syntax rule name
-     * @param syntaxName Syntax rule name (e.g. java)
+     * Compile and register a syntax definition from a JSON file on disk.
+     * @param path File system path to the JSON syntax file.
+     * @param inlineStyle True to compile embedded `styles[]` into the syntax StylePalette (default false).
+     * @returns Compiled syntax name.
+     * @throws SyntaxCompileError on file I/O or compilation error.
      */
-    public createAnalyzerBySyntaxName(syntaxName: string): TextAnalyzer | null;
+    public compileFile(path: string, inlineStyle?: boolean): string;
+
     /**
-     * Create a text highlight analyzer by file name
-     * @param fileName File name or basename (e.g. main.dart)
+     * Retrieve the compiled StylePalette for a registered syntax name.
+     * @param syntaxName Compiled syntax name (such as `"java"`).
+     * @returns StylePalette, or null if the syntax is not found.
      */
-    public createAnalyzerByFileName(fileName: string): TextAnalyzer | null;
+    public getPalette(syntaxName: string): StylePalette | null;
+
     /**
-     * Load a managed document and get a document highlight analyzer
-     * @param document Managed document
-     * @returns Document highlight analyzer
+     * Highlight raw text in a single call.
+     * @param syntaxOrFile Syntax name (checked first) or file name for routing.
+     * @param text Source text to highlight.
+     * @param columnUnit Column encoding for emitted tokens (defaults to UTF16_CODE_UNITS).
+     * @returns HighlightResult covering all lines.
      */
-    public loadDocument(document: Document): DocumentAnalyzer | null;
+    public highlightText(syntaxOrFile: string, text: string, columnUnit?: ColumnUnit): HighlightResult;
+
     /**
-     * Remove a managed document
-     * @param uri Managed document URI
+     * Analyze a single line starting from startState.
+     * @param syntaxOrFile Syntax name (checked first) or file name for routing.
+     * @param lineText Single line content (excluding line endings).
+     * @param startState Entry lexical state ID (default 0).
+     * @param columnUnit Column encoding for emitted tokens (defaults to UTF16_CODE_UNITS).
+     * @returns LineAnalyzeResult containing matched tokens, endState, and flags.
      */
-    public removeDocument(uri: string): boolean;
+    public analyzeLine(syntaxOrFile: string, lineText: string, startState?: number,
+                       columnUnit?: ColumnUnit): LineAnalyzeResult;
+
     /**
-     * Release the native highlight engine handle
+     * Compute indent guides for raw text in a single call.
+     * @param syntaxOrFile Syntax name (checked first) or file name for routing.
+     * @param text Source text.
+     * @param tabSize Visual tab width in columns (default 4).
+     * @returns IndentGuideResult covering all lines.
+     */
+    public analyzeIndentGuides(syntaxOrFile: string, text: string, tabSize?: number): IndentGuideResult;
+
+    /**
+     * Compute bracket pairs for raw text in a single call.
+     * @param syntaxOrFile Syntax name (checked first) or file name for routing.
+     * @param text Source text.
+     * @param columnUnit Column encoding for bracket ranges (defaults to UTF16_CODE_UNITS).
+     * @returns BracketResult covering all lines.
+     */
+    public analyzeBracketPairs(syntaxOrFile: string, text: string, columnUnit?: ColumnUnit): BracketResult;
+
+    /**
+     * Create a core incremental Analyzer by routing fileName to a compiled syntax.
+     * @param fileName File path or base name (such as `"Main.ets"`).
+     * @param lineSource External LineSource providing document lines.
+     * @param config Optional analyzer configuration.
+     * @returns Analyzer instance, or null if no matching syntax was found.
+     */
+    public createAnalyzer(fileName: string, lineSource: LineSource, config?: AnalyzerConfig): Analyzer | null;
+
+    /**
+     * Create a core incremental Analyzer using an explicit syntax name.
+     * @param syntaxName Compiled syntax name (such as `"cpp"`).
+     * @param lineSource External LineSource providing document lines.
+     * @param config Optional analyzer configuration.
+     * @returns Analyzer instance, or null if the syntax was not found.
+     */
+    public createAnalyzerBySyntax(syntaxName: string, lineSource: LineSource, config?: AnalyzerConfig): Analyzer | null;
+
+    /**
+     * Create a DocumentAnalyzer facade for a managed Document.
+     * @param document Managed Document instance.
+     * @param syntaxOrFile Optional explicit syntax name or file name (omitting routes via document.uri()).
+     * @param config Optional analyzer configuration.
+     * @returns DocumentAnalyzer instance, or null if no matching syntax was found.
+     */
+    public createDocumentAnalyzer(document: Document, syntaxOrFile?: string,
+                                  config?: AnalyzerConfig): DocumentAnalyzer | null;
+
+    /**
+     * Release the underlying native engine immediately.
      */
     public close(): void;
   }

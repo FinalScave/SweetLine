@@ -13,6 +13,8 @@ add_executable(${TEST_PRODUCT_NAME}
         bracket_pair_test.cpp
         c_api_test.cpp
         syntax_test.cpp
+        large_file_perf_test.cpp
+        edge_and_concurrency_test.cpp
         ${TEST_LANGUAGE_SOURCES}
 )
 
@@ -28,7 +30,7 @@ target_include_directories(${TEST_PRODUCT_NAME} PRIVATE
 target_compile_definitions(${TEST_PRODUCT_NAME} PRIVATE
         TESTS_DIR="${PROJECT_SOURCE_DIR}/tests"
         SYNTAX_DIR="${PROJECT_SOURCE_DIR}/syntaxes"
-        SWEETLINE_DEBUG=1
+        $<$<CONFIG:Debug>:SWEETLINE_DEBUG=1>
         SWEETLINE_EXPORT=1
         ONIG_STATIC=ON
 )

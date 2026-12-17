@@ -1,3 +1,5 @@
+/// Metadata about the SweetLine Apple SDK.
 public enum SweetLineSDK {
-    public static let version = "1.3.1"
+    /// Current SweetLine Swift SDK semantic version.
+    public static let version = "2.0.0"
 }

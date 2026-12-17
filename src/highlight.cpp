@@ -1,1163 +1,1251 @@
 #include <algorithm>
-#include <nlohmann/json.hpp>
+#include <cstring>
 #include "internal_highlight.h"
 #include "sweetline/util.h"
 
-#ifdef SWEETLINE_DEBUG
-  #define DUMP_JSON_TO_RESULT(json, result) result = json.dump(2);
-#else
-  #define DUMP_JSON_TO_RESULT(json, result) result = json.dump();
-#endif
-
 namespace NS_SWEETLINE {
+
   namespace {
-    enum class SyntaxRouteStatus {
-      matched,
-      not_found
+    /// Thread-local pool of reusable OnigRegion + OnigMatchParam objects to avoid per-token heap churn
+    class ThreadOnigScratch {
+    public:
+      struct RegionLease {
+        ThreadOnigScratch* pool {nullptr};
+        OnigRegion* region {nullptr};
+        bool heap_owned {false};
+
+        ~RegionLease() {
+          if (heap_owned && region != nullptr) {
+            onig_region_free(region, 1);
+          } else if (pool != nullptr) {
+            pool->releaseRegion();
+          }
+        }
+        RegionLease(const RegionLease&) = delete;
+        RegionLease& operator=(const RegionLease&) = delete;
+      };
+
+      ThreadOnigScratch() {
+        for (size_t i = 0; i < kPoolDepth; ++i) {
+          onig_region_init(&regions_[i]);
+        }
+      }
+
+      ~ThreadOnigScratch() {
+        for (size_t i = 0; i < kPoolDepth; ++i) {
+          onig_region_free(&regions_[i], 0);
+        }
+        if (match_param_ != nullptr) {
+          onig_free_match_param(match_param_);
+          match_param_ = nullptr;
+        }
+      }
+
+      RegionLease acquireRegion() {
+        if (depth_ < kPoolDepth) {
+          OnigRegion* r = &regions_[depth_++];
+          return {this, r, false};
+        }
+        return {nullptr, onig_region_new(), true};
+      }
+
+      void releaseRegion() {
+        if (depth_ > 0) {
+          --depth_;
+        }
+      }
+
+      OnigMatchParam* getMatchParam(uint64_t retry_limit) {
+        if (retry_limit == 0) {
+          return nullptr;
+        }
+        if (match_param_ == nullptr) {
+          match_param_ = onig_new_match_param();
+          onig_initialize_match_param(match_param_);
+        }
+        if (cached_retry_limit_ != retry_limit) {
+          onig_set_retry_limit_in_match_of_match_param(match_param_, static_cast<unsigned long>(retry_limit));
+          cached_retry_limit_ = retry_limit;
+        }
+        return match_param_;
+      }
+
+      static ThreadOnigScratch& instance() {
+        static thread_local ThreadOnigScratch scratch;
+        return scratch;
+      }
+
+    private:
+      static constexpr size_t kPoolDepth = 8;
+      OnigRegion regions_[kPoolDepth] {};
+      size_t depth_ {0};
+      OnigMatchParam* match_param_ {nullptr};
+      uint64_t cached_retry_limit_ {0};
     };
 
-    struct SyntaxRouteResult {
-      SyntaxRouteStatus status {SyntaxRouteStatus::not_found};
-      SharedPtr<SyntaxRule> rule {nullptr};
-    };
-
-    struct PatternSpecificity {
-      size_t literal_count {0};
-      size_t generic_count {0};
-      size_t pattern_length {0};
-    };
-
-    bool isAsciiWordChar(char ch) {
-      return (ch >= 'a' && ch <= 'z')
-        || (ch >= 'A' && ch <= 'Z')
-        || (ch >= '0' && ch <= '9')
-        || ch == '_' || ch == '-';
+    inline size_t advanceOneUtf8Char(std::string_view text, size_t byte_pos) {
+      if (byte_pos >= text.size()) {
+        return text.size();
+      }
+      unsigned char b = static_cast<unsigned char>(text[byte_pos]);
+      size_t step = 1;
+      if ((b & 0x80U) == 0) {
+        step = 1;
+      } else if ((b & 0xE0U) == 0xC0U) {
+        step = 2;
+      } else if ((b & 0xF0U) == 0xE0U) {
+        step = 3;
+      } else if ((b & 0xF8U) == 0xF0U) {
+        step = 4;
+      }
+      size_t next = byte_pos + step;
+      return next <= text.size() ? next : text.size();
     }
 
-    bool isGenericRegexEscape(char ch) {
-      switch (ch) {
-      case 'A':
-      case 'z':
-      case 'b':
-      case 'B':
-      case 'd':
-      case 'D':
-      case 's':
-      case 'S':
-      case 'w':
-      case 'W':
-      case 'p':
-      case 'P':
-      case 'h':
-      case 'H':
-      case 'v':
-      case 'V':
-      case 'R':
-      case 'X':
-      case 'Q':
-      case 'E':
+    inline int runOnigSearch(OnigRegex regex, std::string_view text, size_t start_byte_pos,
+                             OnigRegion* region, uint64_t retry_limit) {
+      const OnigUChar* str = reinterpret_cast<const OnigUChar*>(text.data());
+      const OnigUChar* end = str + text.size();
+      const OnigUChar* start = str + start_byte_pos;
+      if (retry_limit > 0) {
+        OnigMatchParam* mp = ThreadOnigScratch::instance().getMatchParam(retry_limit);
+        return onig_search_with_param(regex, str, end, start, end, region, ONIG_OPTION_NONE, mp);
+      }
+      return onig_search(regex, str, end, start, end, region, ONIG_OPTION_NONE);
+    }
+
+    inline int runOnigMatch(OnigRegex regex, std::string_view text, size_t at_byte_pos,
+                            OnigRegion* region, uint64_t retry_limit) {
+      const OnigUChar* str = reinterpret_cast<const OnigUChar*>(text.data());
+      const OnigUChar* end = str + text.size();
+      const OnigUChar* at = str + at_byte_pos;
+      if (retry_limit > 0) {
+        OnigMatchParam* mp = ThreadOnigScratch::instance().getMatchParam(retry_limit);
+        return onig_match_with_param(regex, str, end, at, region, ONIG_OPTION_NONE, mp);
+      }
+      return onig_match(regex, str, end, at, region, ONIG_OPTION_NONE);
+    }
+
+    inline bool isAsciiWordByteFast(unsigned char c) {
+      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+    }
+
+    // Single pass builds a 128-bit ASCII presence mask and checks whether the line is pure ASCII,
+    // allowing rules with mandatory ASCII characters to be rejected in O(1) and bypassing UTF-8 column scans.
+    inline bool computeLineAsciiBits(std::string_view text, uint64_t out_bits[2]) {
+      out_bits[0] = 0;
+      out_bits[1] = 0;
+      const unsigned char* raw = reinterpret_cast<const unsigned char*>(text.data());
+      const size_t len = text.size();
+      unsigned char high_or = 0;
+      for (size_t i = 0; i < len; ++i) {
+        unsigned char b = raw[i];
+        high_or |= b;
+        if (b < 128) {
+          out_bits[b >> 6] |= (1ULL << (b & 63));
+        }
+      }
+      return high_or < 128;
+    }
+
+    /// SIMD/memchr-accelerated scan for delimited closing token `end_tok`, respecting optional `esc_tok`.
+    inline size_t scanDelimitedEnd(std::string_view text, size_t pos, const U8String& end_tok, const U8String& esc_tok) {
+      const size_t len = text.size();
+      const size_t elen = end_tok.size();
+      if (elen == 0 || pos + elen > len) {
+        return std::string_view::npos;
+      }
+      const char* data = text.data();
+      const unsigned char end0 = static_cast<unsigned char>(end_tok[0]);
+
+      if (esc_tok.empty()) {
+        const char* cur = data + pos;
+        const char* limit = data + len - elen + 1;
+        while (cur < limit) {
+          const void* found = std::memchr(cur, end0, static_cast<size_t>(limit - cur));
+          if (found == nullptr) return std::string_view::npos;
+          const char* p = static_cast<const char*>(found);
+          if (elen == 1 || std::memcmp(p + 1, end_tok.data() + 1, elen - 1) == 0) {
+            return static_cast<size_t>(p - data);
+          }
+          cur = p + 1;
+        }
+        return std::string_view::npos;
+      }
+
+      const unsigned char esc0 = static_cast<unsigned char>(esc_tok[0]);
+      const size_t sclen = esc_tok.size();
+      size_t i = pos;
+      while (i < len) {
+        unsigned char c = static_cast<unsigned char>(data[i]);
+        if (c == esc0 && i + sclen <= len
+            && (sclen == 1 || std::memcmp(data + i + 1, esc_tok.data() + 1, sclen - 1) == 0)) {
+          i += sclen;
+          if (i < len) {
+            i = advanceOneUtf8Char(text, i);
+          }
+          continue;
+        }
+        if (c == end0 && i + elen <= len
+            && (elen == 1 || std::memcmp(data + i + 1, end_tok.data() + 1, elen - 1) == 0)) {
+          return i;
+        }
+        ++i;
+      }
+      return std::string_view::npos;
+    }
+
+    // Evaluate a single non-DELIMITED TokenRule anchored at `pos` using tiered fast paths:
+    // line-start/ASCII-mask/prefix/word-boundary guards -> EXACT_LITERAL / KEYWORD_TABLE / TOKEN_DFA -> Oniguruma.
+    inline bool runSingleRuleAt(const TokenRule& tr, std::string_view text, size_t pos, bool is_pure_ascii,
+                                size_t ascii_word_end, const uint64_t line_bits[2], OnigRegion* region,
+                                uint64_t retry_limit, int32_t& out_style_id, size_t& out_end_byte,
+                                bool& out_used_onig_groups) {
+      if (tr.needs_line_start && pos != 0) {
+        return false;
+      }
+      if ((line_bits[0] & tr.req_ascii[0]) != tr.req_ascii[0]
+          || (line_bits[1] & tr.req_ascii[1]) != tr.req_ascii[1]) {
+        return false;
+      }
+      const size_t len = text.size();
+      const unsigned char* raw = reinterpret_cast<const unsigned char*>(text.data());
+
+      if (!tr.literal_prefix.empty()) {
+        const size_t lp = tr.literal_prefix.size();
+        if (pos + lp > len) return false;
+        if (lp > 1 && std::memcmp(text.data() + pos + 1, tr.literal_prefix.data() + 1, lp - 1) != 0) {
+          return false;
+        }
+      }
+      if (tr.needs_word_start && is_pure_ascii) {
+        const bool prev_w = (pos > 0) && isAsciiWordByteFast(raw[pos - 1]);
+        const bool cur_w = isAsciiWordByteFast(raw[pos]);
+        if (prev_w == cur_w) {
+          return false;
+        }
+      }
+      if (tr.has_ident_prefix && is_pure_ascii) {
+        const size_t wend = ascii_word_end;
+        if (tr.ident_follow_require_space) {
+          if (wend >= len || (raw[wend] != ' ' && raw[wend] != '\t' && raw[wend] != '\f')) {
+            return false;
+          }
+        } else if (tr.ident_follow_char != '\0') {
+          size_t chk = wend;
+          if (tr.ident_follow_allow_space) {
+            while (chk < len && (raw[chk] == ' ' || raw[chk] == '\t' || raw[chk] == '\f')) ++chk;
+          }
+          if (chk >= len || raw[chk] != static_cast<unsigned char>(tr.ident_follow_char)) {
+            return false;
+          }
+        }
+      }
+
+      switch (tr.exec_kind) {
+      case FastExecKind::EXACT_LITERAL:
+        out_end_byte = pos + tr.literal_prefix.size();
+        out_style_id = tr.fast_style_id;
+        out_used_onig_groups = false;
         return true;
+
+      case FastExecKind::KEYWORD_TABLE: {
+        const bool enforce_bailout = (tr.kind == TokenRuleKind::REGEX);
+        int32_t sid = 0;
+        int32_t mlen = tr.keyword_table->matchAt(text, pos, enforce_bailout, sid);
+        if (mlen > 0) {
+          out_end_byte = pos + static_cast<size_t>(mlen);
+          out_style_id = sid;
+          out_used_onig_groups = false;
+          return true;
+        }
+        if (mlen == 0) {
+          return false;
+        }
+        break;
+      }
+
+      case FastExecKind::TOKEN_DFA: {
+        int32_t mlen = tr.token_dfa->matchAt(text, pos);
+        if (mlen >= 0) {
+          out_end_byte = pos + static_cast<size_t>(mlen);
+          out_style_id = tr.fast_style_id;
+          out_used_onig_groups = false;
+          return true;
+        }
+        if (mlen == TokenDfa::kNoMatch) {
+          return false;
+        }
+        break;
+      }
+
+      case FastExecKind::ANY_SINGLE_CHAR:
+        out_end_byte = advanceOneUtf8Char(text, pos);
+        out_style_id = tr.fast_style_id;
+        out_used_onig_groups = false;
+        return true;
+
+      case FastExecKind::DELIMITED:
+        return false;
+
+      case FastExecKind::ONIG_ANCHORED:
       default:
+        break;
+      }
+
+      if (tr.single_regex == nullptr) {
         return false;
       }
-    }
-
-    PatternSpecificity computePatternSpecificity(const U8String& pattern_text) {
-      PatternSpecificity result;
-      result.pattern_length = pattern_text.size();
-      for (size_t i = 0; i < pattern_text.size(); ++i) {
-        const char ch = pattern_text[i];
-        if (ch == '\\' && i + 1 < pattern_text.size()) {
-          const char escaped = pattern_text[++i];
-          if (isGenericRegexEscape(escaped)) {
-            result.generic_count++;
-          } else {
-            result.literal_count++;
-          }
-          continue;
-        }
-        if (ch == '[') {
-          result.generic_count++;
-          while (++i < pattern_text.size()) {
-            if (pattern_text[i] == '\\' && i + 1 < pattern_text.size()) {
-              ++i;
-              continue;
-            }
-            if (pattern_text[i] == ']') {
-              break;
-            }
-          }
-          continue;
-        }
-        if (isAsciiWordChar(ch)) {
-          result.literal_count++;
-          continue;
-        }
-        switch (ch) {
-        case '.':
-        case '*':
-        case '+':
-        case '?':
-        case '|':
-        case '(':
-        case ')':
-        case '{':
-        case '}':
-        case '^':
-        case '$':
-          result.generic_count++;
-          break;
-        default:
-          result.literal_count++;
-          break;
-        }
-      }
-      return result;
-    }
-
-    bool isBetterRuleNameMatch(const SharedPtr<SyntaxRule>& candidate, const SharedPtr<SyntaxRule>& current) {
-      return current == nullptr || candidate->name < current->name;
-    }
-
-    bool isBetterSuffixMatch(const SharedPtr<SyntaxRule>& candidate, size_t candidate_length,
-      const SharedPtr<SyntaxRule>& current, size_t current_length) {
-      if (current == nullptr) {
-        return true;
-      }
-      if (candidate_length != current_length) {
-        return candidate_length > current_length;
-      }
-      return candidate->name < current->name;
-    }
-
-    bool isBetterPatternSpecificity(const PatternSpecificity& candidate, const PatternSpecificity& current) {
-      if (candidate.literal_count != current.literal_count) {
-        return candidate.literal_count > current.literal_count;
-      }
-      if (candidate.generic_count != current.generic_count) {
-        return candidate.generic_count < current.generic_count;
-      }
-      return candidate.pattern_length > current.pattern_length;
-    }
-
-    bool isBetterPatternMatch(const SharedPtr<SyntaxRule>& candidate_rule, const U8String& candidate_pattern,
-      const PatternSpecificity& candidate_specificity, const SharedPtr<SyntaxRule>& current_rule,
-      const U8String& current_pattern, const PatternSpecificity& current_specificity) {
-      if (current_rule == nullptr) {
-        return true;
-      }
-      if (isBetterPatternSpecificity(candidate_specificity, current_specificity)) {
-        return true;
-      }
-      if (isBetterPatternSpecificity(current_specificity, candidate_specificity)) {
+      int ret = runOnigMatch(tr.single_regex, text, pos, region, retry_limit);
+      if (ret < 0) {
         return false;
       }
-      if (candidate_rule->name != current_rule->name) {
-        return candidate_rule->name < current_rule->name;
-      }
-      return candidate_pattern < current_pattern;
+      out_end_byte = pos + static_cast<size_t>(ret);
+      out_style_id = tr.getGroupStyleId(0);
+      out_used_onig_groups = (tr.group_count > 0 || tr.has_sub_states);
+      return true;
     }
+  } // namespace
 
-    SyntaxRouteResult resolveSyntaxByFileName(
-      const HashSet<SharedPtr<SyntaxRule>>& syntax_rules,
-      const U8String& file_name) {
-      if (file_name.empty()) {
-        return {};
-      }
-      const U8String base_name = FileUtil::getPathName(file_name);
-      if (base_name.empty()) {
-        return {};
-      }
-      SharedPtr<SyntaxRule> exact_match = nullptr;
-      for (const SharedPtr<SyntaxRule>& rule : syntax_rules) {
-        if (rule->file_names.find(base_name) != rule->file_names.end()) {
-          if (isBetterRuleNameMatch(rule, exact_match)) {
-            exact_match = rule;
-          }
-        }
-      }
-      if (exact_match != nullptr) {
-        SyntaxRouteResult result;
-        result.status = SyntaxRouteStatus::matched;
-        result.rule = exact_match;
-        return result;
-      }
+  void LineHighlightAnalyzer::LineCursor::init(std::string_view sv, ColumnUnit col_unit) {
+    text = sv;
+    unit = col_unit;
+    byte_pos = 0;
+    col_pos = 0;
+    fast_byte_eq_col = (col_unit == ColumnUnit::UTF8_BYTES) || Utf8Util::isPureAscii(sv);
+  }
 
-      SharedPtr<SyntaxRule> suffix_match = nullptr;
-      size_t suffix_length = 0;
-      for (const SharedPtr<SyntaxRule>& rule : syntax_rules) {
-        for (const U8String& suffix : rule->file_suffixes) {
-          if (!StrUtil::endsWith(base_name, suffix)) {
-            continue;
-          }
-          if (isBetterSuffixMatch(rule, suffix.size(), suffix_match, suffix_length)) {
-            suffix_match = rule;
-            suffix_length = suffix.size();
-          }
-        }
-      }
-      if (suffix_match != nullptr) {
-        SyntaxRouteResult result;
-        result.status = SyntaxRouteStatus::matched;
-        result.rule = suffix_match;
-        return result;
-      }
-
-      SharedPtr<SyntaxRule> pattern_match = nullptr;
-      PatternSpecificity pattern_specificity;
-      U8String matched_pattern;
-      for (const SharedPtr<SyntaxRule>& rule : syntax_rules) {
-        for (size_t i = 0; i < rule->file_name_patterns.size(); ++i) {
-          if (!rule->matchesFileNamePattern(base_name, i)) {
-            continue;
-          }
-          const U8String& pattern_text = rule->file_name_patterns[i];
-          const PatternSpecificity candidate_specificity = computePatternSpecificity(pattern_text);
-          if (isBetterPatternMatch(rule, pattern_text, candidate_specificity,
-            pattern_match, matched_pattern, pattern_specificity)) {
-            pattern_match = rule;
-            pattern_specificity = candidate_specificity;
-            matched_pattern = pattern_text;
-          }
-        }
-      }
-      if (pattern_match != nullptr) {
-        SyntaxRouteResult result;
-        result.status = SyntaxRouteStatus::matched;
-        result.rule = pattern_match;
-        return result;
-      }
-      return {};
+  size_t LineHighlightAnalyzer::LineCursor::byteToCol(size_t target_byte) {
+    if (fast_byte_eq_col) {
+      return target_byte;
     }
-
-    SharedPtr<DocumentHighlightSlice> buildHighlightSlice(
-      const SharedPtr<Document>& document,
-      const SharedPtr<DocumentHighlight>& highlight,
-      const LineRange& visible_range) {
-      auto slice = makeSharedPtr<DocumentHighlightSlice>();
-      if (document == nullptr) {
-        return slice;
-      }
-      slice->total_line_count = document->getLineCount();
-      slice->start_line = std::min(visible_range.start_line, slice->total_line_count);
-      if (highlight == nullptr || visible_range.line_count == 0 || slice->start_line >= slice->total_line_count) {
-        return slice;
-      }
-      size_t available_count = slice->total_line_count - slice->start_line;
-      size_t slice_line_count = std::min(visible_range.line_count, available_count);
-      slice->lines.reserve(slice_line_count);
-      for (size_t i = 0; i < slice_line_count; ++i) {
-        size_t line = slice->start_line + i;
-        if (line < highlight->lines.size()) {
-          slice->lines.push_back(highlight->lines[line]);
-        } else {
-          slice->lines.push_back({});
-        }
-      }
-      return slice;
+    if (unit == ColumnUnit::UTF16_CODE_UNITS) {
+      return Utf8Util::advanceUtf16Units(text, byte_pos, col_pos, target_byte);
     }
+    return Utf8Util::advanceCodepoints(text, byte_pos, col_pos, target_byte);
   }
 
-  // ===================================== TokenSpan ============================================
-  bool TokenSpan::operator==(const TokenSpan& other) const {
-    return range == other.range && style_id == other.style_id && state == other.state && goto_state == other.goto_state;
-  }
-
-  bool TokenSpan::operator!=(const TokenSpan& other) const {
-    return !this->operator==(other);
-  }
-
-  bool TokenSpan::isReusableWith(const TokenSpan& other) const {
-    return range.start.column == other.range.start.column
-      && range.end.column == other.range.end.column
-      && style_id == other.style_id
-      && state == other.state
-      && goto_state == other.goto_state;
-  }
-
-#ifdef SWEETLINE_DEBUG
-  void TokenSpan::dump() const {
-    const nlohmann::json json = *this;
-    std::cout << json.dump(2) << std::endl;
-  }
-#endif
-
-  // ===================================== LineHighlight ============================================
-  void LineHighlight::pushOrMergeSpan(TokenSpan&& span) {
-    if (spans.empty()) {
-      spans.push_back(std::move(span));
-    } else {
-      TokenSpan& last = spans.back();
-      if (last.range.end.column == span.range.start.column && last.style_id == span.style_id) {
-        last.range.end.column = span.range.end.column;
-        last.range.end.index = span.range.end.index;
-      } else {
-        spans.push_back(std::move(span));
-      }
+  size_t LineHighlightAnalyzer::LineCursor::byteToColFrom(size_t base_byte, size_t base_col, size_t target_byte) const {
+    if (fast_byte_eq_col) {
+      return target_byte;
     }
-  }
-
-  bool LineHighlight::operator==(const LineHighlight& other) const {
-    if (spans.size() != other.spans.size()) {
-      return false;
+    size_t b = base_byte;
+    size_t c = base_col;
+    if (unit == ColumnUnit::UTF16_CODE_UNITS) {
+      return Utf8Util::advanceUtf16Units(text, b, c, target_byte);
     }
-    const size_t size = spans.size();
-    for (size_t i = 0; i < size; ++i) {
-      if (spans[i] != other.spans[i]) {
-        return false;
-      }
-    }
-    return true;
+    return Utf8Util::advanceCodepoints(text, b, c, target_byte);
   }
 
-  void LineHighlight::toJson(U8String& result) const {
-    nlohmann::json json = *this;
-    DUMP_JSON_TO_RESULT(json, result);
+  LineHighlightAnalyzer::LineHighlightAnalyzer(SharedPtr<const SyntaxRule> rule, uint32_t max_line_bytes,
+                                               uint64_t regex_retry_limit)
+    : m_rule_(std::move(rule)), m_max_line_bytes_(max_line_bytes), m_regex_retry_limit_(regex_retry_limit) {
   }
 
-#ifdef SWEETLINE_DEBUG
-  void LineHighlight::dump() const {
-    const nlohmann::json json = *this;
-    std::cout << json.dump(2) << std::endl;
-  }
-#endif
+  void LineHighlightAnalyzer::emitDelimitedBody(std::string_view scan_text, size_t body_start_byte, size_t body_end_byte,
+                                                int32_t delim_style_id, int32_t inner_state_id, LineCursor& cursor,
+                                                List<CaptureGroupMatch>& out_spans) const {
+    if (body_end_byte <= body_start_byte) return;
+    const size_t body_start_col = cursor.byteToCol(body_start_byte);
+    const size_t body_end_col = cursor.byteToCol(body_end_byte);
+    const size_t body_len_cols = body_end_col - body_start_col;
+    if (body_len_cols == 0) return;
 
-  // ===================================== DocumentHighlight ============================================
-  void DocumentHighlight::addLine(LineHighlight&& line) {
-    lines.push_back(std::move(line));
-  }
-
-  size_t DocumentHighlight::spanCount() const {
-    size_t count = 0;
-    for (const LineHighlight& line: lines) {
-      count += line.spans.size();
-    }
-    return count;
-  }
-
-  void DocumentHighlight::reset() {
-    lines.clear();
-  }
-
-  void DocumentHighlight::toJson(U8String& result) const {
-    nlohmann::json json = *this;
-    DUMP_JSON_TO_RESULT(json, result);
-  }
-
-#ifdef SWEETLINE_DEBUG
-  void DocumentHighlight::dump() const {
-    nlohmann::json json = *this;
-    std::cout << json.dump(2) << std::endl;
-  }
-#endif
-
-  // ===================================== LineScopeState ============================================
-  bool LineScopeState::operator==(const LineScopeState& other) const {
-    return nesting_level == other.nesting_level
-      && scope_state == other.scope_state && scope_column == other.scope_column
-      && indent_level == other.indent_level;
-  }
-
-  bool IndentGuideLine::BranchPoint::operator==(const BranchPoint &other) const {
-    return line == other.line && column == other.column;
-  }
-
-  bool IndentGuideLine::operator==(const IndentGuideLine &other) const {
-    return start_line == other.start_line && end_line == other.end_line
-      && column == other.column && scope_rule_id == other.scope_rule_id
-      && continues_before == other.continues_before && continues_after == other.continues_after;
-  }
-
-  // ===================================== HighlightConfig ============================================
-  HighlightConfig HighlightConfig::kDefault = {};
-
-  // ===================================== TextAnalyzer ============================================
-  TextAnalyzer::TextAnalyzer(const SharedPtr<SyntaxRule>& rule, const HighlightConfig& config)
-    : m_rule_(rule), m_config_(config) {
-    m_line_highlight_analyzer_ = makeUniquePtr<LineHighlightAnalyzer>(rule, config);
-  }
-
-  SharedPtr<DocumentHighlight> TextAnalyzer::analyzeText(const U8String& text) {
-    SharedPtr<DocumentHighlight> highlight = makeSharedPtr<DocumentHighlight>();
-    List<DocumentLine> lines;
-    Document::splitTextIntoLines(text, lines);
-    if (!lines.empty()) {
-      int32_t current_state = SyntaxRule::kDefaultStateId;
-      size_t line_start_index = 0;
-      for (size_t line_num = 0; line_num < lines.size(); ++line_num) {
-        TextLineInfo info = {line_num, current_state, line_start_index};
-        LineAnalyzeResult result;
-        m_line_highlight_analyzer_->analyzeLine(lines[line_num].text, info, result);
-        current_state = result.end_state;
-        highlight->addLine(std::move(result.highlight));
-        line_start_index += result.char_count + Document::getLineEndingWidth(lines[line_num].ending);
-      }
-    }
-    return highlight;
-  }
-
-  void TextAnalyzer::analyzeLine(const U8String& text, const TextLineInfo& line_info, LineAnalyzeResult& result) const {
-    m_line_highlight_analyzer_->analyzeLine(text, line_info, result);
-  }
-
-  const HighlightConfig& TextAnalyzer::getHighlightConfig() const {
-    return m_line_highlight_analyzer_->getHighlightConfig();
-  }
-
-  SharedPtr<IndentGuideResult> TextAnalyzer::analyzeIndentGuides(const U8String& text) {
-    auto temp_doc = makeSharedPtr<Document>("", text);
-    ScopeGuideAnalyzer analyzer(m_rule_, temp_doc, m_config_);
-    return analyzer.analyzeLineRange({0, temp_doc == nullptr ? 0 : temp_doc->getLineCount()});
-  }
-
-  SharedPtr<BracketPairResult> TextAnalyzer::analyzeBracketPairs(const U8String& text) {
-    auto temp_doc = makeSharedPtr<Document>("", text);
-    BracketPairAnalyzer analyzer(m_rule_, temp_doc, m_config_);
-    return analyzer.analyzeLineRange({0, temp_doc == nullptr ? 0 : temp_doc->getLineCount()});
-  }
-
-  // ===================================== LineHighlightAnalyzer ============================================
-  LineHighlightAnalyzer::LineHighlightAnalyzer(const SharedPtr<SyntaxRule>& syntax_rule, const HighlightConfig& config)
-    : m_rule_(syntax_rule), m_config_(config) {
-  }
-
-  void LineHighlightAnalyzer::analyzeLine(const U8String& text, const TextLineInfo& info, LineAnalyzeResult& result) const {
-    if (text.empty()) {
-      result.end_state = info.start_state;
-      result.char_count = 0;
+    if (inner_state_id < 0 || !m_rule_->containsRule(inner_state_id)) {
+      out_spans.push_back({0, delim_style_id, body_start_col, body_len_cols});
       return;
     }
 
-    size_t current_char_pos = 0;
-    int32_t current_state = info.start_state;
-    size_t line_char_count = Utf8Util::countChars(text);
+    // If the delimited span has an innerState (e.g. string escapes/interpolation), run sub-state expansion
+    // only when a trigger byte of innerState actually exists in the body; otherwise emit one merged span.
+    const StateRule& inner_sr = m_rule_->getStateRule(inner_state_id);
+    std::string_view body_view(scan_text.data() + body_start_byte, body_end_byte - body_start_byte);
+    if (inner_sr.use_fast_dispatch) {
+      const uint8_t* trig = inner_sr.has_bulk_fallback ? inner_sr.bulk_stop_mask : inner_sr.any_rule_first_mask;
+      if (!containsAnyByteInMask(body_view, trig)) {
+        const int32_t sid = inner_sr.has_bulk_fallback ? inner_sr.bulk_fallback_style_id : delim_style_id;
+        out_spans.push_back({0, sid, body_start_col, body_len_cols});
+        return;
+      }
+    }
+
+    List<CaptureGroupMatch> inner_spans;
+    expandSubStateMatches(body_view, inner_state_id, body_start_col, 0, cursor.unit, inner_spans);
+    if (inner_spans.empty()) {
+      out_spans.push_back({0, delim_style_id, body_start_col, body_len_cols});
+      return;
+    }
+    size_t cur_col = body_start_col;
+    for (const CaptureGroupMatch& gm : inner_spans) {
+      if (gm.start > cur_col) {
+        out_spans.push_back({0, delim_style_id, cur_col, gm.start - cur_col});
+      }
+      out_spans.push_back(gm);
+      if (gm.start + gm.length > cur_col) {
+        cur_col = gm.start + gm.length;
+      }
+    }
+    if (cur_col < body_end_col) {
+      out_spans.push_back({0, delim_style_id, cur_col, body_end_col - cur_col});
+    }
+  }
+
+  void LineHighlightAnalyzer::analyzeLine(std::string_view text, int32_t start_state, ColumnUnit unit,
+                                          List<Token>& out_tokens, int32_t& out_end_state, bool& out_truncated) const {
+    out_truncated = false;
+    if (text.empty() || m_rule_ == nullptr) {
+      out_end_state = start_state;
+      return;
+    }
+
+    // Truncate pathological single lines at a valid UTF-8 codepoint boundary so regexes stay strictly O(L).
+    std::string_view scan_text = text;
+    if (m_max_line_bytes_ > 0 && text.size() > m_max_line_bytes_) {
+      scan_text = text.substr(0, Utf8Util::alignToUtf8Boundary(text, m_max_line_bytes_));
+      out_truncated = true;
+    }
+
+    uint64_t line_bits[2];
+    const bool is_pure_ascii = computeLineAsciiBits(scan_text, line_bits);
+
+    LineCursor cursor;
+    cursor.text = scan_text;
+    cursor.unit = unit;
+    cursor.byte_pos = 0;
+    cursor.col_pos = 0;
+    cursor.fast_byte_eq_col = (unit == ColumnUnit::UTF8_BYTES) || is_pure_ascii;
+
+    auto region_lease = ThreadOnigScratch::instance().acquireRegion();
+    OnigRegion* region = region_lease.region;
+
+    const size_t base_token_idx = out_tokens.size();
+    auto pushToken = [&](uint32_t col, uint32_t len, int32_t style_id) {
+      if (len == 0) return;
+      uint16_t sid = static_cast<uint16_t>(style_id > 0 ? style_id : 0);
+      if (out_tokens.size() > base_token_idx) {
+        Token& last = out_tokens.back();
+        if (last.start + last.length == col && last.style_id == sid) {
+          last.length += len;
+          return;
+        }
+      }
+      out_tokens.push_back(Token{col, len, sid, 0});
+    };
+
+    const unsigned char* raw = reinterpret_cast<const unsigned char*>(scan_text.data());
+    const size_t len = scan_text.size();
+
+    size_t current_byte_pos = 0;
+    size_t ascii_word_end = 0;
+    int32_t current_state = start_state;
     bool had_zero_width = false;
-    // Keep matching until the last character of the current line
-    while (current_char_pos < line_char_count) {
-      MatchResult match_result = matchAtPosition(text, current_char_pos, current_state);
-      if (!match_result.matched) {
-        current_char_pos++;
+    MatchResult match_result;
+    List<CaptureGroupMatch> delim_spans;
+
+    int32_t cached_top_state = -1;
+    const StateRule* cached_sr = nullptr;
+
+    while (current_byte_pos < len) {
+      const int32_t top_state = m_rule_->resolveTopState(current_state);
+      if (top_state != cached_top_state) {
+        if (!m_rule_->containsRule(top_state)) break;
+        cached_sr = &m_rule_->getStateRule(top_state);
+        cached_top_state = top_state;
+      }
+      const StateRule& sr = *cached_sr;
+
+      if (sr.is_delim_continuation) {
+        const DelimitedSpec& ds = sr.delim_cont_spec;
+        size_t found = scanDelimitedEnd(scan_text, current_byte_pos, ds.end, ds.escape);
+        size_t body_end = (found == std::string_view::npos) ? len : found;
+        delim_spans.clear();
+        emitDelimitedBody(scan_text, current_byte_pos, body_end, ds.style_id, ds.inner_state, cursor, delim_spans);
+        for (const CaptureGroupMatch& gm : delim_spans) {
+          pushToken(static_cast<uint32_t>(gm.start), static_cast<uint32_t>(gm.length), gm.style);
+        }
+        if (found == std::string_view::npos) {
+          current_byte_pos = len;
+          break;
+        }
+        size_t close_end = found + ds.end.size();
+        size_t c_start = cursor.byteToCol(found);
+        size_t c_end = cursor.byteToCol(close_end);
+        pushToken(static_cast<uint32_t>(c_start), static_cast<uint32_t>(c_end - c_start), ds.style_id);
+        current_byte_pos = close_end;
+        current_state = m_rule_->applyStateTransition(current_state, -1, -1, 1);
         had_zero_width = false;
         continue;
       }
-      // Allow at most one zero-width match at the same position to prevent infinite loop
-      if (match_result.length == 0) {
-        if (had_zero_width) {
-          current_char_pos++;
+
+      if (!sr.use_fast_dispatch) {
+        size_t match_end_byte = current_byte_pos;
+        const bool matched = matchAtBytePosition(scan_text, current_byte_pos, top_state,
+                                                 region, cursor, match_result, match_end_byte);
+        if (!matched) {
+          if (!sr.has_g_anchor) break;
+          current_byte_pos = advanceOneUtf8Char(scan_text, current_byte_pos);
           had_zero_width = false;
           continue;
         }
-        had_zero_width = true;
-      } else {
-        had_zero_width = false;
-      }
-      if (match_result.length > 0) {
-        addLineHighlightResult(result.highlight, info, current_state, match_result);
-      }
-      current_char_pos = match_result.start + match_result.length;
-      if (match_result.goto_state >= 0) {
-        current_state = match_result.goto_state;
-      }
-    }
-    StateRule& state_rule = m_rule_->getStateRule(current_state);
-    if (state_rule.line_end_state >= 0) { // If current state has a line-end state, switch to it
-      current_state = state_rule.line_end_state;
-    }
-    result.end_state = current_state;
-    result.char_count = line_char_count;
-  }
-
-  const HighlightConfig& LineHighlightAnalyzer::getHighlightConfig() const {
-    return m_config_;
-  }
-
-  MatchResult LineHighlightAnalyzer::matchAtPosition(const U8String& text, size_t start_char_pos, int32_t syntax_state) const {
-    MatchResult result;
-    if (!m_rule_->containsRule(syntax_state)) {
-      return result;
-    }
-    StateRule& state_rule = m_rule_->getStateRule(syntax_state);
-    size_t start_byte_pos = Utf8Util::charPosToBytePos(text, start_char_pos);
-
-    OnigRegion* region = onig_region_new();
-    const OnigUChar* start = (const OnigUChar*)(text.c_str() + start_byte_pos);
-    const OnigUChar* end = (const OnigUChar*)(text.c_str() + text.length());
-    const OnigUChar* range_end = end;
-
-    int match_byte_pos = onig_search(state_rule.regex, (OnigUChar*)text.c_str(),
-      end, start, range_end, region, ONIG_OPTION_NONE);
-    if (match_byte_pos >= 0) {
-      size_t match_start_byte = match_byte_pos;
-      size_t match_end_byte = region->end[0];
-      if (match_end_byte < match_start_byte) {
-        return result;
-      }
-      size_t match_length_bytes = match_end_byte - match_start_byte;
-
-      size_t match_start_char = Utf8Util::bytePosToCharPos(text, match_start_byte);
-      size_t match_end_char = Utf8Util::bytePosToCharPos(text, match_end_byte);
-      size_t match_length_chars = match_end_char - match_start_char;
-
-      result.matched = true;
-      result.start = match_start_char;
-      result.length = match_length_chars;
-      result.state = syntax_state;
-      result.matched_text = Utf8Util::utf8Substr(text, match_start_char, match_length_chars);
-
-      findMatchedRuleAndGroup(state_rule, region, text, match_start_byte, match_end_byte, result);
-    }
-    onig_region_free(region, 1);
-    return result;
-  }
-
-  void LineHighlightAnalyzer::findMatchedRuleAndGroup(const StateRule& state_rule, const OnigRegion* region,
-    const U8String& text, size_t match_start_byte, size_t match_end_byte, MatchResult& result) const {
-    for (int32_t rule_idx = 0; rule_idx < static_cast<int32_t>(state_rule.token_rules.size()); ++rule_idx) {
-      const TokenRule& token_rule = state_rule.token_rules[rule_idx];
-      int32_t token_group_start = token_rule.group_offset_start;
-      if (region->beg[token_group_start] != static_cast<int>(match_start_byte)
-        || region->end[token_group_start] != static_cast<int>(match_end_byte)) {
+        if (match_result.length == 0) {
+          if (had_zero_width) {
+            current_byte_pos = advanceOneUtf8Char(scan_text, current_byte_pos);
+            had_zero_width = false;
+            continue;
+          }
+          had_zero_width = true;
+        } else {
+          had_zero_width = false;
+        }
+        if (match_result.length > 0) {
+          if (match_result.capture_groups.empty()) {
+            pushToken(static_cast<uint32_t>(match_result.start),
+                      static_cast<uint32_t>(match_result.length), match_result.style);
+          } else {
+            for (const CaptureGroupMatch& gm : match_result.capture_groups) {
+              pushToken(static_cast<uint32_t>(gm.start),
+                        static_cast<uint32_t>(gm.length), gm.style);
+            }
+          }
+        }
+        current_byte_pos = match_end_byte;
+        if (match_result.goto_state >= 0 || match_result.push_state >= 0 || match_result.pop_count > 0) {
+          current_state = m_rule_->applyStateTransition(current_state, match_result.goto_state,
+                                                        match_result.push_state, match_result.pop_count);
+        }
         continue;
       }
 
-      result.token_rule_idx = rule_idx;
+      const unsigned char ch = raw[current_byte_pos];
+      if (sr.has_bulk_fallback) {
+        if (!sr.bulk_stop_mask[ch]) {
+          size_t run_end = current_byte_pos + 1;
+          while (run_end < len && !sr.bulk_stop_mask[raw[run_end]]) ++run_end;
+          const size_t sc = cursor.byteToCol(current_byte_pos);
+          const size_t ec = cursor.byteToCol(run_end);
+          pushToken(static_cast<uint32_t>(sc), static_cast<uint32_t>(ec - sc), sr.bulk_fallback_style_id);
+          current_byte_pos = run_end;
+          had_zero_width = false;
+          continue;
+        }
+      } else if (!sr.any_rule_first_mask[ch]) {
+        size_t skip = current_byte_pos + 1;
+        while (skip < len && !sr.any_rule_first_mask[raw[skip]]) ++skip;
+        current_byte_pos = skip;
+        had_zero_width = false;
+        continue;
+      }
+
+      // Maintain a monotonic word-end cursor so identifier-follow rules never rescan the same long
+      // identifier repeatedly (prevents O(L^2) behavior on multi-kilobyte identifiers).
+      const List<uint16_t>& cands = sr.dispatch_table[ch];
+      if (is_pure_ascii && current_byte_pos >= ascii_word_end && isAsciiWordByteFast(ch)) {
+        ascii_word_end = current_byte_pos + 1;
+        while (ascii_word_end < len && isAsciiWordByteFast(raw[ascii_word_end])) ++ascii_word_end;
+      }
+      bool matched = false;
+      for (uint16_t ridx : cands) {
+        const TokenRule& tr = sr.token_rules[ridx];
+        if (tr.exec_kind == FastExecKind::DELIMITED) {
+          const DelimitedSpec& ds = tr.delim_spec;
+          const size_t slen = ds.start.size();
+          if (current_byte_pos + slen > len) continue;
+          if (slen > 1 && std::memcmp(scan_text.data() + current_byte_pos + 1, ds.start.data() + 1, slen - 1) != 0) {
+            continue;
+          }
+          matched = true;
+          had_zero_width = false;
+          const size_t body_start = current_byte_pos + slen;
+          const size_t open_sc = cursor.byteToCol(current_byte_pos);
+          const size_t open_ec = cursor.byteToCol(body_start);
+
+          if (ds.kind == ScopeSkipKind::LINE_COMMENT) {
+            if (ds.inner_state < 0) {
+              const size_t line_ec = cursor.byteToCol(len);
+              pushToken(static_cast<uint32_t>(open_sc), static_cast<uint32_t>(line_ec - open_sc), ds.style_id);
+            } else {
+              pushToken(static_cast<uint32_t>(open_sc), static_cast<uint32_t>(open_ec - open_sc), ds.style_id);
+              delim_spans.clear();
+              emitDelimitedBody(scan_text, body_start, len, ds.style_id, ds.inner_state, cursor, delim_spans);
+              for (const CaptureGroupMatch& gm : delim_spans) {
+                pushToken(static_cast<uint32_t>(gm.start), static_cast<uint32_t>(gm.length), gm.style);
+              }
+            }
+            current_byte_pos = len;
+            break;
+          }
+
+          size_t found = scanDelimitedEnd(scan_text, body_start, ds.end, ds.escape);
+          if (found != std::string_view::npos) {
+            const size_t close_end = found + ds.end.size();
+            if (ds.inner_state < 0) {
+              const size_t close_ec = cursor.byteToCol(close_end);
+              pushToken(static_cast<uint32_t>(open_sc), static_cast<uint32_t>(close_ec - open_sc), ds.style_id);
+            } else {
+              pushToken(static_cast<uint32_t>(open_sc), static_cast<uint32_t>(open_ec - open_sc), ds.style_id);
+              delim_spans.clear();
+              emitDelimitedBody(scan_text, body_start, found, ds.style_id, ds.inner_state, cursor, delim_spans);
+              for (const CaptureGroupMatch& gm : delim_spans) {
+                pushToken(static_cast<uint32_t>(gm.start), static_cast<uint32_t>(gm.length), gm.style);
+              }
+              const size_t c_sc = cursor.byteToCol(found);
+              const size_t c_ec = cursor.byteToCol(close_end);
+              pushToken(static_cast<uint32_t>(c_sc), static_cast<uint32_t>(c_ec - c_sc), ds.style_id);
+            }
+            current_byte_pos = close_end;
+          } else {
+            if (ds.inner_state < 0) {
+              const size_t line_ec = cursor.byteToCol(len);
+              pushToken(static_cast<uint32_t>(open_sc), static_cast<uint32_t>(line_ec - open_sc), ds.style_id);
+            } else {
+              pushToken(static_cast<uint32_t>(open_sc), static_cast<uint32_t>(open_ec - open_sc), ds.style_id);
+              delim_spans.clear();
+              emitDelimitedBody(scan_text, body_start, len, ds.style_id, ds.inner_state, cursor, delim_spans);
+              for (const CaptureGroupMatch& gm : delim_spans) {
+                pushToken(static_cast<uint32_t>(gm.start), static_cast<uint32_t>(gm.length), gm.style);
+              }
+            }
+            current_byte_pos = len;
+            if (ds.multi_line && ds.cont_state_id >= 0) {
+              current_state = m_rule_->applyStateTransition(current_state, -1, ds.cont_state_id, 0);
+            }
+          }
+          break;
+        }
+
+        int32_t style_id = 0;
+        size_t match_end_byte = current_byte_pos;
+        bool used_onig_groups = false;
+        if (!runSingleRuleAt(tr, scan_text, current_byte_pos, is_pure_ascii, ascii_word_end, line_bits,
+                             region, m_regex_retry_limit_, style_id, match_end_byte, used_onig_groups)) {
+          continue;
+        }
+        matched = true;
+        if (match_end_byte == current_byte_pos) {
+          if (had_zero_width) {
+            current_byte_pos = advanceOneUtf8Char(scan_text, current_byte_pos);
+            had_zero_width = false;
+            break;
+          }
+          had_zero_width = true;
+        } else {
+          had_zero_width = false;
+          const size_t sc = cursor.byteToCol(current_byte_pos);
+          const size_t ec = cursor.byteToCol(match_end_byte);
+          const size_t col_len = ec - sc;
+          if (!used_onig_groups) {
+            pushToken(static_cast<uint32_t>(sc), static_cast<uint32_t>(col_len), style_id);
+          } else {
+            match_result.capture_groups.clear();
+            const int32_t whole_sub = tr.getGroupSubState(0);
+            if (whole_sub >= 0) {
+              std::string_view sv(scan_text.data() + current_byte_pos, match_end_byte - current_byte_pos);
+              expandSubStateMatches(sv, whole_sub, sc, 0, cursor.unit, match_result.capture_groups);
+            } else if (tr.group_count > 0) {
+              buildCaptureGroups(tr, region, 0, scan_text, current_byte_pos, match_end_byte, sc, cursor, match_result);
+            }
+            if (match_result.capture_groups.empty()) {
+              pushToken(static_cast<uint32_t>(sc), static_cast<uint32_t>(col_len), style_id);
+            } else {
+              for (const CaptureGroupMatch& gm : match_result.capture_groups) {
+                pushToken(static_cast<uint32_t>(gm.start), static_cast<uint32_t>(gm.length), gm.style);
+              }
+            }
+          }
+        }
+        current_byte_pos = match_end_byte;
+        if (tr.goto_state >= 0 || tr.push_state >= 0 || tr.pop_count > 0) {
+          current_state = m_rule_->applyStateTransition(current_state, tr.goto_state, tr.push_state, tr.pop_count);
+        }
+        break;
+      }
+
+      if (!matched) {
+        size_t next_pos = advanceOneUtf8Char(scan_text, current_byte_pos);
+        if (sr.has_bulk_fallback) {
+          const size_t sc = cursor.byteToCol(current_byte_pos);
+          const size_t ec = cursor.byteToCol(next_pos);
+          pushToken(static_cast<uint32_t>(sc), static_cast<uint32_t>(ec - sc), sr.bulk_fallback_style_id);
+        }
+        current_byte_pos = next_pos;
+        had_zero_width = false;
+      }
+    }
+
+    out_end_state = m_rule_->applyLineEndState(current_state);
+  }
+
+  int32_t LineHighlightAnalyzer::advanceLineStateOnly(std::string_view text, int32_t start_state) const {
+    if (text.empty() || m_rule_ == nullptr) {
+      return start_state;
+    }
+
+    std::string_view scan_text = text;
+    if (m_max_line_bytes_ > 0 && text.size() > m_max_line_bytes_) {
+      scan_text = text.substr(0, Utf8Util::alignToUtf8Boundary(text, m_max_line_bytes_));
+    }
+
+    const int32_t init_top = m_rule_->resolveTopState(start_state);
+    if (!m_rule_->containsRule(init_top)) {
+      return start_state;
+    }
+    const StateRule& init_sr = m_rule_->getStateRule(init_top);
+    size_t current_byte_pos = 0;
+    size_t ascii_word_end = 0;
+    int32_t current_state = start_state;
+
+    // State-only fast path: if the current state is a multi-line delimited continuation or has a compile-time
+    // boundary skip filter and none of the state-changing literals/bytes appear on this line, exit immediately.
+    if (init_sr.is_delim_continuation) {
+      size_t found = scanDelimitedEnd(scan_text, 0, init_sr.delim_cont_spec.end, init_sr.delim_cont_spec.escape);
+      if (found == std::string_view::npos) {
+        return start_state;
+      }
+      current_byte_pos = found + init_sr.delim_cont_spec.end.size();
+      current_state = m_rule_->applyStateTransition(current_state, -1, -1, 1);
+      if (current_byte_pos >= scan_text.size()) {
+        return m_rule_->applyLineEndState(current_state);
+      }
+    } else if (init_top == start_state) {
+      switch (init_sr.state_skip_kind) {
+      case StateSkipFilterKind::NEVER_CHANGES:
+        return init_sr.state_skip_eol_state;
+      case StateSkipFilterKind::LITERALS:
+        if (!containsAnyLiteral(scan_text, init_sr.state_skip_literals, init_sr.state_skip_mask)) {
+          return init_sr.state_skip_eol_state;
+        }
+        break;
+      case StateSkipFilterKind::BYTE_MASK:
+        if (!containsAnyByteInMask(scan_text, init_sr.state_skip_mask)) {
+          return init_sr.state_skip_eol_state;
+        }
+        break;
+      default:
+        break;
+      }
+    }
+
+    uint64_t line_bits[2];
+    const bool is_pure_ascii = computeLineAsciiBits(scan_text, line_bits);
+
+    auto region_lease = ThreadOnigScratch::instance().acquireRegion();
+    OnigRegion* region = region_lease.region;
+
+    const unsigned char* raw = reinterpret_cast<const unsigned char*>(scan_text.data());
+    const size_t len = scan_text.size();
+    bool had_zero_width = false;
+
+    int32_t cached_top_state = -1;
+    const StateRule* cached_sr = nullptr;
+
+    while (current_byte_pos < len) {
+      const int32_t top_state = m_rule_->resolveTopState(current_state);
+      if (top_state != cached_top_state) {
+        if (!m_rule_->containsRule(top_state)) break;
+        cached_sr = &m_rule_->getStateRule(top_state);
+        cached_top_state = top_state;
+      }
+      const StateRule& sr = *cached_sr;
+
+      if (sr.is_delim_continuation) {
+        size_t found = scanDelimitedEnd(scan_text, current_byte_pos, sr.delim_cont_spec.end, sr.delim_cont_spec.escape);
+        if (found == std::string_view::npos) {
+          break;
+        }
+        current_byte_pos = found + sr.delim_cont_spec.end.size();
+        current_state = m_rule_->applyStateTransition(current_state, -1, -1, 1);
+        had_zero_width = false;
+        continue;
+      }
+
+      if (!sr.use_fast_dispatch) {
+        if (sr.regex == nullptr) break;
+        int match_byte_pos = runOnigSearch(sr.regex, scan_text, current_byte_pos,
+                                           region, m_regex_retry_limit_);
+        if (match_byte_pos < 0) {
+          if (!sr.has_g_anchor) break;
+          current_byte_pos = advanceOneUtf8Char(scan_text, current_byte_pos);
+          had_zero_width = false;
+          continue;
+        }
+        const int match_start_int = match_byte_pos;
+        const int match_end_int = region->end[0];
+        if (match_end_int < match_start_int) break;
+        if (match_end_int == match_start_int) {
+          if (had_zero_width) {
+            current_byte_pos = advanceOneUtf8Char(scan_text, current_byte_pos);
+            had_zero_width = false;
+            continue;
+          }
+          had_zero_width = true;
+        } else {
+          had_zero_width = false;
+        }
+        int32_t goto_state = -1, push_state = -1, pop_count = 0;
+        const int32_t* offsets = sr.token_group_offsets.data();
+        const size_t rule_count = sr.token_group_offsets.size();
+        for (size_t i = 0; i < rule_count; ++i) {
+          int32_t g = offsets[i];
+          if (region->beg[g] == match_start_int && region->end[g] == match_end_int) {
+            const TokenRule& tr = sr.token_rules[i];
+            goto_state = tr.goto_state;
+            push_state = tr.push_state;
+            pop_count = tr.pop_count;
+            break;
+          }
+        }
+        current_byte_pos = static_cast<size_t>(match_end_int);
+        if (goto_state >= 0 || push_state >= 0 || pop_count > 0) {
+          current_state = m_rule_->applyStateTransition(current_state, goto_state, push_state, pop_count);
+        }
+        continue;
+      }
+
+      const unsigned char ch = raw[current_byte_pos];
+      if (sr.has_bulk_fallback) {
+        if (!sr.bulk_stop_mask[ch]) {
+          size_t run_end = current_byte_pos + 1;
+          while (run_end < len && !sr.bulk_stop_mask[raw[run_end]]) ++run_end;
+          current_byte_pos = run_end;
+          had_zero_width = false;
+          continue;
+        }
+      } else if (!sr.any_rule_first_mask[ch]) {
+        size_t skip = current_byte_pos + 1;
+        while (skip < len && !sr.any_rule_first_mask[raw[skip]]) ++skip;
+        current_byte_pos = skip;
+        had_zero_width = false;
+        continue;
+      }
+
+      // Maintain a monotonic word-end cursor so identifier-follow rules never rescan the same long
+      // identifier repeatedly (prevents O(L^2) behavior on multi-kilobyte identifiers).
+      const List<uint16_t>& cands = sr.dispatch_table[ch];
+      if (is_pure_ascii && current_byte_pos >= ascii_word_end && isAsciiWordByteFast(ch)) {
+        ascii_word_end = current_byte_pos + 1;
+        while (ascii_word_end < len && isAsciiWordByteFast(raw[ascii_word_end])) ++ascii_word_end;
+      }
+      bool matched = false;
+      for (uint16_t ridx : cands) {
+        const TokenRule& tr = sr.token_rules[ridx];
+        if (tr.exec_kind == FastExecKind::DELIMITED) {
+          const DelimitedSpec& ds = tr.delim_spec;
+          const size_t slen = ds.start.size();
+          if (current_byte_pos + slen > len) continue;
+          if (slen > 1 && std::memcmp(scan_text.data() + current_byte_pos + 1, ds.start.data() + 1, slen - 1) != 0) {
+            continue;
+          }
+          matched = true;
+          had_zero_width = false;
+          const size_t body_start = current_byte_pos + slen;
+          if (ds.kind == ScopeSkipKind::LINE_COMMENT) {
+            current_byte_pos = len;
+            break;
+          }
+          size_t found = scanDelimitedEnd(scan_text, body_start, ds.end, ds.escape);
+          if (found != std::string_view::npos) {
+            current_byte_pos = found + ds.end.size();
+          } else {
+            current_byte_pos = len;
+            if (ds.multi_line && ds.cont_state_id >= 0) {
+              current_state = m_rule_->applyStateTransition(current_state, -1, ds.cont_state_id, 0);
+            }
+          }
+          break;
+        }
+
+        int32_t style_id = 0;
+        size_t match_end_byte = current_byte_pos;
+        bool used_onig_groups = false;
+        if (!runSingleRuleAt(tr, scan_text, current_byte_pos, is_pure_ascii, ascii_word_end, line_bits,
+                             region, m_regex_retry_limit_, style_id, match_end_byte, used_onig_groups)) {
+          continue;
+        }
+        matched = true;
+        if (match_end_byte == current_byte_pos) {
+          if (had_zero_width) {
+            current_byte_pos = advanceOneUtf8Char(scan_text, current_byte_pos);
+            had_zero_width = false;
+            break;
+          }
+          had_zero_width = true;
+        } else {
+          had_zero_width = false;
+        }
+        current_byte_pos = match_end_byte;
+        if (tr.goto_state >= 0 || tr.push_state >= 0 || tr.pop_count > 0) {
+          current_state = m_rule_->applyStateTransition(current_state, tr.goto_state, tr.push_state, tr.pop_count);
+        }
+        break;
+      }
+
+      if (!matched) {
+        current_byte_pos = advanceOneUtf8Char(scan_text, current_byte_pos);
+        had_zero_width = false;
+      }
+    }
+
+    return m_rule_->applyLineEndState(current_state);
+  }
+
+  bool LineHighlightAnalyzer::matchAtBytePosition(std::string_view text, size_t start_byte_pos, int32_t syntax_state,
+                                                  OnigRegion* region, LineCursor& cursor, MatchResult& result,
+                                                  size_t& out_match_end_byte) const {
+    result.matched = false;
+    result.start = 0;
+    result.length = 0;
+    result.state = -1;
+    result.token_rule_idx = -1;
+    result.matched_group = -1;
+    result.style = 0;
+    result.goto_state = -1;
+    result.push_state = -1;
+    result.pop_count = 0;
+    result.capture_groups.clear();
+
+    if (!m_rule_->containsRule(syntax_state)) {
+      return false;
+    }
+    const StateRule& state_rule = m_rule_->getStateRule(syntax_state);
+    if (state_rule.regex == nullptr) {
+      return false;
+    }
+
+    int match_byte_pos = runOnigSearch(state_rule.regex, text, start_byte_pos, region, m_regex_retry_limit_);
+    if (match_byte_pos < 0) {
+      return false;
+    }
+    const size_t match_start_byte = static_cast<size_t>(match_byte_pos);
+    if (region->end[0] < match_byte_pos) {
+      return false;
+    }
+    const size_t match_end_byte = static_cast<size_t>(region->end[0]);
+    out_match_end_byte = match_end_byte;
+
+    const size_t match_start_col = cursor.byteToCol(match_start_byte);
+    const size_t match_end_col = cursor.byteToCol(match_end_byte);
+    const size_t match_length_cols = match_end_col - match_start_col;
+
+    result.matched = true;
+    result.start = match_start_col;
+    result.length = match_length_cols;
+    result.state = syntax_state;
+
+    findMatchedRuleAndGroup(state_rule, region, text, match_start_byte, match_end_byte,
+                            match_start_col, cursor, result);
+    return true;
+  }
+
+  void LineHighlightAnalyzer::findMatchedRuleAndGroup(const StateRule& state_rule, const OnigRegion* region,
+                                                      std::string_view text, size_t match_start_byte, size_t match_end_byte,
+                                                      size_t match_start_col, LineCursor& cursor, MatchResult& result) const {
+    const int start_int = static_cast<int>(match_start_byte);
+    const int end_int = static_cast<int>(match_end_byte);
+    const int32_t* offsets = state_rule.token_group_offsets.data();
+    const size_t rule_count = state_rule.token_group_offsets.size();
+    for (size_t rule_idx = 0; rule_idx < rule_count; ++rule_idx) {
+      const int32_t token_group_start = offsets[rule_idx];
+      if (region->beg[token_group_start] != start_int || region->end[token_group_start] != end_int) {
+        continue;
+      }
+
+      const TokenRule& token_rule = state_rule.token_rules[rule_idx];
+      result.token_rule_idx = static_cast<int32_t>(rule_idx);
       result.goto_state = token_rule.goto_state;
+      result.push_state = token_rule.push_state;
+      result.pop_count = token_rule.pop_count;
       result.style = token_rule.getGroupStyleId(0);
       result.matched_group = token_group_start;
 
-      // group 0 has subState
-      int32_t whole_sub_state = token_rule.getGroupSubState(0);
+      const int32_t whole_sub_state = token_rule.getGroupSubState(0);
       if (whole_sub_state >= 0) {
-        expandSubStateMatches(result.matched_text, whole_sub_state,
-          result.start, 0, result.capture_groups);
+        std::string_view sub_view(text.data() + match_start_byte, match_end_byte - match_start_byte);
+        expandSubStateMatches(sub_view, whole_sub_state, match_start_col, 0, cursor.unit, result.capture_groups);
         return;
       }
-      buildCaptureGroups(token_rule, region, text, match_start_byte, match_end_byte, result);
+      if (token_rule.group_count > 0) {
+        buildCaptureGroups(token_rule, region, token_rule.group_offset_start, text, match_start_byte, match_end_byte,
+                           match_start_col, cursor, result);
+      }
       return;
     }
   }
 
   void LineHighlightAnalyzer::buildCaptureGroups(const TokenRule& token_rule, const OnigRegion* region,
-    const U8String& text, size_t match_start_byte, size_t match_end_byte, MatchResult& result) const {
-    int32_t token_group_start = token_rule.group_offset_start;
+                                                 int32_t group_base_offset, std::string_view text, size_t match_start_byte,
+                                                 size_t match_end_byte, size_t match_start_col, LineCursor& cursor,
+                                                 MatchResult& result) const {
+    const int start_int = static_cast<int>(match_start_byte);
+    const int end_int = static_cast<int>(match_end_byte);
+    size_t local_byte = match_start_byte;
+    size_t local_col = match_start_col;
+
     for (int32_t group = 1; group <= token_rule.group_count; ++group) {
-      int32_t absolute_group = group + token_group_start;
-      int group_start_byte = region->beg[absolute_group];
-      int group_end_byte = region->end[absolute_group];
-      if (group_start_byte < static_cast<int>(match_start_byte)
-        || group_end_byte > static_cast<int>(match_end_byte)) {
+      const int32_t absolute_group = group + group_base_offset;
+      const int group_start_byte_int = region->beg[absolute_group];
+      const int group_end_byte_int = region->end[absolute_group];
+      if (group_start_byte_int < start_int || group_end_byte_int > end_int || group_end_byte_int < group_start_byte_int) {
         continue;
       }
-      size_t group_start_char = Utf8Util::bytePosToCharPos(text, group_start_byte);
-      size_t group_end_char = Utf8Util::bytePosToCharPos(text, group_end_byte);
-      size_t group_length_chars = group_end_char - group_start_char;
+      const size_t group_start_byte = static_cast<size_t>(group_start_byte_int);
+      const size_t group_end_byte = static_cast<size_t>(group_end_byte_int);
 
-      int32_t sub_state = token_rule.getGroupSubState(group);
-      if (sub_state >= 0) {
-        // Has subState, recursively match and flatten
-        U8String group_text = Utf8Util::utf8Substr(text, group_start_char, group_length_chars);
-        expandSubStateMatches(group_text, sub_state, group_start_char, group, result.capture_groups);
+      size_t group_start_col;
+      size_t group_end_col;
+      if (cursor.fast_byte_eq_col) {
+        group_start_col = group_start_byte;
+        group_end_col = group_end_byte;
       } else {
-        // No subState, generate normal CaptureGroupMatch
+        if (group_start_byte < local_byte) {
+          local_byte = match_start_byte;
+          local_col = match_start_col;
+        }
+        group_start_col = cursor.byteToColFrom(local_byte, local_col, group_start_byte);
+        local_byte = group_start_byte;
+        local_col = group_start_col;
+        group_end_col = cursor.byteToColFrom(local_byte, local_col, group_end_byte);
+        local_byte = group_end_byte;
+        local_col = group_end_col;
+      }
+      const size_t group_length_cols = group_end_col - group_start_col;
+
+      const int32_t sub_state = token_rule.getGroupSubState(group);
+      if (sub_state >= 0) {
+        std::string_view group_text(text.data() + group_start_byte, group_end_byte - group_start_byte);
+        expandSubStateMatches(group_text, sub_state, group_start_col, group, cursor.unit, result.capture_groups);
+      } else {
         CaptureGroupMatch group_match;
         group_match.group = group;
         group_match.style = token_rule.getGroupStyleId(group);
-        group_match.start = group_start_char;
-        group_match.length = group_length_chars;
+        group_match.start = group_start_col;
+        group_match.length = group_length_cols;
         result.capture_groups.push_back(group_match);
       }
     }
   }
 
-  void LineHighlightAnalyzer::expandSubStateMatches(const U8String& sub_text, int32_t sub_state,
-    size_t base_char_offset, int32_t group, List<CaptureGroupMatch>& capture_groups) const {
-    size_t sub_text_len = Utf8Util::countChars(sub_text);
-    size_t sub_pos = 0;
+  void LineHighlightAnalyzer::expandSubStateMatches(std::string_view sub_text, int32_t sub_state,
+                                                    size_t base_col_offset, int32_t group, ColumnUnit unit,
+                                                    List<CaptureGroupMatch>& capture_groups) const {
+    if (sub_text.empty()) {
+      return;
+    }
+    uint64_t line_bits[2];
+    const bool is_pure_ascii = computeLineAsciiBits(sub_text, line_bits);
+
+    LineCursor sub_cursor;
+    sub_cursor.text = sub_text;
+    sub_cursor.unit = unit;
+    sub_cursor.byte_pos = 0;
+    sub_cursor.col_pos = 0;
+    sub_cursor.fast_byte_eq_col = (unit == ColumnUnit::UTF8_BYTES) || is_pure_ascii;
+
+    auto region_lease = ThreadOnigScratch::instance().acquireRegion();
+    OnigRegion* region = region_lease.region;
+
+    const unsigned char* raw = reinterpret_cast<const unsigned char*>(sub_text.data());
+    const size_t len = sub_text.size();
+
+    size_t sub_byte_pos = 0;
+    size_t ascii_word_end = 0;
     int32_t current_state = sub_state;
     bool had_zero_width = false;
-    while (sub_pos < sub_text_len) {
-      MatchResult sub_result = matchAtPosition(sub_text, sub_pos, current_state);
-      if (!sub_result.matched) {
-        sub_pos++;
-        had_zero_width = false;
-        continue;
+    MatchResult sub_result;
+    List<CaptureGroupMatch> delim_spans;
+
+    int32_t cached_top_state = -1;
+    const StateRule* cached_sr = nullptr;
+
+    auto emitSub = [&](size_t sc, size_t col_len, int32_t sid) {
+      if (col_len > 0 && sid > 0) {
+        capture_groups.push_back({group, sid, base_col_offset + sc, col_len});
       }
-      // Allow at most one zero-width match at the same position to prevent infinite loop
-      if (sub_result.length == 0) {
-        if (had_zero_width) {
-          sub_pos++;
+    };
+
+    while (sub_byte_pos < len) {
+      const int32_t top_state = m_rule_->resolveTopState(current_state);
+      if (top_state != cached_top_state) {
+        if (!m_rule_->containsRule(top_state)) break;
+        cached_sr = &m_rule_->getStateRule(top_state);
+        cached_top_state = top_state;
+      }
+      const StateRule& sr = *cached_sr;
+
+      if (!sr.use_fast_dispatch) {
+        size_t match_end_byte = sub_byte_pos;
+        const bool matched = matchAtBytePosition(sub_text, sub_byte_pos, top_state,
+                                                 region, sub_cursor, sub_result, match_end_byte);
+        if (!matched) {
+          if (!sr.has_g_anchor) break;
+          sub_byte_pos = advanceOneUtf8Char(sub_text, sub_byte_pos);
           had_zero_width = false;
           continue;
         }
-        had_zero_width = true;
-      } else {
-        had_zero_width = false;
-      }
-      if (sub_result.length > 0) {
-        if (sub_result.capture_groups.empty()) {
-          // Sub-match has no capture groups, treat the whole match as one CaptureGroupMatch
-          if (sub_result.style > 0) {
-            CaptureGroupMatch gm;
-            gm.group = group;
-            gm.style = sub_result.style;
-            gm.start = base_char_offset + sub_result.start;
-            gm.length = sub_result.length;
-            capture_groups.push_back(gm);
+        if (sub_result.length == 0) {
+          if (had_zero_width) {
+            sub_byte_pos = advanceOneUtf8Char(sub_text, sub_byte_pos);
+            had_zero_width = false;
+            continue;
           }
+          had_zero_width = true;
         } else {
-          // Sub-match has capture groups, flatten each one
-          for (const CaptureGroupMatch& sub_gm : sub_result.capture_groups) {
-            if (sub_gm.style > 0) {
-              CaptureGroupMatch gm;
-              gm.group = group;
-              gm.style = sub_gm.style;
-              gm.start = base_char_offset + sub_gm.start;
-              gm.length = sub_gm.length;
-              capture_groups.push_back(gm);
+          had_zero_width = false;
+        }
+        if (sub_result.length > 0) {
+          if (sub_result.capture_groups.empty()) {
+            emitSub(sub_result.start, sub_result.length, sub_result.style);
+          } else {
+            for (const CaptureGroupMatch& sub_gm : sub_result.capture_groups) {
+              emitSub(sub_gm.start, sub_gm.length, sub_gm.style);
             }
           }
         }
-      }
-      sub_pos = sub_result.start + sub_result.length;
-      if (sub_result.goto_state >= 0) {
-        current_state = sub_result.goto_state;
-      }
-    }
-  }
-
-  void LineHighlightAnalyzer::addLineHighlightResult(LineHighlight& highlight, const TextLineInfo& info,
-    int32_t syntax_state, const MatchResult& match_result) const {
-    if (match_result.capture_groups.empty()) {
-      TokenSpan span;
-      span.range.start = {
-        info.line,
-        match_result.start,
-        info.start_char_offset + match_result.start
-      };
-      span.range.end = {
-        info.line,
-        match_result.start + match_result.length,
-        info.start_char_offset + match_result.start + match_result.length
-      };
-      span.state = syntax_state;
-      span.matched_text = match_result.matched_text;
-      span.style_id = match_result.style;
-      if (m_config_.inline_style && match_result.style > 0) {
-        span.inline_style = m_rule_->getInlineStyle(match_result.style);
-      }
-      span.goto_state = match_result.goto_state;
-      highlight.pushOrMergeSpan(std::move(span));
-    } else {
-      for (const CaptureGroupMatch& group_match : match_result.capture_groups) {
-        TokenSpan span;
-        span.range.start = {
-          info.line,
-          group_match.start,
-          info.start_char_offset + group_match.start
-        };
-        span.range.end = {
-          info.line,
-          group_match.start + group_match.length,
-          info.start_char_offset + group_match.start + group_match.length
-        };
-        span.state = syntax_state;
-        span.style_id = group_match.style;
-        if (m_config_.inline_style && group_match.style > 0) {
-          span.inline_style = m_rule_->getInlineStyle(group_match.style);
+        sub_byte_pos = match_end_byte;
+        if (sub_result.goto_state >= 0 || sub_result.push_state >= 0 || sub_result.pop_count > 0) {
+          current_state = m_rule_->applyStateTransition(current_state, sub_result.goto_state,
+                                                        sub_result.push_state, sub_result.pop_count);
         }
-        span.goto_state = match_result.goto_state;
-        highlight.pushOrMergeSpan(std::move(span));
+        continue;
       }
-    }
-  }
 
-  // ===================================== InternalDocumentAnalyzer ============================================
-  InternalDocumentAnalyzer::InternalDocumentAnalyzer(const SharedPtr<Document>& document, const SharedPtr<SyntaxRule>& rule,
-    const HighlightConfig& config): m_document_(document), m_rule_(rule), m_config_(config) {
-    m_highlight_ = makeSharedPtr<DocumentHighlight>();
-    m_line_highlight_analyzer_ = makeUniquePtr<LineHighlightAnalyzer>(m_rule_, config);
-    m_scope_guide_analyzer_ = makeUniquePtr<ScopeGuideAnalyzer>(m_rule_, m_document_, config);
-    m_bracket_pair_analyzer_ = makeUniquePtr<BracketPairAnalyzer>(m_rule_, m_document_, config);
-  }
-
-  void InternalDocumentAnalyzer::resetAnalysisCache() {
-    if (m_highlight_ != nullptr) {
-      m_highlight_->reset();
-    }
-    m_line_syntax_states_.clear();
-    m_valid_line_count_ = 0;
-    m_reusable_tail_start_ = 0;
-    m_reusable_tail_lines_dirty_ = false;
-    m_reusable_tail_indices_dirty_ = false;
-  }
-
-  void InternalDocumentAnalyzer::invalidateAnalysisFrom(size_t line) {
-    m_valid_line_count_ = std::min(m_valid_line_count_, line);
-  }
-
-  void InternalDocumentAnalyzer::invalidateIndentGuidesFrom(size_t line) {
-    if (m_scope_guide_analyzer_ != nullptr) {
-      m_scope_guide_analyzer_->invalidateFrom(line);
-    }
-  }
-
-  void InternalDocumentAnalyzer::invalidateBracketPairsFrom(size_t line) {
-    if (m_bracket_pair_analyzer_ != nullptr) {
-      m_bracket_pair_analyzer_->invalidateFrom(line);
-    }
-  }
-
-  void InternalDocumentAnalyzer::ensureCacheSize(size_t line_count) {
-    if (m_highlight_ == nullptr) {
-      m_highlight_ = makeSharedPtr<DocumentHighlight>();
-    }
-    if (m_highlight_->lines.size() < line_count) {
-      m_highlight_->lines.resize(line_count);
-    }
-    if (m_line_syntax_states_.size() < line_count) {
-      m_line_syntax_states_.resize(line_count, SyntaxRule::kDefaultStateId);
-    }
-  }
-
-  void InternalDocumentAnalyzer::syncCachedLinesAfterPatch(
-    size_t change_start_line, size_t old_end_line, int32_t line_delta, int32_t char_delta) {
-    if (m_highlight_ == nullptr) {
-      return;
-    }
-    size_t cached_line_count = m_highlight_->lines.size();
-    if (change_start_line >= cached_line_count) {
-      return;
-    }
-
-    size_t old_tail_begin = old_end_line + 1;
-    if (old_tail_begin >= cached_line_count) {
-      m_highlight_->lines.resize(change_start_line);
-      m_line_syntax_states_.resize(change_start_line);
-      m_valid_line_count_ = std::min(m_valid_line_count_, change_start_line);
-      m_reusable_tail_start_ = m_highlight_->lines.size();
-      m_reusable_tail_lines_dirty_ = false;
-      m_reusable_tail_indices_dirty_ = false;
-      return;
-    }
-
-    size_t new_tail_begin = old_tail_begin;
-    if (line_delta >= 0) {
-      new_tail_begin += static_cast<size_t>(line_delta);
-    } else {
-      new_tail_begin -= static_cast<size_t>(-line_delta);
-    }
-    if (line_delta > 0) {
-      m_highlight_->lines.insert(
-        m_highlight_->lines.begin() + static_cast<ptrdiff_t>(old_tail_begin),
-        static_cast<size_t>(line_delta), {});
-      m_line_syntax_states_.insert(
-        m_line_syntax_states_.begin() + static_cast<ptrdiff_t>(old_tail_begin),
-        static_cast<size_t>(line_delta), SyntaxRule::kDefaultStateId);
-    } else if (line_delta < 0) {
-      m_highlight_->lines.erase(
-        m_highlight_->lines.begin() + static_cast<ptrdiff_t>(new_tail_begin),
-        m_highlight_->lines.begin() + static_cast<ptrdiff_t>(old_tail_begin));
-      m_line_syntax_states_.erase(
-        m_line_syntax_states_.begin() + static_cast<ptrdiff_t>(new_tail_begin),
-        m_line_syntax_states_.begin() + static_cast<ptrdiff_t>(old_tail_begin));
-    }
-
-    m_valid_line_count_ = std::min(m_valid_line_count_, change_start_line);
-    m_reusable_tail_start_ = new_tail_begin;
-    m_reusable_tail_lines_dirty_ = line_delta != 0;
-    m_reusable_tail_indices_dirty_ = m_config_.show_index && char_delta != 0;
-  }
-
-  bool LineHighlight::isReusableWith(const LineHighlight& other) const {
-    if (spans.size() != other.spans.size()) {
-      return false;
-    }
-    const size_t size = spans.size();
-    for (size_t i = 0; i < size; ++i) {
-      if (!spans[i].isReusableWith(other.spans[i])) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  void InternalDocumentAnalyzer::rebaseReusableTailFrom(size_t start_line, size_t end_line_exclusive) {
-    if (m_document_ == nullptr
-      || m_highlight_ == nullptr
-      || start_line >= end_line_exclusive
-      || (!m_reusable_tail_lines_dirty_ && !m_reusable_tail_indices_dirty_)) {
-      return;
-    }
-    size_t total_line_count = std::min({end_line_exclusive, m_highlight_->lines.size(), m_document_->getLineCount()});
-    if (start_line >= total_line_count) {
-      return;
-    }
-    size_t line_start_index = m_reusable_tail_indices_dirty_ ? m_document_->charIndexOfLine(start_line) : 0;
-    for (size_t line = start_line; line < total_line_count; ++line) {
-      LineHighlight& line_highlight = m_highlight_->lines[line];
-      for (TokenSpan& span : line_highlight.spans) {
-        if (m_reusable_tail_lines_dirty_) {
-          span.range.start.line = line;
-          span.range.end.line = line;
+      const unsigned char ch = raw[sub_byte_pos];
+      if (sr.has_bulk_fallback) {
+        if (!sr.bulk_stop_mask[ch]) {
+          size_t run_end = sub_byte_pos + 1;
+          while (run_end < len && !sr.bulk_stop_mask[raw[run_end]]) ++run_end;
+          const size_t sc = sub_cursor.byteToCol(sub_byte_pos);
+          const size_t ec = sub_cursor.byteToCol(run_end);
+          emitSub(sc, ec - sc, sr.bulk_fallback_style_id);
+          sub_byte_pos = run_end;
+          had_zero_width = false;
+          continue;
         }
-        if (m_reusable_tail_indices_dirty_) {
-          span.range.start.index = line_start_index + span.range.start.column;
-          span.range.end.index = line_start_index + span.range.end.column;
-        }
+      } else if (!sr.any_rule_first_mask[ch]) {
+        size_t skip = sub_byte_pos + 1;
+        while (skip < len && !sr.any_rule_first_mask[raw[skip]]) ++skip;
+        sub_byte_pos = skip;
+        had_zero_width = false;
+        continue;
       }
-      if (m_reusable_tail_indices_dirty_) {
-        line_start_index += m_document_->getLineCharCount(line);
-      }
-    }
-  }
 
-  SharedPtr<DocumentHighlightSlice> InternalDocumentAnalyzer::buildValidSlice(const LineRange& visible_range) const {
-    auto slice = makeSharedPtr<DocumentHighlightSlice>();
-    if (m_document_ == nullptr) {
-      return slice;
-    }
-    slice->total_line_count = m_document_->getLineCount();
-    slice->start_line = std::min(visible_range.start_line, slice->total_line_count);
-    if (visible_range.line_count == 0 || slice->start_line >= slice->total_line_count) {
-      return slice;
-    }
-    size_t available_count = slice->total_line_count - slice->start_line;
-    size_t slice_line_count = std::min(visible_range.line_count, available_count);
-    slice->lines.reserve(slice_line_count);
-    for (size_t i = 0; i < slice_line_count; ++i) {
-      size_t line = slice->start_line + i;
-      if (m_highlight_ == nullptr || line >= m_valid_line_count_ || line >= m_highlight_->lines.size()) {
+      const List<uint16_t>& cands = sr.dispatch_table[ch];
+      if (is_pure_ascii && sub_byte_pos >= ascii_word_end && isAsciiWordByteFast(ch)) {
+        ascii_word_end = sub_byte_pos + 1;
+        while (ascii_word_end < len && isAsciiWordByteFast(raw[ascii_word_end])) ++ascii_word_end;
+      }
+      bool matched = false;
+      for (uint16_t ridx : cands) {
+        const TokenRule& tr = sr.token_rules[ridx];
+        if (tr.exec_kind == FastExecKind::DELIMITED) {
+          const DelimitedSpec& ds = tr.delim_spec;
+          const size_t slen = ds.start.size();
+          if (sub_byte_pos + slen > len) continue;
+          if (slen > 1 && std::memcmp(sub_text.data() + sub_byte_pos + 1, ds.start.data() + 1, slen - 1) != 0) {
+            continue;
+          }
+          matched = true;
+          had_zero_width = false;
+          const size_t body_start = sub_byte_pos + slen;
+          const size_t open_sc = sub_cursor.byteToCol(sub_byte_pos);
+          const size_t open_ec = sub_cursor.byteToCol(body_start);
+
+          if (ds.kind == ScopeSkipKind::LINE_COMMENT) {
+            if (ds.inner_state < 0) {
+              const size_t line_ec = sub_cursor.byteToCol(len);
+              emitSub(open_sc, line_ec - open_sc, ds.style_id);
+            } else {
+              emitSub(open_sc, open_ec - open_sc, ds.style_id);
+              delim_spans.clear();
+              emitDelimitedBody(sub_text, body_start, len, ds.style_id, ds.inner_state, sub_cursor, delim_spans);
+              for (const CaptureGroupMatch& gm : delim_spans) emitSub(gm.start, gm.length, gm.style);
+            }
+            sub_byte_pos = len;
+            break;
+          }
+
+          size_t found = scanDelimitedEnd(sub_text, body_start, ds.end, ds.escape);
+          size_t body_end = (found == std::string_view::npos) ? len : found;
+          if (ds.inner_state < 0) {
+            const size_t end_byte = (found == std::string_view::npos) ? len : (found + ds.end.size());
+            const size_t end_col = sub_cursor.byteToCol(end_byte);
+            emitSub(open_sc, end_col - open_sc, ds.style_id);
+            sub_byte_pos = end_byte;
+          } else {
+            emitSub(open_sc, open_ec - open_sc, ds.style_id);
+            delim_spans.clear();
+            emitDelimitedBody(sub_text, body_start, body_end, ds.style_id, ds.inner_state, sub_cursor, delim_spans);
+            for (const CaptureGroupMatch& gm : delim_spans) emitSub(gm.start, gm.length, gm.style);
+            if (found != std::string_view::npos) {
+              const size_t close_end = found + ds.end.size();
+              const size_t c_sc = sub_cursor.byteToCol(found);
+              const size_t c_ec = sub_cursor.byteToCol(close_end);
+              emitSub(c_sc, c_ec - c_sc, ds.style_id);
+              sub_byte_pos = close_end;
+            } else {
+              sub_byte_pos = len;
+            }
+          }
+          break;
+        }
+
+        int32_t style_id = 0;
+        size_t match_end_byte = sub_byte_pos;
+        bool used_onig_groups = false;
+        if (!runSingleRuleAt(tr, sub_text, sub_byte_pos, is_pure_ascii, ascii_word_end, line_bits,
+                             region, m_regex_retry_limit_, style_id, match_end_byte, used_onig_groups)) {
+          continue;
+        }
+        matched = true;
+        if (match_end_byte == sub_byte_pos) {
+          if (had_zero_width) {
+            sub_byte_pos = advanceOneUtf8Char(sub_text, sub_byte_pos);
+            had_zero_width = false;
+            break;
+          }
+          had_zero_width = true;
+        } else {
+          had_zero_width = false;
+          const size_t sc = sub_cursor.byteToCol(sub_byte_pos);
+          const size_t ec = sub_cursor.byteToCol(match_end_byte);
+          const size_t col_len = ec - sc;
+          if (!used_onig_groups) {
+            emitSub(sc, col_len, style_id);
+          } else {
+            sub_result.capture_groups.clear();
+            const int32_t whole_sub = tr.getGroupSubState(0);
+            if (whole_sub >= 0) {
+              std::string_view sv(sub_text.data() + sub_byte_pos, match_end_byte - sub_byte_pos);
+              expandSubStateMatches(sv, whole_sub, sc, 0, sub_cursor.unit, sub_result.capture_groups);
+            } else if (tr.group_count > 0) {
+              buildCaptureGroups(tr, region, 0, sub_text, sub_byte_pos, match_end_byte, sc, sub_cursor, sub_result);
+            }
+            if (sub_result.capture_groups.empty()) {
+              emitSub(sc, col_len, style_id);
+            } else {
+              for (const CaptureGroupMatch& sub_gm : sub_result.capture_groups) {
+                emitSub(sub_gm.start, sub_gm.length, sub_gm.style);
+              }
+            }
+          }
+        }
+        sub_byte_pos = match_end_byte;
+        if (tr.goto_state >= 0 || tr.push_state >= 0 || tr.pop_count > 0) {
+          current_state = m_rule_->applyStateTransition(current_state, tr.goto_state, tr.push_state, tr.pop_count);
+        }
         break;
       }
-      slice->lines.push_back(m_highlight_->lines[line]);
-    }
-    return slice;
-  }
 
-  void InternalDocumentAnalyzer::ensureAnalyzedThrough(size_t inclusive_end_line) {
-    if (m_rule_ == nullptr || m_document_ == nullptr) {
-      return;
-    }
-    const size_t line_count = m_document_->getLineCount();
-    if (line_count == 0) {
-      resetAnalysisCache();
-      return;
-    }
-    size_t target_line = std::min(inclusive_end_line, line_count - 1);
-    if (m_valid_line_count_ > target_line) {
-      return;
-    }
-
-    size_t comparable_cached_end = m_highlight_ == nullptr ? 0 : m_highlight_->lines.size();
-    size_t comparable_reusable_start = std::min(m_reusable_tail_start_, comparable_cached_end);
-    ensureCacheSize(target_line + 1);
-    size_t line_start_index = m_document_->charIndexOfLine(m_valid_line_count_);
-
-    while (m_valid_line_count_ <= target_line) {
-      size_t line = m_valid_line_count_;
-      int32_t current_state = line == 0 ? SyntaxRule::kDefaultStateId : m_line_syntax_states_[line - 1];
-      const DocumentLine& document_line = m_document_->getLine(line);
-      TextLineInfo info = {line, current_state, line_start_index};
-      LineAnalyzeResult result;
-      m_line_highlight_analyzer_->analyzeLine(document_line.text, info, result);
-
-      bool comparable_old = line >= comparable_reusable_start && line < comparable_cached_end;
-      int32_t old_state = comparable_old ? m_line_syntax_states_[line] : SyntaxRule::kDefaultStateId;
-      bool stable = comparable_old
-        && old_state == result.end_state
-        && result.highlight.isReusableWith(m_highlight_->lines[line]);
-
-      m_line_syntax_states_[line] = result.end_state;
-      m_highlight_->lines[line] = std::move(result.highlight);
-      m_valid_line_count_ = line + 1;
-      line_start_index += result.char_count + Document::getLineEndingWidth(document_line.ending);
-
-      if (stable) {
-        if (line + 1 < comparable_cached_end) {
-          rebaseReusableTailFrom(line + 1, comparable_cached_end);
+      if (!matched) {
+        size_t next_pos = advanceOneUtf8Char(sub_text, sub_byte_pos);
+        if (sr.has_bulk_fallback) {
+          const size_t sc = sub_cursor.byteToCol(sub_byte_pos);
+          const size_t ec = sub_cursor.byteToCol(next_pos);
+          emitSub(sc, ec - sc, sr.bulk_fallback_style_id);
         }
-        m_valid_line_count_ = comparable_cached_end;
-        m_reusable_tail_start_ = comparable_cached_end;
-        m_reusable_tail_lines_dirty_ = false;
-        m_reusable_tail_indices_dirty_ = false;
-        if (m_valid_line_count_ <= target_line) {
-          line_start_index = m_document_->charIndexOfLine(m_valid_line_count_);
-        }
+        sub_byte_pos = next_pos;
+        had_zero_width = false;
       }
     }
-
-    if (m_highlight_ != nullptr && m_valid_line_count_ >= m_highlight_->lines.size()) {
-      m_reusable_tail_start_ = m_highlight_->lines.size();
-      m_reusable_tail_lines_dirty_ = false;
-      m_reusable_tail_indices_dirty_ = false;
-    }
   }
 
-  TextPosition InternalDocumentAnalyzer::resolveCharBoundaryPosition(size_t char_index) const {
-    if (m_document_ == nullptr) {
-      return {};
-    }
-    const size_t line_count = m_document_->getLineCount();
-    if (line_count == 0) {
-      return {0, 0, 0};
-    }
-    const size_t total_chars = m_document_->totalChars();
-    char_index = std::min(char_index, total_chars);
-    if (char_index == total_chars) {
-      const size_t last_line = line_count - 1;
-      return {last_line, m_document_->getLineCharCount(last_line), total_chars};
-    }
-    return m_document_->charIndexToPosition(char_index);
-  }
-
-  SharedPtr<DocumentHighlight> InternalDocumentAnalyzer::analyzeHighlight() {
-    if (m_rule_ == nullptr) {
-      return nullptr;
-    }
-    resetAnalysisCache();
-    if (m_document_ != nullptr && m_document_->getLineCount() > 0) {
-      ensureAnalyzedThrough(m_document_->getLineCount() - 1);
-    }
-    return m_highlight_;
-  }
-
-  SharedPtr<DocumentHighlightSlice> InternalDocumentAnalyzer::analyzeHighlightLineRange(const LineRange& visible_range) {
-    if (m_rule_ == nullptr) {
-      return nullptr;
-    }
-    if (m_document_ != nullptr
-      && visible_range.line_count > 0
-      && visible_range.start_line < m_document_->getLineCount()) {
-      size_t end_line = visible_range.start_line + visible_range.line_count - 1;
-      ensureAnalyzedThrough(end_line);
-    }
-    return buildValidSlice(visible_range);
-  }
-
-  SharedPtr<DocumentHighlight> InternalDocumentAnalyzer::analyzeHighlightIncremental(const TextRange& range, const U8String& new_text) {
-    if (m_rule_ == nullptr) {
-      return nullptr;
-    }
-    size_t old_end_line = range.end.line;
-    PatchResult patch_result = m_document_->patch(range, new_text);
-    size_t change_start_line = range.start.line;
-    syncCachedLinesAfterPatch(change_start_line, old_end_line, patch_result.line_delta, patch_result.char_delta);
-    invalidateAnalysisFrom(change_start_line);
-    invalidateIndentGuidesFrom(change_start_line);
-    invalidateBracketPairsFrom(change_start_line);
-    if (m_document_ != nullptr && m_document_->getLineCount() > 0) {
-      ensureAnalyzedThrough(m_document_->getLineCount() - 1);
-    }
-    return m_highlight_;
-  }
-
-  SharedPtr<DocumentHighlight> InternalDocumentAnalyzer::analyzeHighlightIncremental(size_t start_index, size_t end_index, const U8String& new_text) {
-    TextPosition start_pos = resolveCharBoundaryPosition(start_index);
-    TextPosition end_pos = resolveCharBoundaryPosition(end_index);
-    return analyzeHighlightIncremental(TextRange{start_pos, end_pos}, new_text);
-  }
-
-  SharedPtr<DocumentHighlightSlice> InternalDocumentAnalyzer::analyzeHighlightIncrementalInLineRange(
-    const TextRange& range, const U8String& new_text, const LineRange& visible_range) {
-    if (m_rule_ == nullptr) {
-      return nullptr;
-    }
-    size_t old_end_line = range.end.line;
-    PatchResult patch_result = m_document_->patch(range, new_text);
-    size_t change_start_line = range.start.line;
-    syncCachedLinesAfterPatch(change_start_line, old_end_line, patch_result.line_delta, patch_result.char_delta);
-    invalidateAnalysisFrom(change_start_line);
-    invalidateIndentGuidesFrom(change_start_line);
-    invalidateBracketPairsFrom(change_start_line);
-    if (m_document_ != nullptr
-      && visible_range.line_count > 0
-      && visible_range.start_line < m_document_->getLineCount()) {
-      size_t end_line = visible_range.start_line + visible_range.line_count - 1;
-      ensureAnalyzedThrough(end_line);
-    }
-    return buildValidSlice(visible_range);
-  }
-
-  SharedPtr<DocumentHighlightSlice> InternalDocumentAnalyzer::getHighlightSlice(const LineRange& visible_range) const {
-    return buildValidSlice(visible_range);
-  }
-
-  SharedPtr<Document> InternalDocumentAnalyzer::getDocument() const {
-    return m_document_;
-  }
-
-  const HighlightConfig& InternalDocumentAnalyzer::getHighlightConfig() const {
-    return m_config_;
-  }
-
-  SharedPtr<IndentGuideResult> InternalDocumentAnalyzer::analyzeIndentGuides() {
-    if (m_scope_guide_analyzer_ == nullptr || m_document_ == nullptr) {
-      return makeSharedPtr<IndentGuideResult>();
-    }
-    return m_scope_guide_analyzer_->analyzeLineRange({0, m_document_->getLineCount()});
-  }
-
-  SharedPtr<IndentGuideResult> InternalDocumentAnalyzer::analyzeIndentGuidesInLineRange(const LineRange& visible_range) {
-    if (m_scope_guide_analyzer_ == nullptr) {
-      return makeSharedPtr<IndentGuideResult>();
-    }
-    return m_scope_guide_analyzer_->analyzeLineRange(visible_range);
-  }
-
-  SharedPtr<BracketPairResult> InternalDocumentAnalyzer::analyzeBracketPairs() {
-    if (m_bracket_pair_analyzer_ == nullptr || m_document_ == nullptr) {
-      return makeSharedPtr<BracketPairResult>();
-    }
-    return m_bracket_pair_analyzer_->analyzeLineRange({0, m_document_->getLineCount()});
-  }
-
-  SharedPtr<BracketPairResult> InternalDocumentAnalyzer::analyzeBracketPairsInLineRange(const LineRange& visible_range) {
-    if (m_bracket_pair_analyzer_ == nullptr) {
-      return makeSharedPtr<BracketPairResult>();
-    }
-    return m_bracket_pair_analyzer_->analyzeLineRange(visible_range);
-  }
-
-  // ===================================== DocumentAnalyzer ============================================
-  DocumentAnalyzer::DocumentAnalyzer(const SharedPtr<Document>& document, const SharedPtr<SyntaxRule>& rule,
-    const HighlightConfig& config): analyzer_impl_(makeUniquePtr<InternalDocumentAnalyzer>(document, rule, config)) {
-  }
-
-  SharedPtr<DocumentHighlight> DocumentAnalyzer::analyze() const {
-    return analyzer_impl_->analyzeHighlight();
-  }
-
-  SharedPtr<DocumentHighlightSlice> DocumentAnalyzer::analyzeLineRange(const LineRange& visible_range) const {
-    return analyzer_impl_->analyzeHighlightLineRange(visible_range);
-  }
-
-  SharedPtr<DocumentHighlight> DocumentAnalyzer::analyzeIncremental(const TextRange& range, const U8String& new_text) const {
-    return analyzer_impl_->analyzeHighlightIncremental(range, new_text);
-  }
-
-  SharedPtr<DocumentHighlightSlice> DocumentAnalyzer::analyzeIncrementalInLineRange(
-    const TextRange& range, const U8String& new_text, const LineRange& visible_range) const {
-    return analyzer_impl_->analyzeHighlightIncrementalInLineRange(range, new_text, visible_range);
-  }
-
-  SharedPtr<DocumentHighlightSlice> DocumentAnalyzer::getHighlightSlice(const LineRange& visible_range) const {
-    return analyzer_impl_->getHighlightSlice(visible_range);
-  }
-
-  SharedPtr<DocumentHighlight> DocumentAnalyzer::analyzeIncremental(size_t start_index, size_t end_index, const U8String& new_text) const {
-    return analyzer_impl_->analyzeHighlightIncremental(start_index, end_index, new_text);
-  }
-
-  SharedPtr<Document> DocumentAnalyzer::getDocument() const {
-    return analyzer_impl_->getDocument();
-  }
-
-  const HighlightConfig& DocumentAnalyzer::getHighlightConfig() const {
-    return analyzer_impl_->getHighlightConfig();
-  }
-
-  SharedPtr<IndentGuideResult> DocumentAnalyzer::analyzeIndentGuides() const {
-    return analyzer_impl_->analyzeIndentGuides();
-  }
-
-  SharedPtr<IndentGuideResult> DocumentAnalyzer::analyzeIndentGuidesInLineRange(const LineRange& visible_range) const {
-    return analyzer_impl_->analyzeIndentGuidesInLineRange(visible_range);
-  }
-
-  SharedPtr<BracketPairResult> DocumentAnalyzer::analyzeBracketPairs() const {
-    return analyzer_impl_->analyzeBracketPairs();
-  }
-
-  SharedPtr<BracketPairResult> DocumentAnalyzer::analyzeBracketPairsInLineRange(const LineRange& visible_range) const {
-    return analyzer_impl_->analyzeBracketPairsInLineRange(visible_range);
-  }
-
-  // ===================================== HighlightEngine ============================================
-  HighlightEngine::HighlightEngine(const HighlightConfig& config): m_config_(config) {
-    m_style_mapping_ = makeSharedPtr<StyleMapping>();
-  }
-
-  void HighlightEngine::defineMacro(const U8String& macro_name) {
-    m_macros_.emplace(macro_name);
-  }
-
-  void HighlightEngine::undefineMacro(const U8String& macro_name) {
-    m_macros_.erase(macro_name);
-  }
-
-  bool HighlightEngine::isMacroDefined(const U8String& macro_name) const {
-    return m_macros_.find(macro_name) != m_macros_.end();
-  }
-
-  SharedPtr<SyntaxRule> HighlightEngine::compileSyntaxFromJson(const U8String& json) {
-    UniquePtr<SyntaxRuleCompiler> compiler = makeUniquePtr<SyntaxRuleCompiler>(m_style_mapping_, m_config_.inline_style, this);
-    SharedPtr<SyntaxRule> rule = compiler->compileSyntaxFromJson(json);
-    m_syntax_rules_.emplace(rule);
-    return rule;
-  }
-
-  SharedPtr<SyntaxRule> HighlightEngine::compileSyntaxFromFile(const U8String& file) {
-    UniquePtr<SyntaxRuleCompiler> compiler = makeUniquePtr<SyntaxRuleCompiler>(m_style_mapping_, m_config_.inline_style, this);
-    SharedPtr<SyntaxRule> rule = compiler->compileSyntaxFromFile(file);
-    m_syntax_rules_.emplace(rule);
-    return rule;
-  }
-
-  SharedPtr<SyntaxRule> HighlightEngine::getSyntaxRuleByName(const U8String& name) const {
-    for (const SharedPtr<SyntaxRule>& rule : m_syntax_rules_) {
-      if (rule->name == name) {
-        return rule;
-      }
-    }
-    return nullptr;
-  }
-
-  SharedPtr<SyntaxRule> HighlightEngine::getSyntaxRuleByFileName(const U8String& file_name) const {
-    SyntaxRouteResult result = resolveSyntaxByFileName(m_syntax_rules_, file_name);
-    return result.status == SyntaxRouteStatus::matched ? result.rule : nullptr;
-  }
-
-  void HighlightEngine::registerStyleName(const U8String& style_name, int32_t style_id) const {
-    m_style_mapping_->registerStyleName(style_name, style_id);
-  }
-
-  const U8String& HighlightEngine::getStyleName(int32_t style_id) const {
-    return m_style_mapping_->getStyleName(style_id);
-  }
-
-  SharedPtr<TextAnalyzer> HighlightEngine::createAnalyzerBySyntaxName(const U8String& syntax_name) const {
-    SharedPtr<SyntaxRule> rule = getSyntaxRuleByName(syntax_name);
-    if (rule == nullptr) {
-      return nullptr;
-    }
-    return makeSharedPtr<TextAnalyzer>(rule, m_config_);
-  }
-
-  SharedPtr<TextAnalyzer> HighlightEngine::createAnalyzerByFileName(const U8String& file_name) const {
-    SharedPtr<SyntaxRule> rule = getSyntaxRuleByFileName(file_name);
-    if (rule == nullptr) {
-      return nullptr;
-    }
-    return makeSharedPtr<TextAnalyzer>(rule, m_config_);
-  }
-
-  SharedPtr<DocumentAnalyzer> HighlightEngine::loadDocument(const SharedPtr<Document>& document) {
-    auto it = m_analyzer_map_.find(document->getUri());
-    if (it == m_analyzer_map_.end()) {
-      U8String uri = document->getUri();
-      SharedPtr<SyntaxRule> rule = getSyntaxRuleByFileName(uri);
-      if (rule == nullptr) {
-        return nullptr;
-      }
-      SharedPtr<DocumentAnalyzer> analyzer = SharedPtr<DocumentAnalyzer>(new DocumentAnalyzer(document, rule, m_config_));
-      m_analyzer_map_.insert_or_assign(uri, analyzer);
-      return analyzer;
-    } else {
-      return it->second;
-    }
-  }
-
-  void HighlightEngine::removeDocument(const U8String& uri) {
-    m_analyzer_map_.erase(uri);
-  }
-}
+} // namespace NS_SWEETLINE

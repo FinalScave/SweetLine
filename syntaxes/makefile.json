@@ -7,6 +7,35 @@
     "any": "[\\S\\s]",
     "ident": "[A-Za-z_][A-Za-z0-9_./-]*"
   },
+  "keywords": {
+    "keyword": [
+      "if", "then", "else", "fi", "for", "do", "done", "case", "esac", "while", "until",
+      "function"
+    ],
+    "builtin": [
+      "true", "false", "echo", "printf", "cd", "cp", "mv", "rm", "mkdir", "cat", "grep", "sed",
+      "awk", "find", "sort", "uniq", "wc", "cut", "tr", "tee", "chmod", "chown", "curl", "wget",
+      "git", "docker", "make", "cmake"
+    ]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -36,13 +65,6 @@
       {
         "pattern": "(\\$)([@%<?^+*|])",
         "styles": [1, "punctuation", 2, "variable"]
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ]
   },
@@ -75,12 +97,7 @@
         "state": "doubleString"
       },
       {
-        "pattern": "'",
-        "style": "string",
-        "state": "singleString"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["singleString", "lineComment"]
       },
       {
         "includes": ["braceVariableRule", "parenFunctionRule", "parenVariableRule", "autoVariableRule", "urlRule"]
@@ -101,20 +118,10 @@
         "state": "recipeDoubleString"
       },
       {
-        "pattern": "'",
-        "style": "string",
-        "state": "recipeSingleString"
+        "useDelimited": ["singleString", "lineComment"]
       },
       {
-        "include": "lineCommentRule"
-      },
-      {
-        "pattern": "\\b(if|then|else|fi|for|do|done|case|esac|while|until|function)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(true|false|echo|printf|cd|cp|mv|rm|mkdir|cat|grep|sed|awk|find|sort|uniq|wc|cut|tr|tee|chmod|chown|curl|wget|git|docker|make|cmake)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "builtin"]
       },
       {
         "includes": ["braceVariableRule", "parenFunctionRule", "parenVariableRule", "autoVariableRule", "urlRule"]
@@ -131,15 +138,6 @@
         "onLineEndState": "default"
       }
     ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
     "doubleString": [
       {
         "pattern": "\"",
@@ -152,20 +150,6 @@
       {
         "pattern": "\\\\.",
         "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "singleString": [
-      {
-        "pattern": "'",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
       },
       {
         "pattern": "${any}",
@@ -190,18 +174,9 @@
         "style": "string"
       }
     ],
-    "recipeSingleString": [
-      {
-        "pattern": "'",
-        "style": "string",
-        "state": "recipe"
-      },
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ]
   }

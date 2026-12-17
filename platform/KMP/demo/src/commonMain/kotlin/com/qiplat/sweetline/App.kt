@@ -36,17 +36,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qiplat.sweetline.AnalyzerConfig
+import com.qiplat.sweetline.BracketResult
 import com.qiplat.sweetline.Document
-import com.qiplat.sweetline.BracketPairResult
-import com.qiplat.sweetline.DocumentHighlight
-import com.qiplat.sweetline.HighlightConfig
-import com.qiplat.sweetline.HighlightEngine
+import com.qiplat.sweetline.DocumentAnalyzer
+import com.qiplat.sweetline.Engine
+import com.qiplat.sweetline.HighlightResult
 import com.qiplat.sweetline.IndentGuideResult
 import com.qiplat.sweetline.SyntaxCompileError
 import kmp.demo.generated.resources.Res
 import kotlin.time.TimeSource
-
-private const val IMPORT_SYNTAX_NOT_FOUND = -8
 
 @Composable
 @Preview
@@ -55,9 +54,7 @@ fun App() {
     val themes = remember { HighlightTheme.builtinThemes() }
     var currentTheme by remember { mutableStateOf(themes.first()) }
     var state by remember { mutableStateOf(DemoUiState.initial()) }
-    val engine = remember {
-        HighlightEngine(HighlightConfig(showIndex = true, inlineStyle = false, tabSize = 4))
-    }
+    val engine = remember { Engine() }
 
     DisposableEffect(engine) {
         onDispose {
@@ -397,7 +394,7 @@ private fun compactStatusText(statusText: String): String {
     return summary.ifEmpty { parts.takeLast(2) }.joinToString(" · ")
 }
 
-private suspend fun precompileCommonSyntaxes(engine: HighlightEngine): WarmupResult {
+private suspend fun precompileCommonSyntaxes(engine: Engine): WarmupResult {
     val jsonByResourcePath = demoCommonSyntaxResourcePaths.associateWith { path ->
         Res.readBytes(path).decodeToString()
     }
@@ -410,14 +407,17 @@ private suspend fun precompileCommonSyntaxes(engine: HighlightEngine): WarmupRes
         val retryPending = mutableListOf<String>()
         pending.forEach { resourcePath ->
             try {
-                engine.compileSyntaxFromJson(jsonByResourcePath.getValue(resourcePath))
+                engine.compileJson(jsonByResourcePath.getValue(resourcePath))
                 compiledCount += 1
                 progressed = true
             } catch (error: SyntaxCompileError) {
-                if (error.errorCode == IMPORT_SYNTAX_NOT_FOUND) {
+                if (error.errorCode == SyntaxCompileError.ERR_IMPORT_SYNTAX_NOT_FOUND) {
                     retryPending += resourcePath
                 } else {
-                    throw SyntaxCompileError(error.errorCode, "Failed to compile ${resourcePath.substringAfterLast('/')}: ${error.message}")
+                    throw SyntaxCompileError(
+                        error.errorCode,
+                        "Failed to compile ${resourcePath.substringAfterLast('/')}: ${error.message}",
+                    )
                 }
             }
         }
@@ -431,7 +431,7 @@ private suspend fun precompileCommonSyntaxes(engine: HighlightEngine): WarmupRes
 }
 
 private suspend fun highlightFile(
-    engine: HighlightEngine,
+    engine: Engine,
     fileName: String,
     warmupSummary: String?,
 ): DemoUiState {
@@ -439,17 +439,18 @@ private suspend fun highlightFile(
         ?: error("Unknown demo file: $fileName")
     val sourceCode = Res.readBytes(sample.resourcePath).decodeToString()
     val document = Document(fileName, sourceCode)
-    var analyzer: com.qiplat.sweetline.DocumentAnalyzer? = null
+    var analyzer: DocumentAnalyzer? = null
     try {
         val loadStart = TimeSource.Monotonic.markNow()
-        analyzer = engine.loadDocument(document) ?: error("No matching syntax for $fileName")
+        analyzer = engine.createDocumentAnalyzer(document, config = AnalyzerConfig(tabSize = 4))
+            ?: error("No matching syntax for $fileName")
         val loadUs = loadStart.elapsedNow().inWholeMicroseconds
         val analyzeStart = TimeSource.Monotonic.markNow()
         val highlight = analyzer.analyze()
         val indentGuides = analyzer.analyzeIndentGuides()
         val bracketPairs = analyzer.analyzeBracketPairs()
         val analyzeUs = analyzeStart.elapsedNow().inWholeMicroseconds
-        val lineCount = sourceCode.replace("\r\n", "\n").split('\n').size
+        val lineCount = document.lineCount
         val statusParts = listOfNotNull(
             warmupSummary,
             "Load: ${loadUs}us",
@@ -474,30 +475,27 @@ private suspend fun highlightFile(
     }
 }
 
-private fun configureEngine(engine: HighlightEngine, platform: Platform) {
+private fun configureEngine(engine: Engine, platform: Platform) {
     platform.sweetLineMacro?.let(engine::defineMacro)
-    engine.registerStyleName("keyword", HighlightTheme.STYLE_KEYWORD)
-    engine.registerStyleName("string", HighlightTheme.STYLE_STRING)
-    engine.registerStyleName("number", HighlightTheme.STYLE_NUMBER)
-    engine.registerStyleName("comment", HighlightTheme.STYLE_COMMENT)
-    engine.registerStyleName("class", HighlightTheme.STYLE_CLASS)
-    engine.registerStyleName("method", HighlightTheme.STYLE_METHOD)
-    engine.registerStyleName("variable", HighlightTheme.STYLE_VARIABLE)
-    engine.registerStyleName("punctuation", HighlightTheme.STYLE_PUNCTUATION)
-    engine.registerStyleName("annotation", HighlightTheme.STYLE_ANNOTATION)
-    engine.registerStyleName("preprocessor", HighlightTheme.STYLE_PREPROCESSOR)
-    engine.registerStyleName("macro", HighlightTheme.STYLE_MACRO)
-    engine.registerStyleName("lifetime", HighlightTheme.STYLE_LIFETIME)
-    engine.registerStyleName("selector", HighlightTheme.STYLE_SELECTOR)
-    engine.registerStyleName("builtin", HighlightTheme.STYLE_BUILTIN)
-    engine.registerStyleName("url", HighlightTheme.STYLE_URL)
-    engine.registerStyleName("property", HighlightTheme.STYLE_PROPERTY)
+    engine.registerStyle("keyword", HighlightTheme.STYLE_KEYWORD)
+    engine.registerStyle("string", HighlightTheme.STYLE_STRING)
+    engine.registerStyle("number", HighlightTheme.STYLE_NUMBER)
+    engine.registerStyle("comment", HighlightTheme.STYLE_COMMENT)
+    engine.registerStyle("class", HighlightTheme.STYLE_CLASS)
+    engine.registerStyle("method", HighlightTheme.STYLE_METHOD)
+    engine.registerStyle("variable", HighlightTheme.STYLE_VARIABLE)
+    engine.registerStyle("punctuation", HighlightTheme.STYLE_PUNCTUATION)
+    engine.registerStyle("annotation", HighlightTheme.STYLE_ANNOTATION)
+    engine.registerStyle("preprocessor", HighlightTheme.STYLE_PREPROCESSOR)
+    engine.registerStyle("macro", HighlightTheme.STYLE_MACRO)
+    engine.registerStyle("lifetime", HighlightTheme.STYLE_LIFETIME)
+    engine.registerStyle("selector", HighlightTheme.STYLE_SELECTOR)
+    engine.registerStyle("builtin", HighlightTheme.STYLE_BUILTIN)
+    engine.registerStyle("url", HighlightTheme.STYLE_URL)
+    engine.registerStyle("property", HighlightTheme.STYLE_PROPERTY)
 }
 
-private data class WarmupResult(
-    val compiledCount: Int,
-    val elapsedMs: Long,
-)
+private data class WarmupResult(val compiledCount: Int, val elapsedMs: Long)
 
 private data class DemoUiState(
     val selectedFile: String,
@@ -506,9 +504,9 @@ private data class DemoUiState(
     val statusText: String,
     val warmupSummary: String?,
     val sourceCode: String,
-    val highlight: DocumentHighlight?,
+    val highlight: HighlightResult?,
     val indentGuides: IndentGuideResult?,
-    val bracketPairs: BracketPairResult?,
+    val bracketPairs: BracketResult?,
 ) {
     companion object {
         fun initial(): DemoUiState {

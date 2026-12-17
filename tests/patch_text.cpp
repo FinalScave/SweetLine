@@ -1,146 +1,127 @@
 #include <catch2/catch_amalgamated.hpp>
-#include "sweetline/foundation.h"
+#include "sweetline/document.h"
 
 using namespace NS_SWEETLINE;
 
-const char* text = R"(
+namespace {
+  const char* kMultilineText = R"(
 行1: 你好
 行2: World
 行3: 结束)";
-
-TEST_CASE("Patch Text") {
-  Document document("test.txt", text);
-  REQUIRE(document.getLineCount() == 4);
-  REQUIRE(document.getLine(0).text.empty());
-  REQUIRE(document.getLine(1).text == "行1: 你好");
-  REQUIRE(document.getLine(2).text == "行2: World");
-  REQUIRE(document.getLine(3).text == "行3: 结束");
-  REQUIRE(document.totalChars() == 24);
-  REQUIRE(document.charIndexOfLine(0) == 0);
-  REQUIRE(document.charIndexOfLine(1) == 1);
-  REQUIRE(document.charIndexOfLine(2) == 8);
-  REQUIRE(document.charIndexOfLine(3) == 18);
-  REQUIRE(document.charIndexToPosition(8) == TextPosition{2, 0, 8});
-  REQUIRE(document.charIndexToPosition(18) == TextPosition{3, 0, 18});
-
-  // Single-line patch replaces "你好" with "您不好"
-  TextRange range = {{1, 4}, {1, 6}};
-  PatchResult single_line_result = document.patch(range, "您不好");
-  REQUIRE(single_line_result.line_delta == 0);
-  REQUIRE(single_line_result.char_delta == 1);
-  REQUIRE(document.getLine(1).text == "行1: 您不好");
-  REQUIRE(document.totalChars() == 25);
-  REQUIRE(document.charIndexOfLine(2) == 9);
-  REQUIRE(document.charIndexOfLine(3) == 19);
-
-  // Multi-line patch replaces "World\n行3" with "宇宙\n最后一行"
-  range = {{2, 4}, {3, 2}};
-  PatchResult multi_line_result = document.patch(range, "宇宙\n最后一行");
-  REQUIRE(multi_line_result.line_delta == 0);
-  REQUIRE(multi_line_result.char_delta == -1);
-  REQUIRE(document.getLineCount() == 4);
-  REQUIRE(document.getLine(2).text == "行2: 宇宙");
-  REQUIRE(document.getLine(3).text == "最后一行: 结束");
-  REQUIRE(document.totalChars() == 24);
-  REQUIRE(document.charIndexOfLine(2) == 9);
-  REQUIRE(document.charIndexOfLine(3) == 16);
-  REQUIRE(document.charIndexToPosition(16) == TextPosition{3, 0, 16});
-
-  // Insert text
-  TextPosition position = {2, 1};
-  document.insert(position, "=====");
-  REQUIRE(document.getLine(2).text == "行=====2: 宇宙");
-  REQUIRE(document.totalChars() == 29);
-  REQUIRE(document.charIndexOfLine(3) == 21);
-
-  // Delete text
-  range = {{1, 0}, {2, 9}};
-  document.remove(range);
-  REQUIRE(document.getLineCount() == 3);
-  REQUIRE(document.getLine(0).text.empty());
-  REQUIRE(document.getLine(1).text == "宇宙");
-  REQUIRE(document.getLine(2).text == "最后一行: 结束");
-  REQUIRE(document.totalChars() == 12);
-  REQUIRE(document.charIndexOfLine(0) == 0);
-  REQUIRE(document.charIndexOfLine(1) == 1);
-  REQUIRE(document.charIndexOfLine(2) == 4);
-  REQUIRE(document.charIndexToPosition(4) == TextPosition{2, 0, 4});
 }
 
-TEST_CASE("Append Text Keeps Cached Indices In Sync") {
+TEST_CASE("Document patch, insert, and remove with UTF-8 codepoints") {
+  Document document("test.txt", kMultilineText);
+  REQUIRE(document.lineCount() == 4);
+  REQUIRE(document.lineText(0).empty());
+  REQUIRE(document.lineText(1) == "行1: 你好");
+  REQUIRE(document.lineText(2) == "行2: World");
+  REQUIRE(document.lineText(3) == "行3: 结束");
+
+  // Single-line patch replaces "你好" with "您不好".
+  LineEdit single_edit = document.patch({{1, 4}, {1, 6}}, "您不好");
+  CHECK(single_edit.start_line == 1);
+  CHECK(single_edit.old_end_line == 1);
+  CHECK(single_edit.new_end_line == 1);
+  REQUIRE(document.lineText(1) == "行1: 您不好");
+
+  // Multi-line patch replaces "World\n行3" with "宇宙\n最后一行".
+  LineEdit multi_edit = document.patch({{2, 4}, {3, 2}}, "宇宙\n最后一行");
+  CHECK(multi_edit.start_line == 2);
+  CHECK(multi_edit.old_end_line == 3);
+  CHECK(multi_edit.new_end_line == 3);
+  REQUIRE(document.lineCount() == 4);
+  REQUIRE(document.lineText(2) == "行2: 宇宙");
+  REQUIRE(document.lineText(3) == "最后一行: 结束");
+
+  // Insert text within a line.
+  document.insert({2, 1}, "=====");
+  REQUIRE(document.lineText(2) == "行=====2: 宇宙");
+
+  // Delete across lines.
+  LineEdit remove_edit = document.remove({{1, 0}, {2, 9}});
+  CHECK(remove_edit.start_line == 1);
+  CHECK(remove_edit.old_end_line == 2);
+  CHECK(remove_edit.new_end_line == 1);
+  REQUIRE(document.lineCount() == 3);
+  REQUIRE(document.lineText(0).empty());
+  REQUIRE(document.lineText(1) == "宇宙");
+  REQUIRE(document.lineText(2) == "最后一行: 结束");
+}
+
+TEST_CASE("Document append preserves line endings") {
   Document document("test.txt", "第一行");
 
-  PatchResult append_result = document.appendText("\n第二行");
-  REQUIRE(append_result.line_delta == 1);
-  REQUIRE(append_result.char_delta == 4);
-  REQUIRE(document.getLineCount() == 2);
-  REQUIRE(document.getLine(0).text == "第一行");
-  REQUIRE(document.getLine(0).ending == LineEnding::LF);
-  REQUIRE(document.getLine(1).text == "第二行");
-  REQUIRE(document.getLine(1).ending == LineEnding::NONE);
+  LineEdit edit = document.append("\n第二行");
+  CHECK(edit.start_line == 0);
+  CHECK(edit.old_end_line == 0);
+  CHECK(edit.new_end_line == 1);
+  REQUIRE(document.lineCount() == 2);
+  REQUIRE(document.lineText(0) == "第一行");
+  REQUIRE(document.lineEnding(0) == LineEnding::LF);
+  REQUIRE(document.lineText(1) == "第二行");
+  REQUIRE(document.lineEnding(1) == LineEnding::NONE);
   REQUIRE(document.getText() == "第一行\n第二行");
-  REQUIRE(document.totalChars() == 7);
-  REQUIRE(document.charIndexOfLine(0) == 0);
-  REQUIRE(document.charIndexOfLine(1) == 4);
-  REQUIRE(document.charIndexToPosition(4) == TextPosition{1, 0, 4});
 }
 
-TEST_CASE("Split text preserves explicit line endings only") {
-  Document single_line_document("test.txt", "abc");
-  REQUIRE(single_line_document.getLineCount() == 1);
-  REQUIRE(single_line_document.getLine(0).ending == LineEnding::NONE);
-  REQUIRE(single_line_document.getText() == "abc");
+TEST_CASE("Document split preserves explicit line endings only") {
+  Document single_line("test.txt", "abc");
+  REQUIRE(single_line.lineCount() == 1);
+  REQUIRE(single_line.lineEnding(0) == LineEnding::NONE);
+  REQUIRE(single_line.getText() == "abc");
 
-  Document lf_document("test.txt", "a\nb");
-  REQUIRE(lf_document.getLineCount() == 2);
-  REQUIRE(lf_document.getLine(0).ending == LineEnding::LF);
-  REQUIRE(lf_document.getLine(1).ending == LineEnding::NONE);
-  REQUIRE(lf_document.getText() == "a\nb");
+  Document lf_doc("test.txt", "a\nb");
+  REQUIRE(lf_doc.lineCount() == 2);
+  REQUIRE(lf_doc.lineEnding(0) == LineEnding::LF);
+  REQUIRE(lf_doc.lineEnding(1) == LineEnding::NONE);
+  REQUIRE(lf_doc.getText() == "a\nb");
 }
 
 TEST_CASE("Single-line patch preserves inserted newline endings") {
   Document document("test.txt", "hello world");
 
-  PatchResult patch_result = document.patch({{0, 5}, {0, 5}}, "\n");
-  REQUIRE(patch_result.line_delta == 1);
-  REQUIRE(patch_result.char_delta == 1);
-  REQUIRE(document.getLineCount() == 2);
-  REQUIRE(document.getLine(0).text == "hello");
-  REQUIRE(document.getLine(0).ending == LineEnding::LF);
-  REQUIRE(document.getLine(1).text == " world");
-  REQUIRE(document.getLine(1).ending == LineEnding::NONE);
+  LineEdit edit = document.patch({{0, 5}, {0, 5}}, "\n");
+  CHECK(edit.start_line == 0);
+  CHECK(edit.old_end_line == 0);
+  CHECK(edit.new_end_line == 1);
+  REQUIRE(document.lineCount() == 2);
+  REQUIRE(document.lineText(0) == "hello");
+  REQUIRE(document.lineEnding(0) == LineEnding::LF);
+  REQUIRE(document.lineText(1) == " world");
+  REQUIRE(document.lineEnding(1) == LineEnding::NONE);
   REQUIRE(document.getText() == "hello\n world");
 }
 
 TEST_CASE("Multi-line patch preserves merged line endings") {
   Document document("test.txt", "ab\ncd\nef");
 
-  PatchResult delete_result = document.patch({{0, 1}, {1, 1}}, "");
-  REQUIRE(delete_result.line_delta == -1);
-  REQUIRE(document.getLineCount() == 2);
-  REQUIRE(document.getLine(0).text == "ad");
-  REQUIRE(document.getLine(0).ending == LineEnding::LF);
-  REQUIRE(document.getLine(1).text == "ef");
-  REQUIRE(document.getLine(1).ending == LineEnding::NONE);
+  LineEdit delete_edit = document.patch({{0, 1}, {1, 1}}, "");
+  CHECK(delete_edit.old_end_line == 1);
+  CHECK(delete_edit.new_end_line == 0);
+  REQUIRE(document.lineCount() == 2);
+  REQUIRE(document.lineText(0) == "ad");
+  REQUIRE(document.lineEnding(0) == LineEnding::LF);
+  REQUIRE(document.lineText(1) == "ef");
+  REQUIRE(document.lineEnding(1) == LineEnding::NONE);
   REQUIRE(document.getText() == "ad\nef");
 
-  Document replace_document("test.txt", "ab\ncd\nef");
-  PatchResult replace_result = replace_document.patch({{0, 1}, {1, 1}}, "X\nY");
-  REQUIRE(replace_result.line_delta == 0);
-  REQUIRE(replace_document.getLineCount() == 3);
-  REQUIRE(replace_document.getLine(0).text == "aX");
-  REQUIRE(replace_document.getLine(0).ending == LineEnding::LF);
-  REQUIRE(replace_document.getLine(1).text == "Yd");
-  REQUIRE(replace_document.getLine(1).ending == LineEnding::LF);
-  REQUIRE(replace_document.getLine(2).text == "ef");
-  REQUIRE(replace_document.getLine(2).ending == LineEnding::NONE);
-  REQUIRE(replace_document.getText() == "aX\nYd\nef");
+  Document replace_doc("test.txt", "ab\ncd\nef");
+  LineEdit replace_edit = replace_doc.patch({{0, 1}, {1, 1}}, "X\nY");
+  CHECK(replace_edit.old_end_line == 1);
+  CHECK(replace_edit.new_end_line == 1);
+  REQUIRE(replace_doc.lineCount() == 3);
+  REQUIRE(replace_doc.lineText(0) == "aX");
+  REQUIRE(replace_doc.lineEnding(0) == LineEnding::LF);
+  REQUIRE(replace_doc.lineText(1) == "Yd");
+  REQUIRE(replace_doc.lineEnding(1) == LineEnding::LF);
+  REQUIRE(replace_doc.lineText(2) == "ef");
+  REQUIRE(replace_doc.lineEnding(2) == LineEnding::NONE);
+  REQUIRE(replace_doc.getText() == "aX\nYd\nef");
 }
 
 TEST_CASE("Patch Benchmark") {
   BENCHMARK("Patch Performance") {
-    Document document("test.txt", text);
-    TextRange range = {{1, 0}, {1, 1}};
-    document.patch(range, "您");
+    Document document("test.txt", kMultilineText);
+    document.patch({{1, 0}, {1, 1}}, "您");
   };
 }

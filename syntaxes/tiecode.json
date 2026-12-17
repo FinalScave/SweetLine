@@ -8,7 +8,6 @@
     "identifier": "${identifierStart}${identifierPart}",
     "qualifiedIdentifier": "${identifier}(?:\\.${identifier})*",
     "whiteSpace": "[ \\t\\f]",
-    "any": "[\\S\\s]",
     "typeSeparator": "[:为]",
     "operatorMethodName": "\\[\\]=|\\[\\]|<=>|==|!=|<=|>=|[=<>?+\\-*/^%]",
     "embedCodeRefThis": "(#)(this)",
@@ -16,6 +15,63 @@
     "embedCodeRefClass": "(#)(cls|ncls)(<)([^>]*)(>)",
     "embedCodeRefBlock": "(#)(mem|expr|sys)(<)([^>]*)(>)"
   },
+  "delimited": [
+    {
+      "name": "longString",
+      "kind": "string",
+      "start": "[[",
+      "end": "]]",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "stringInner",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "stringInner",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    }
+  ],
   "states": {
     "default": [
       {
@@ -119,21 +175,13 @@
         "include": "genericTypeRefRule"
       },
       {
-        "include": "longStringStartRule"
-      },
-      {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule"]
+        "useDelimited": ["longString", "doubleString", "singleString"]
       },
       {
         "includes": ["numberLiteralRule", "builtinLiteralRule"]
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "(?<!${identifierChar})(包名|类|变量|常量|方法|属性读|属性写|属性|定义事件|事件|结束|如果|则|否则|假如|是|循环|退出循环|跳过循环|订阅事件|属于|返回|创建|等待|本对象|父对象|且|或|为)(?!${identifierChar})",
@@ -214,10 +262,10 @@
         "include": "memberAccessRule"
       },
       {
-        "include": "methodLongStringStartRule"
+        "useDelimited": ["longString", "doubleString", "singleString"]
       },
       {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule", "numberLiteralRule", "builtinLiteralRule", "typeSuffixRule"]
+        "includes": ["numberLiteralRule", "builtinLiteralRule", "typeSuffixRule"]
       },
       {
         "pattern": "(?<!${identifierChar})(本对象|父对象|创建|等待|且|或)(?!${identifierChar})",
@@ -238,10 +286,10 @@
         "include": "memberAccessRule"
       },
       {
-        "include": "callLongStringStartRule"
+        "useDelimited": ["longString", "doubleString", "singleString"]
       },
       {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule", "numberLiteralRule", "builtinLiteralRule"]
+        "includes": ["numberLiteralRule", "builtinLiteralRule"]
       },
       {
         "pattern": "(?<!${identifierChar})(创建|等待|本对象|父对象|且|或)(?!${identifierChar})",
@@ -296,70 +344,18 @@
         "style": "punctuation"
       }
     ],
-    "longString": [
-      {
-        "pattern": "\\]\\]",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "include": "longStringContentRule"
-      }
-    ],
-    "methodLongString": [
-      {
-        "pattern": "\\]\\]",
-        "style": "string",
-        "state": "methodParams"
-      },
-      {
-        "include": "longStringContentRule"
-      }
-    ],
-    "callLongString": [
-      {
-        "pattern": "\\]\\]",
-        "style": "string",
-        "state": "callParams"
-      },
-      {
-        "include": "longStringContentRule"
-      }
-    ],
-    "stringContent": [
+    "stringInner": [
       {
         "include": "urlRule"
       },
       {
         "pattern": "\\\\.",
         "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ],
     "singleLineEmbedCode": [
@@ -404,10 +400,7 @@
         "include": "genericTypeRefRule"
       },
       {
-        "include": "embeddedRefLongStringStartRule"
-      },
-      {
-        "includes": ["doubleQuotedStringRule", "singleQuotedStringRule"]
+        "useDelimited": ["longString", "doubleString", "singleString"]
       },
       {
         "includes": ["typeSuffixRule", "classIdentifierRule", "numberLiteralRule"]
@@ -415,16 +408,6 @@
       {
         "pattern": "[.()\\[\\]?%+\\-*/^&|<>=,:]",
         "style": "punctuation"
-      }
-    ],
-    "embeddedRefLongString": [
-      {
-        "pattern": "\\]\\]",
-        "style": "string",
-        "state": "embeddedRefContent"
-      },
-      {
-        "include": "longStringContentRule"
       }
     ]
   },
@@ -445,43 +428,6 @@
       {
         "pattern": "${identifier}",
         "style": "class"
-      }
-    ],
-    "longStringStartRule": [
-      {
-        "pattern": "\\[\\[",
-        "style": "string",
-        "state": "longString"
-      }
-    ],
-    "methodLongStringStartRule": [
-      {
-        "pattern": "\\[\\[",
-        "style": "string",
-        "state": "methodLongString"
-      }
-    ],
-    "callLongStringStartRule": [
-      {
-        "pattern": "\\[\\[",
-        "style": "string",
-        "state": "callLongString"
-      }
-    ],
-    "embeddedRefLongStringStartRule": [
-      {
-        "pattern": "\\[\\[",
-        "style": "string",
-        "state": "embeddedRefLongString"
-      }
-    ],
-    "longStringContentRule": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ],
     "typeSeparatorRule": [
@@ -516,27 +462,6 @@
       {
         "pattern": "${identifier}",
         "style": "class"
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ],
-    "singleQuotedStringRule": [
-      {
-        "pattern": "(')((?:[^'\\\\]|\\\\.)*)(')",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "numberLiteralRule": [

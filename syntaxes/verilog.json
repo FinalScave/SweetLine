@@ -7,25 +7,71 @@
     "any": "[\\S\\s]",
     "builtinType": "wire|tri|tri0|tri1|triand|trior|wand|wor|supply0|supply1|reg|integer|time|real|realtime|event|trireg"
   },
+  "keywords": {
+    "keyword": [
+      "module", "endmodule", "primitive", "endprimitive", "function", "endfunction", "task",
+      "endtask", "begin", "end", "if", "else", "case", "casex", "casez", "endcase", "for",
+      "while", "repeat", "forever", "fork", "join", "join_any", "join_none", "assign", "always",
+      "initial", "generate", "endgenerate", "specify", "endspecify", "table", "endtable",
+      "return", "wait", "disable", "force", "release", "default", "defparam", "genvar", "input",
+      "output", "inout", "parameter", "localparam", "specparam", "posedge", "negedge",
+      "macromodule", "and", "nand", "or", "nor", "xor", "xnor", "not", "buf", "bufif0", "bufif1",
+      "notif0", "notif1", "pullup", "pulldown", "tran", "tranif0", "tranif1", "nmos", "pmos",
+      "cmos", "rcmos"
+    ],
+    "portDeclPrefixKeyword": {
+      "style": "keyword",
+      "words": ["input", "output", "inout"]
+    },
+    "portDeclPrefixKeyword2": {
+      "style": "keyword",
+      "words": ["signed", "unsigned"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "doubleString2",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\\\")((?:[^\\\"\\\\]|\\\\.)*)(\\\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "stringContent"]
       }
     ],
     "macroRefRule": [
@@ -183,16 +229,10 @@
         "include": "attributeStartRule"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockComment"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
-        "include": "lineCommentRule"
-      },
-      {
-        "pattern": "\\b(?:module|endmodule|primitive|endprimitive|function|endfunction|task|endtask|begin|end|if|else|case|casex|casez|endcase|for|while|repeat|forever|fork|join|join_any|join_none|assign|always|initial|generate|endgenerate|specify|endspecify|table|endtable|return|wait|disable|force|release|default|defparam|genvar|input|output|inout|parameter|localparam|specparam|posedge|negedge|macromodule|and|nand|or|nor|xor|xnor|not|buf|bufif0|bufif1|notif0|notif1|pullup|pulldown|tran|tranif0|tranif1|nmos|pmos|cmos|rcmos)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "pattern": "\\b${builtinType}\\b",
@@ -220,9 +260,7 @@
         "include": "integerNumberRule"
       },
       {
-        "pattern": "\"",
-        "style": "string",
-        "state": "string"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "[=+\\-*/%&|^~!<>?:.,;()\\[\\]{}@]",
@@ -244,7 +282,7 @@
         "state": "blockComment"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\"",
@@ -318,7 +356,7 @@
         "state": "blockComment"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\"",
@@ -369,7 +407,7 @@
         "state": "default"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "include": "macroRefRule"
@@ -457,7 +495,7 @@
         "include": "integerNumberRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "\"",
@@ -500,11 +538,7 @@
         "include": "integerNumberRule"
       },
       {
-        "include": "lineCommentRule"
-      },
-      {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
+        "useDelimited": ["lineComment", "doubleString2"]
       },
       {
         "pattern": "${any}",
@@ -513,12 +547,7 @@
     ],
     "portDeclPrefix": [
       {
-        "pattern": "\\b(?:input|output|inout)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:signed|unsigned)\\b",
-        "style": "keyword"
+        "useKeywords": ["portDeclPrefixKeyword", "portDeclPrefixKeyword2"]
       },
       {
         "pattern": "\\b${builtinType}\\b",
@@ -554,8 +583,7 @@
         "style": "keyword"
       },
       {
-        "pattern": "\\b(?:signed|unsigned)\\b",
-        "style": "keyword"
+        "useKeywords": "portDeclPrefixKeyword2"
       },
       {
         "pattern": "\\b${builtinType}\\b",
@@ -599,22 +627,13 @@
         "style": "comment"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
-    "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
-      { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" }
-    ],
     "rules": [
       { "kind": "word", "start": "module", "end": "endmodule" },
       { "kind": "word", "start": "primitive", "end": "endprimitive" },

@@ -1,6 +1,6 @@
 ---
 name: sweetline-syntax-profile
-description: Use when adding or refining SweetLine syntax rules, routing behavior, example files, style mapping, or syntax-focused tests. Covers repository-specific paths, style vocabulary, validation, failure modes, and the SweetLine file-name routing model.
+description: Use when adding or refining SweetLine syntax rules, routing behavior, example files, style mapping, or syntax-focused tests. Covers repository-specific paths, declarative/PDA grammar primitives, style vocabulary, validation, failure modes, and the SweetLine file-name routing model.
 ---
 
 # SweetLine Syntax Profile
@@ -31,9 +31,9 @@ Complete this learning step before following the repository-specific rules in th
 - Example files usually live in `tests/files/example.*`.
 - A small number of syntax-specific self-hosting assets such as `syntaxes/json-sweetline.json` also exist outside `tests/files`.
 - New examples and modified examples should end within `120` to `250` lines.
-- Syntax compilation coverage belongs in `tests/syntax_test.cpp`.
-- Focused highlight assertions belong in `tests/highlight_test.cpp`.
-- If the syntax affects indentation-sensitive behavior, inspect `tests/indent_test.cpp`.
+- Syntax compilation and routing coverage belongs in `tests/syntax_test.cpp`.
+- Focused highlight assertions belong in `tests/highlight_test.cpp` and `tests/languages/*.cpp` (such as `tests/languages/highlight_test.cpp`).
+- If the syntax affects indentation/scope or bracket behavior, inspect `tests/indent_test.cpp` and `tests/bracket_pair_test.cpp`.
 
 ## Required workflow
 
@@ -44,53 +44,78 @@ Complete this learning step before following the repository-specific rules in th
    - split a dialect or DSL from a base language
    - solve a file-routing problem
 3. Decide file-name-based routing before token work. Do not assume suffix-only routing is enough.
-4. Reuse existing fragments and states when they already express the needed comment, string, escape, or embedded-token behavior.
-5. Keep tokenization fine-grained. Split meaningful token classes instead of relying on one broad fallback pattern.
-6. Add or expand a realistic example file when the task introduces a new syntax, a major syntax split, or leaves the current example clearly under-covered. Keep any new or modified example within the SweetLine target range.
-7. Add or update syntax compilation coverage, analyzer-selection coverage, and at least one focused highlight assertion when the task changes syntax behavior or analyzer routing.
-8. Run validation before finishing.
-9. Review the common failure list and confirm that none of the known failure modes are present.
+4. Prefer SweetLine declarative primitives (`keywords` / `useKeywords`, `delimited` / `useDelimited`) and PDA stack transitions (`push` / `pop` / `onLineEndPop`) over ad-hoc regex alternations and brittle flat state jumps.
+5. Reuse existing fragments and states when they already express the needed comment, string, escape, or embedded-token behavior.
+6. Keep tokenization fine-grained. Split meaningful token classes instead of relying on one broad fallback pattern.
+7. Add or expand a realistic example file when the task introduces a new syntax, a major syntax split, or leaves the current example clearly under-covered. Keep any new or modified example within the SweetLine target range.
+8. Add or update syntax compilation coverage, analyzer-selection coverage, and at least one focused highlight assertion when the task changes syntax behavior or analyzer routing.
+9. Run validation before finishing.
+10. Review the common failure list and confirm that none of the known failure modes are present.
 
 ## SweetLine core boundary
 
 For syntax additions and normal syntax refinements, do not modify these areas by default:
-- `src/core`
-- `src/include`
-- public APIs
-- bindings
-- demo asset manifests or built-in demo lists
+- `include/sweetline/`
+- `src/`
+- public C/C++ APIs
+- platform bindings under `platform/`
+- demo asset manifests or built-in demo lists (unless demo asset exposure is part of delivery)
 
-Exhaust the existing syntax JSON model first:
+Exhaust the existing SweetLine syntax JSON model first:
 - `fileName` / `fileNames`
 - `fileSuffix` / `fileSuffixes`
 - `fileNamePattern` / `fileNamePatterns`
 - `variables`
-- fragments
-- states
+- `keywords` / `useKeywords` (plus inline `keywords` entries)
+- `delimited` / `useDelimited` (with `kind`, `start`, `end`, `escape`, `multiLine`, `style`, `innerState`, `skipInScope`, `skipInBracket`)
+- `fragments` (`include` / `includes`)
+- `states`
 - `style` / `styles`
-- `subStates`
-- `importSyntax`
-- `include` / `includes`
-- `onLineEndState`
+- `state` (FSM transition) and `push` / `pop` (PDA stack transitions)
+- `subState` / `subStates`
+- `importSyntax` (with optional `#ifdef`)
+- `onLineEndState` / `onLineEndPop`
 - `scopeRules`
+- `bracketRules`
 
 Delivery work may still be required after a syntax-only solution:
 - syntax tests
-- highlight tests
+- highlight, indent, and bracket tests
 - demo asset exposure
 
 Only consider core or API changes when the requirement cannot be expressed with the current SweetLine syntax model and routing behavior.
 
 If a core or binding change seems necessary, stop and get explicit user confirmation before editing any of those files.
 
+## Declarative & PDA Authoring Preferences
+
+- **Keywords (`keywords` / `useKeywords`)**:
+  - Declare plain word-bounded keyword, builtin, and primitive/std type lists in top-level `keywords` and reference them via `{ "useKeywords": "group" }` or `{ "useKeywords": ["keyword", "builtin"] }`.
+  - Multiple groups in one `useKeywords` array are merged into a single O(1) `KeywordTable` lookup with zero regex backtracking.
+  - Group entries accept either a shorthand array (style defaults to the group key) or an object `{ "style": "...", "caseInsensitive": false, "extraWordChars": "...", "words": [...] }`.
+  - Keep regex rules only when keywords need surrounding syntactic context (e.g., `class Foo`, `import pkg.*`, or hyphenated tokens without `extraWordChars`).
+- **Delimited spans (`delimited` / `useDelimited`)**:
+  - Prefer top-level `delimited` + `{ "useDelimited": [...] }` for line comments, block comments, and plain/escaped/multi-line string literals.
+  - `delimited` rules compile to a native scanner (no regex backtracking), automatically synthesize PDA continuation states when `multiLine: true`, and support `innerState` for embedded tokens (e.g., `urlOnly`, escape sequences, format specifiers).
+  - Automatic skip inheritance: every `delimited` rule has `skipInScope: true` and `skipInBracket: true` by default, so `scopeRules` and `bracketRules` automatically skip strings and comments without duplicating `skips[]`. Set `skipInScope: false` / `skipInBracket: false` explicitly for specialized or prefix-overlapping rules (such as `///` doc comments when `//` is already skipped, or multi-quote text blocks when scope/bracket skipping should exclude them).
+- **PDA stack transitions (`push` / `pop` / `onLineEndPop`)**:
+  - Use `push` and `pop` (`true` or positive integer pop count) for genuinely nested constructs such as nested block comments (e.g., OCaml `(* ... *)`), string interpolation (`${...}`), and JSX/TSX nested tags and embedded expressions.
+  - Use `{ "onLineEndPop": true }` (or integer count) when a pushed state must unwind automatically at end-of-line.
+  - Do not specify both `state` and `push` on the same token rule (rejected at compile time).
+- **Regex backtracking safety**:
+  - Avoid catastrophic mid-pattern greedy `(.*)` (such as `foo(.*)bar(.*)baz`) and overlapping nested quantifiers that cause quadratic/exponential backtracking or hit `AnalyzerConfig::regex_retry_limit` on long/minified lines.
+  - Prefer negated character classes (`[^"\\]*`, `[^<>()]*`), anchored prefixes, `delimited` rules, or dedicated states instead.
+
 ## Hard constraints
 
 - Do not add a new syntax before checking whether the request is actually a refinement, a dialect split, a DSL split, or a file-routing problem.
 - Do not ship a syntax that only works for one happy-path snippet.
 - Do not use a giant catch-all regex when the language has separable tokens such as directives, labels, properties, attributes, tags, or builtins.
+- Do not write huge regex alternations like `\b(kw1|kw2|...)\b` when top-level `keywords` / `useKeywords` expresses the exact same word-bounded match faster and more cleanly.
+- Do not introduce catastrophic mid-pattern greedy `(.*)` or nested ambiguous quantifiers.
 - Prefer non-capturing groups by default, but keep structural capturing groups when they are needed to preserve stable downstream group numbering for `styles` or `subStates`.
 - Do not rewrite helper captures to non-capturing groups if that would shift the token-local capture indices consumed by `styles` or `subStates`.
-- Do not leave repeated constructs duplicated across states when a fragment can express them once.
+- Do not leave repeated constructs duplicated across states when a fragment, `keywords` group, or `delimited` rule can express them once.
 - Do not write filler examples.
 - Do not leave new or modified example files outside the SweetLine target range.
 - Do not skip routing checks when file names, suffixes, or patterns are ambiguous, overloaded, or multi-part.
@@ -162,21 +187,21 @@ This matters for syntaxes such as:
 - `include` / `includes` entries must be standalone objects with no sibling fields.
 - `includes` preserves declared order.
 - Missing fragments and circular fragment includes are compile-time failures.
-- `onLineEndState` and `importSyntax` entries are standalone directives, not mix-ins for normal token objects.
-- `importSyntax` resolves at compile time against syntaxes already compiled into the same `HighlightEngine`.
+- `onLineEndState`, `onLineEndPop`, and `importSyntax` entries are standalone directives, not mix-ins for normal token objects.
+- `importSyntax` resolves at compile time against syntaxes already compiled into the same `Engine`.
 - `#ifdef` on `importSyntax` is macro-gated. Missing macros do not fall back automatically, so verify compile order and macros together.
 
-## Scope rules and indent behavior
+## Scope rules, bracket rules, and indent behavior
 
-- `scopeRules[].start` and `scopeRules[].end` must be strings.
-- `scopeRules[].branches`, when present, must be an array of strings.
-- Scope and indent analysis skips styles whose names contain `string`, `comment`, or `char`.
-- If a syntax changes delimiters, block heads, branch markers, or the styles assigned to them, validate `scopeRules` and `tests/indent_test.cpp`, not just highlight output.
+- `scopeRules.rules[].kind` is `"delimiter"`, `"word"`, or `"indentStart"`; `start` is always a non-empty string, `end` is required for `"delimiter"` and `"word"` (and omitted for `"indentStart"`), and `branches` (when present) must be an array of strings.
+- `bracketRules.pairs[]` defines `{ "start": "...", "end": "..." }` pairs and inherits `scopeRules` skip rules by default (`inheritScopeSkips: true`).
+- Structural analysis (`DyckStructureTree`) runs independently of highlighting and uses `scope_skip_rules` / `bracket_skip_rules` — which are automatically populated from `delimited` rules (`skipInScope` / `skipInBracket`, both defaulting to `true`) plus any explicit `scopeRules.skips` / `bracketRules.skips`.
+- If a syntax changes `delimited` rules, block heads, branch markers, or brackets, validate `scopeRules`, `bracketRules`, `tests/indent_test.cpp`, and `tests/bracket_pair_test.cpp`, not just highlight output.
 
 ## Inline-style variants
 
 - Inline-style syntaxes require top-level `styles[]`.
-- Every inline style name referenced by `style` or `styles` must exist in `styles[]`.
+- Every inline style name referenced by `style`, `styles`, `keywords`, or `delimited` must exist in `styles[]`.
 - `style_id == 0` means `unstyled`, not a renderable inline style.
 
 ## SweetLine delivery bar
@@ -194,9 +219,10 @@ For every new syntax or major syntax split:
 The task is not complete until every applicable item below is true:
 
 - The syntax JSON is valid.
-- The syntax compiles from file.
+- The syntax compiles from file via `Engine::compileFile`.
 - Imported syntaxes are available in a valid compile order.
 - Analyzer selection works for every intended routing path.
+- Plain keywords and comments/strings use `keywords` / `delimited` where appropriate, nested constructs use PDA `push` / `pop` / `onLineEndPop`, and patterns avoid catastrophic mid-pattern `(.*)`.
 - New or modified example files are within the SweetLine target range.
 - New or modified example files cover hard branches of the grammar instead of only declarations and strings.
 - At least one exact-style assertion proves a changed or language-specific token category.

@@ -38,6 +38,12 @@ void main() {
 
 void _patchGeneratedBindings(File file) {
   var content = file.readAsStringSync();
+  const oldIgnore = '// ignore_for_file: type=lint, unused_import\n';
+  const newIgnore =
+      '// ignore_for_file: type=lint, unused_import, unused_field\n';
+  if (content.contains(oldIgnore)) {
+    content = content.replaceFirst(oldIgnore, newIgnore);
+  }
   final assetIdDeclaration = "const _sweetlineAssetId = '$_assetId';";
 
   if (!content.contains(assetIdDeclaration)) {

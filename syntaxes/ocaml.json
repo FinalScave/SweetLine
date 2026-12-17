@@ -11,6 +11,21 @@
     "any": "[\\S\\s]",
     "builtinType": "unit|bool|char|string|bytes|int|int32|int64|nativeint|float|list|array|option|result|exn|ref|seq|lazy_t|format6|format4|format2|format"
   },
+  "keywords": {
+    "keyword": [
+      "fun", "function", "method", "val", "mutable", "private", "virtual", "object", "inherit",
+      "initializer", "constraint", "external"
+    ],
+    "keyword2": {
+      "style": "keyword",
+      "words": [
+        "if", "then", "else", "match", "with", "try", "raise", "as", "when", "of", "begin",
+        "end", "struct", "sig", "for", "to", "downto", "while", "do", "done", "and", "or", "not",
+        "in", "new", "lazy", "assert", "rec", "type", "module"
+      ]
+    },
+    "builtin": ["true", "false"]
+  },
   "fragments": {
     "urlRule": [
       {
@@ -22,7 +37,7 @@
       {
         "pattern": "\\(\\*",
         "style": "comment",
-        "state": "blockComment"
+        "push": "blockComment"
       }
     ],
     "stringRule": [
@@ -152,16 +167,7 @@
         "styles": [1, "keyword", 2, "class"]
       },
       {
-        "pattern": "\\b(?:fun|function|method|val|mutable|private|virtual|object|inherit|initializer|constraint|external)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:if|then|else|match|with|try|raise|as|when|of|begin|end|struct|sig|for|to|downto|while|do|done|and|or|not|in|new|lazy|assert|rec|type|module)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "keyword2", "builtin"]
       },
       {
         "pattern": "\\b(?:${builtinType})\\b",
@@ -212,15 +218,12 @@
       {
         "pattern": "\\(\\*",
         "style": "comment",
-        "state": "blockComment"
+        "push": "blockComment"
       },
       {
         "pattern": "\\*\\)",
         "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
+        "pop": true
       },
       {
         "pattern": "${any}",

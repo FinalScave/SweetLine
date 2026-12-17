@@ -3,6 +3,7 @@
 
 #include <cstdarg>
 #include <cstdint>
+#include <string_view>
 #include "sweetline/macro.h"
 
 namespace NS_SWEETLINE {
@@ -12,6 +13,24 @@ namespace NS_SWEETLINE {
     Utf8Util() = delete;
     Utf8Util(const Utf8Util&) = delete;
     Utf8Util& operator=(const Utf8Util&) = delete;
+
+    /// Fast SWAR check whether a UTF-8 byte sequence is pure ASCII (< 0x80)
+    static bool isPureAscii(std::string_view str);
+
+    /// Fast count of UTF-8 Unicode code points (ASCII fast path + non-continuation byte count)
+    static size_t countCharsFast(std::string_view str);
+
+    /// Fast count of UTF-16 code units (BMP = 1, supplementary/Emoji 4-byte UTF-8 = 2)
+    static size_t countUtf16UnitsFast(std::string_view str);
+
+    /// Monotonically advance (byte_pos, codepoint_col) forward to target_byte
+    static size_t advanceCodepoints(std::string_view str, size_t& byte_pos, size_t& col_pos, size_t target_byte);
+
+    /// Monotonically advance (byte_pos, utf16_col) forward to target_byte
+    static size_t advanceUtf16Units(std::string_view str, size_t& byte_pos, size_t& col_pos, size_t target_byte);
+
+    /// Align byte_limit down to a valid UTF-8 codepoint boundary (never splits a multi-byte sequence)
+    static size_t alignToUtf8Boundary(std::string_view str, size_t byte_limit);
 
     /// Count the number of characters in a UTF-8 string
     /// @param str UTF-8 text

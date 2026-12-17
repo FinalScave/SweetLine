@@ -40,7 +40,7 @@ class _DemoPageState extends State<DemoPage> {
         for (final sample in demoAssetEntries) sample.fileName: sample,
       };
 
-  late final HighlightEngine _engine;
+  late final Engine _engine;
   late final List<HighlightTheme> _themes;
   late HighlightTheme _currentTheme;
 
@@ -50,18 +50,16 @@ class _DemoPageState extends State<DemoPage> {
   String _statusText = 'Ready';
   String? _warmupSummary;
   String _sourceCode = '';
-  DocumentHighlight? _highlight;
+  HighlightResult? _highlight;
   IndentGuideResult? _indentGuides;
-  BracketPairResult? _bracketPairs;
+  BracketResult? _bracketPairs;
 
   @override
   void initState() {
     super.initState();
     _themes = HighlightTheme.builtinThemes();
     _currentTheme = _themes.first;
-    _engine = HighlightEngine(
-      const HighlightConfig(showIndex: true, inlineStyle: false, tabSize: 4),
-    );
+    _engine = Engine();
     _registerStyleNames(_engine);
     _definePlatformMacros(_engine);
 
@@ -100,7 +98,10 @@ class _DemoPageState extends State<DemoPage> {
       DocumentAnalyzer? analyzer;
       try {
         final loadWatch = Stopwatch()..start();
-        analyzer = _engine.loadDocument(document);
+        analyzer = _engine.createDocumentAnalyzer(
+          document,
+          config: const AnalyzerConfig(tabSize: 4),
+        );
         loadWatch.stop();
         if (analyzer == null) {
           throw StateError('No matching syntax for $fileName');
@@ -200,7 +201,7 @@ class _DemoPageState extends State<DemoPage> {
 
       for (final assetPath in pendingAssetPaths) {
         try {
-          _engine.compileSyntaxFromJson(syntaxJsonByAssetPath[assetPath]!);
+          _engine.compileJson(syntaxJsonByAssetPath[assetPath]!);
           compiledCount += 1;
           progressed = true;
         } on SyntaxCompileError catch (error) {
@@ -319,26 +320,26 @@ class _DemoPageState extends State<DemoPage> {
     );
   }
 
-  static void _registerStyleNames(HighlightEngine engine) {
-    engine.registerStyleName('keyword', HighlightTheme.styleKeyword);
-    engine.registerStyleName('string', HighlightTheme.styleString);
-    engine.registerStyleName('number', HighlightTheme.styleNumber);
-    engine.registerStyleName('comment', HighlightTheme.styleComment);
-    engine.registerStyleName('class', HighlightTheme.styleClass);
-    engine.registerStyleName('method', HighlightTheme.styleMethod);
-    engine.registerStyleName('variable', HighlightTheme.styleVariable);
-    engine.registerStyleName('punctuation', HighlightTheme.stylePunctuation);
-    engine.registerStyleName('annotation', HighlightTheme.styleAnnotation);
-    engine.registerStyleName('preprocessor', HighlightTheme.stylePreprocessor);
-    engine.registerStyleName('macro', HighlightTheme.styleMacro);
-    engine.registerStyleName('lifetime', HighlightTheme.styleLifetime);
-    engine.registerStyleName('selector', HighlightTheme.styleSelector);
-    engine.registerStyleName('builtin', HighlightTheme.styleBuiltin);
-    engine.registerStyleName('url', HighlightTheme.styleUrl);
-    engine.registerStyleName('property', HighlightTheme.styleProperty);
+  static void _registerStyleNames(Engine engine) {
+    engine.registerStyle('keyword', HighlightTheme.styleKeyword);
+    engine.registerStyle('string', HighlightTheme.styleString);
+    engine.registerStyle('number', HighlightTheme.styleNumber);
+    engine.registerStyle('comment', HighlightTheme.styleComment);
+    engine.registerStyle('class', HighlightTheme.styleClass);
+    engine.registerStyle('method', HighlightTheme.styleMethod);
+    engine.registerStyle('variable', HighlightTheme.styleVariable);
+    engine.registerStyle('punctuation', HighlightTheme.stylePunctuation);
+    engine.registerStyle('annotation', HighlightTheme.styleAnnotation);
+    engine.registerStyle('preprocessor', HighlightTheme.stylePreprocessor);
+    engine.registerStyle('macro', HighlightTheme.styleMacro);
+    engine.registerStyle('lifetime', HighlightTheme.styleLifetime);
+    engine.registerStyle('selector', HighlightTheme.styleSelector);
+    engine.registerStyle('builtin', HighlightTheme.styleBuiltin);
+    engine.registerStyle('url', HighlightTheme.styleUrl);
+    engine.registerStyle('property', HighlightTheme.styleProperty);
   }
 
-  static void _definePlatformMacros(HighlightEngine engine) {
+  static void _definePlatformMacros(Engine engine) {
     if (kIsWeb) {
       return;
     }

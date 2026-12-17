@@ -9,6 +9,69 @@
     "any": "[\\S\\s]",
     "builtinType": "int|int8|int16|int32|int64|uint8|uint16|uint32|uint64|float|float32|decimal|char|string|bool|unit|list|array|seq|option|Result|Async|Task|Lazy|Map|Set|dict|bigint|nativeint|unativeint|byref|nativeptr|void|exn|FSharpList|FSharpMap|FSharpSet|ResizeArray"
   },
+  "keywords": {
+    "builtin": ["true", "false"],
+    "keyword": [
+      "of", "inherit", "interface", "with", "and", "when", "where", "static", "member",
+      "override", "abstract", "private", "public", "internal", "mutable", "inline", "rec", "val",
+      "new", "delegate", "struct", "enum", "union", "exception", "requires"
+    ],
+    "funcParamsKeyword": {
+      "style": "keyword",
+      "words": ["mutable", "byref", "out", "inline", "private", "internal", "public"]
+    },
+    "annotation": [
+      "AllowNullLiteral", "AbstractClass", "Sealed", "Struct", "Interface", "Class", "Literal",
+      "Obsolete", "Serializable", "StructuralComparison", "StructuralEquality", "CompiledName",
+      "CompilerMessage", "CustomOperation", "EntryPoint", "Extension", "NoComparison",
+      "NoEquality", "ReferenceEquality", "StructuralTyping", "AutoOpen",
+      "RequireQualifiedAccess", "CLIMutable", "CLIEvent", "Measure", "MeasureAnnotatedAbbrev"
+    ]
+  },
+  "delimited": [
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "docLineComment",
+      "kind": "lineComment",
+      "start": "///",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "(*",
+      "end": "*)",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "tripleDoubleString",
+      "kind": "string",
+      "start": "\"\"\"",
+      "end": "\"\"\"",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -38,12 +101,6 @@
         "style": "variable"
       }
     ],
-    "quotedIdentifierMethodRule": [
-      {
-        "pattern": "${quotedIdentifier}",
-        "style": "method"
-      }
-    ],
     "stringTerminatorToDefaultRule": [
       {
         "pattern": "\"",
@@ -57,27 +114,6 @@
         "style": "string"
       }
     ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\")((?:[^\"\\\\]|\\\\.)*)(\")",
-        "styles": [1, "string", 3, "string"],
-        "subStates": [2, "doubleStringContent"]
-      }
-    ],
-    "docLineCommentRule": [
-      {
-        "pattern": "(///)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
     "commonUnionCaseRule": [
       {
         "pattern": "\\b(Some|None|Ok|Error)\\b",
@@ -88,12 +124,7 @@
   "states": {
     "default": [
       {
-        "pattern": "\\(\\*",
-        "style": "comment",
-        "state": "blockComment"
-      },
-      {
-        "includes": ["docLineCommentRule", "lineCommentRule"]
+        "useDelimited": ["blockComment", "docLineComment", "lineComment"]
       },
       {
         "pattern": "^${whiteSpace}*(#)${whiteSpace}*(if|else|endif|light|nowarn|warn|r|load|time|include|require|ifnot|const)\\b",
@@ -219,8 +250,7 @@
         "styles": [1, "builtin"]
       },
       {
-        "pattern": "\\b(true|false)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "builtin"
       },
       {
         "include": "commonUnionCaseRule"
@@ -237,9 +267,7 @@
         "state": "interpolatedTripleString"
       },
       {
-        "pattern": "\"\"\"",
-        "style": "string",
-        "state": "tripleString"
+        "useDelimited": "tripleDoubleString"
       },
       {
         "pattern": "\\$@\"",
@@ -257,7 +285,7 @@
         "state": "interpolatedString"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "'[^'\\\\]'|'\\\\.'|'\\\\u[0-9a-fA-F]{4}'|'\\\\U[0-9a-fA-F]{8}'",
@@ -319,8 +347,7 @@
         "subStates": [2, "genericType"]
       },
       {
-        "pattern": "\\b(of|inherit|interface|with|and|when|where|static|member|override|abstract|private|public|internal|mutable|inline|rec|val|new|delegate|struct|enum|union|exception|requires)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "keyword"
       },
       {
         "pattern": "\\b(${builtinType})\\b",
@@ -366,8 +393,7 @@
         "include": "typeParameterRule"
       },
       {
-        "pattern": "\\b(mutable|byref|out|inline|private|internal|public)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": "funcParamsKeyword"
       },
       {
         "pattern": "(${quotedIdentifier})${whiteSpace}*(:)${whiteSpace}*(${identifier})${whiteSpace}*(<)([^()]*)(>)",
@@ -396,15 +422,14 @@
         "styles": [1, "variable", 2, "punctuation"]
       },
       {
-        "pattern": "\\b(true|false)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "builtin"
       },
       {
         "pattern": "\\b(?:[0-9][0-9_]*\\.?[0-9_]*(?:[eE][+-]?[0-9_]+)?[FLDRZiy]?)\\b",
         "style": "number"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "[,\\[\\]()]",
@@ -437,8 +462,7 @@
     ],
     "attributeContent": [
       {
-        "pattern": "\\b(AllowNullLiteral|AbstractClass|Sealed|Struct|Interface|Class|Literal|Obsolete|Serializable|StructuralComparison|StructuralEquality|CompiledName|CompilerMessage|CustomOperation|EntryPoint|Extension|NoComparison|NoEquality|ReferenceEquality|StructuralTyping|AutoOpen|RequireQualifiedAccess|CLIMutable|CLIEvent|Measure|MeasureAnnotatedAbbrev)\\b",
-        "styles": [1, "annotation"]
+        "useKeywords": "annotation"
       },
       {
         "pattern": "(${identifier})${whiteSpace}*(\\()",
@@ -449,11 +473,10 @@
         "styles": [1, "annotation"]
       },
       {
-        "pattern": "\\b(true|false)\\b",
-        "styles": [1, "builtin"]
+        "useKeywords": "builtin"
       },
       {
-        "include": "doubleQuotedStringRule"
+        "useDelimited": "doubleString"
       },
       {
         "pattern": "[,()\\[\\]]",
@@ -511,19 +534,6 @@
         "includes": ["stringTerminatorToDefaultRule", "urlRule", "stringAnyCharRule"]
       }
     ],
-    "tripleString": [
-      {
-        "pattern": "\"\"\"",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "include": "stringAnyCharRule"
-      }
-    ],
     "interpolatedTripleString": [
       {
         "pattern": "\\{\\{",
@@ -549,39 +559,9 @@
         "include": "stringAnyCharRule"
       }
     ],
-    "doubleStringContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "include": "stringAnyCharRule"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "blockComment": [
-      {
-        "pattern": "\\*\\)",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

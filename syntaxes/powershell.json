@@ -6,6 +6,41 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "if", "else", "elseif", "foreach", "for", "while", "do", "until", "switch", "default",
+      "break", "continue", "return", "exit", "throw", "trap", "try", "catch", "finally"
+    ],
+    "keyword2": {
+      "style": "keyword",
+      "words": ["param", "begin", "process", "end", "clean", "dynamicparam", "data", "hidden", "static"]
+    },
+    "keyword3": {
+      "style": "keyword",
+      "words": [
+        "in", "class", "enum", "using", "workflow", "configuration", "parallel", "sequence",
+        "inlinescript"
+      ]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "<#",
+      "end": "#>",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
@@ -50,24 +85,12 @@
         "pattern": "${any}",
         "style": "string"
       }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
     ]
   },
   "states": {
     "default": [
       {
-        "pattern": "<#",
-        "style": "comment",
-        "state": "blockComment"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "@\"",
@@ -100,16 +123,7 @@
         "styles": [1, "keyword", 2, "class"]
       },
       {
-        "pattern": "\\b(?:if|else|elseif|foreach|for|while|do|until|switch|default|break|continue|return|exit|throw|trap|try|catch|finally)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:param|begin|process|end|clean|dynamicparam|data|hidden|static)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:in|class|enum|using|workflow|configuration|parallel|sequence|inlinescript)\\b",
-        "style": "keyword"
+        "useKeywords": ["keyword", "keyword2", "keyword3"]
       },
       {
         "pattern": "\\$(?:true|false|null)\\b",
@@ -199,20 +213,6 @@
         "style": "punctuation"
       }
     ],
-    "blockComment": [
-      {
-        "pattern": "#>",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
     "doubleString": [
       {
         "pattern": "`.",
@@ -255,15 +255,6 @@
       },
       {
         "include": "stringAnyCharRule"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ],
     "subexpression": [
@@ -385,17 +376,25 @@
         "pattern": "[,=]",
         "style": "punctuation"
       }
+    ],
+    "urlOnly": [
+      {
+        "include": "urlRule"
+      }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "#" },
-      { "kind": "blockComment", "start": "<#", "end": "#>" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "`" },
       { "kind": "string", "start": "'", "end": "'" }
     ],
     "rules": [
-      { "kind": "delimiter", "start": "{", "end": "}", "branches": ["else","elseif","catch","finally"] }
+      {
+        "kind": "delimiter",
+        "start": "{",
+        "end": "}",
+        "branches": ["else", "elseif", "catch", "finally"]
+      }
     ]
   },
   "bracketRules": {

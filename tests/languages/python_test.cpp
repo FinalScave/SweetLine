@@ -1,5 +1,5 @@
 #include <catch2/catch_amalgamated.hpp>
-#include "sweetline/highlight.h"
+#include "sweetline/sweetline.h"
 #include "../test_helpers.h"
 
 using namespace NS_SWEETLINE;
@@ -10,8 +10,8 @@ namespace {
 }
 
 TEST_CASE("Python indentStart guides use block header columns") {
-  SharedPtr<HighlightEngine> engine = makeTestHighlightEngine();
-  REQUIRE_NOTHROW(engine->compileSyntaxFromFile(kPythonSyntaxPath));
+  SharedPtr<Engine> engine = makeTestEngine();
+  REQUIRE_NOTHROW(engine->compileFile(kPythonSyntaxPath));
 
   SharedPtr<Document> document = makeSharedPtr<Document>("example.py",
     "def collect_notes(root):\n"
@@ -21,16 +21,15 @@ TEST_CASE("Python indentStart guides use block header columns") {
     "            continue\n"
     "    return notes\n"
     "print(collect_notes(\"docs\"))");
-  SharedPtr<DocumentAnalyzer> analyzer = engine->loadDocument(document);
+  UniquePtr<DocumentAnalyzer> analyzer = engine->createDocumentAnalyzer(document);
   REQUIRE(analyzer != nullptr);
 
-  SharedPtr<IndentGuideResult> result = analyzer->analyzeIndentGuides();
-  REQUIRE(result != nullptr);
-  REQUIRE(result->guide_lines.size() == 3);
+  IndentGuideResult result = analyzer->analyzeIndentGuides();
+  REQUIRE(result.guide_lines.size() == 3);
 
-  const IndentGuideLine* function_guide = findGuideByColumn(*result, 0);
-  const IndentGuideLine* loop_guide = findGuideByColumn(*result, 4);
-  const IndentGuideLine* condition_guide = findGuideByColumn(*result, 8);
+  const IndentGuideLine* function_guide = findGuideByColumn(result, 0);
+  const IndentGuideLine* loop_guide = findGuideByColumn(result, 4);
+  const IndentGuideLine* condition_guide = findGuideByColumn(result, 8);
   REQUIRE(function_guide != nullptr);
   REQUIRE(loop_guide != nullptr);
   REQUIRE(condition_guide != nullptr);

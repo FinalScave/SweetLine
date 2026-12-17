@@ -24,18 +24,14 @@ import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qiplat.sweetline.BracketMatchState
-import com.qiplat.sweetline.BracketPairResult
+import com.qiplat.sweetline.BracketResult
 import com.qiplat.sweetline.BracketToken
-import com.qiplat.sweetline.DocumentHighlight
+import com.qiplat.sweetline.HighlightResult
 import com.qiplat.sweetline.IndentGuideResult
-import com.qiplat.sweetline.TokenSpan
+import com.qiplat.sweetline.Token
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -45,9 +41,9 @@ import kotlin.math.min
 fun CodeView(
     theme: HighlightTheme,
     sourceCode: String,
-    highlight: DocumentHighlight?,
+    highlight: HighlightResult?,
     indentGuides: IndentGuideResult?,
-    bracketPairs: BracketPairResult?,
+    bracketPairs: BracketResult?,
     placeholder: String,
     modifier: Modifier = Modifier,
 ) {
@@ -152,11 +148,11 @@ fun CodeView(
                     style = lineNumberStyle.copy(color = theme.lineNumber),
                 )
 
+                val relativeLine = lineIndex - highlight.startLine
                 drawHighlightedLine(
                     textMeasurer = textMeasurer,
                     lineText = lineText,
-                    lineIndex = lineIndex,
-                    spans = highlight.lines.getOrNull(lineIndex)?.spans.orEmpty(),
+                    tokens = highlight.tokensOfLine(relativeLine),
                     theme = theme,
                     textStyle = textStyle,
                     bracketTokens = bracketTokens,
@@ -172,8 +168,7 @@ fun CodeView(
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHighlightedLine(
     textMeasurer: androidx.compose.ui.text.TextMeasurer,
     lineText: String,
-    lineIndex: Int,
-    spans: List<TokenSpan>,
+    tokens: List<Token>,
     theme: HighlightTheme,
     textStyle: TextStyle,
     bracketTokens: List<BracketToken>,
@@ -182,13 +177,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHighlightedLine
 ) {
     var currentX = x
     var lastColumn = 0
-    spans.forEach { span ->
-        val startColumn = span.range.start.column.coerceAtLeast(0)
-        val endColumn = if (span.range.start.line == span.range.end.line) {
-            min(span.range.end.column, lineText.length)
-        } else {
-            lineText.length
-        }
+    tokens.forEach { token ->
+        val startColumn = token.start.coerceAtLeast(0)
+        val endColumn = min(token.end, lineText.length)
 
         if (startColumn > lastColumn && lastColumn < lineText.length) {
             currentX = drawTextSegmentWithBrackets(
@@ -203,7 +194,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHighlightedLine
             )
         }
 
-        if (span.range.start.line == lineIndex && startColumn < lineText.length && endColumn > startColumn) {
+        if (startColumn < lineText.length && endColumn > startColumn) {
             currentX = drawTextSegmentWithBrackets(
                 textMeasurer = textMeasurer,
                 lineText = lineText,
@@ -211,12 +202,12 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHighlightedLine
                 endColumn = endColumn,
                 x = currentX,
                 y = y,
-                style = spanTextStyle(span, theme, textStyle),
+                style = textStyle.copy(color = theme.getColor(token.styleId).toColor()),
                 bracketTokens = bracketTokens,
             )
         }
 
-        lastColumn = endColumn
+        lastColumn = max(lastColumn, endColumn)
     }
 
     if (lastColumn < lineText.length) {
@@ -252,19 +243,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTextSegment(
         style = style,
     )
     return x + result.size.width
-}
-
-private fun spanTextStyle(span: TokenSpan, theme: HighlightTheme, baseStyle: TextStyle): TextStyle {
-    val inlineStyle = span.inlineStyle
-    if (inlineStyle != null) {
-        return baseStyle.copy(
-            color = if (inlineStyle.foreground == 0) theme.text else inlineStyle.foreground.toColor(),
-            fontWeight = if (inlineStyle.isBold) FontWeight.Bold else FontWeight.Normal,
-            fontStyle = if (inlineStyle.isItalic) FontStyle.Italic else FontStyle.Normal,
-            textDecoration = if (inlineStyle.isStrikethrough) TextDecoration.LineThrough else TextDecoration.None,
-        )
-    }
-    return baseStyle.copy(color = theme.getColor(span.styleId).toColor())
 }
 
 @OptIn(ExperimentalTextApi::class)
@@ -329,12 +307,12 @@ private val BracketPalette = listOf(
 )
 
 private fun bracketColor(token: BracketToken): Color {
-    if (token.matchState == BracketMatchState.Unmatched) {
+    if (token.matchState == BracketMatchState.UNMATCHED) {
         return 0xFFFF6B6Bu.toInt().toColor()
     }
     val colorIndex = ((token.depth % BracketPalette.size) + BracketPalette.size) % BracketPalette.size
     val color = BracketPalette[colorIndex]
-    return if (token.matchState == BracketMatchState.Unknown) {
+    return if (token.matchState == BracketMatchState.UNKNOWN) {
         color.copy(alpha = 0.68f)
     } else {
         color

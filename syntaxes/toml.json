@@ -7,6 +7,43 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": ["true", "false"]
+  },
+  "delimited": [
+    {
+      "name": "tripleDoubleString",
+      "kind": "string",
+      "start": "\"\"\"",
+      "end": "\"\"\"",
+      "escape": "\\",
+      "multiLine": true,
+      "style": "string"
+    },
+    {
+      "name": "tripleSingleString",
+      "kind": "string",
+      "start": "'''",
+      "end": "'''",
+      "multiLine": true,
+      "style": "string"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    },
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment"
+    }
+  ],
   "states": {
     "default": [
       {
@@ -26,22 +63,10 @@
         "styles": [1, "keyword", 2, "punctuation"]
       },
       {
-        "pattern": "\\b(true|false)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
-        "pattern": "\"\"\"",
-        "style": "string",
-        "state": "multilineBasicString"
-      },
-      {
-        "pattern": "'''",
-        "style": "string",
-        "state": "multilineLiteralString"
-      },
-      {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
+        "useDelimited": ["tripleDoubleString", "tripleSingleString", "doubleString"]
       },
       {
         "pattern": "'[^']*'",
@@ -80,38 +105,11 @@
         "style": "number"
       },
       {
-        "pattern": "#${any}*",
-        "style": "comment"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "[\\[\\]{}=.,]",
         "style": "punctuation"
-      }
-    ],
-    "multilineBasicString": [
-      {
-        "pattern": "\"\"\"",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "multilineLiteralString": [
-      {
-        "pattern": "'''",
-        "style": "string",
-        "state": "default"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
       }
     ]
   }

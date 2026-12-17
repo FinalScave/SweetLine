@@ -1,11 +1,14 @@
 {
   "name": "ini",
-  "fileSuffixes": [".ini"],
   "fileNames": [".editorconfig", ".gitconfig", ".gitmodules", ".npmrc"],
+  "fileSuffixes": [".ini"],
   "variables": {
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]",
     "keyName": "(?:\\\\.|[^:=\\s\\[\\]#;])+"
+  },
+  "keywords": {
+    "builtin": ["true", "false", "on", "off", "yes", "no"]
   },
   "fragments": {
     "urlRule": [
@@ -91,8 +94,7 @@
         "include": "urlRule"
       },
       {
-        "pattern": "\\b(?:true|false|on|off|yes|no)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "pattern": "[-+]?(?:0[xX][0-9A-Fa-f]+|\\d+\\.\\d+|\\d+)",

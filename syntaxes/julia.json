@@ -7,18 +7,38 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": ["const", "global", "local", "import", "using", "export"],
+    "keyword2": {
+      "style": "keyword",
+      "words": [
+        "begin", "if", "elseif", "else", "for", "while", "try", "catch", "finally", "do", "let",
+        "quote", "return", "break", "continue", "end", "where", "in"
+      ]
+    },
+    "builtin": ["true", "false", "nothing", "missing"],
+    "class": [
+      "Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64",
+      "Float16", "Float32", "Float64", "Bool", "String", "Char", "Any", "Array", "Vector",
+      "Matrix", "Tuple", "NamedTuple", "Dict", "Set", "Pair", "Complex", "Rational", "Real",
+      "AbstractString", "AbstractArray", "Module", "Function", "IO", "Regex", "AbstractVector",
+      "AbstractMatrix"
+    ]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "blockCommentStartRule": [
@@ -119,20 +139,7 @@
         "subStates": [4, "genericType"]
       },
       {
-        "pattern": "\\b(?:const|global|local|import|using|export)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:begin|if|elseif|else|for|while|try|catch|finally|do|let|quote|return|break|continue|end|where|in)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false|nothing|missing)\\b",
-        "style": "builtin"
-      },
-      {
-        "pattern": "\\b(?:Int|Int8|Int16|Int32|Int64|UInt|UInt8|UInt16|UInt32|UInt64|Float16|Float32|Float64|Bool|String|Char|Any|Array|Vector|Matrix|Tuple|NamedTuple|Dict|Set|Pair|Complex|Rational|Real|AbstractString|AbstractArray|Module|Function|IO|Regex|AbstractVector|AbstractMatrix)\\b",
-        "style": "class"
+        "useKeywords": ["keyword", "keyword2", "builtin", "class"]
       },
       {
         "pattern": "(@)(${identifier})",
@@ -213,7 +220,7 @@
         "include": "blockCommentStartRule"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "::|<:|>:|->|=>|\\+\\+|--|\\.\\.\\.|\\+\\=|\\-\\=|\\*\\=|\\/\\=|==|!=|<=|>=|&&|\\|\\||[.()\\[\\]?!%^&|+\\-*/<>=,{};:]",
@@ -301,15 +308,14 @@
         "style": "punctuation"
       },
       {
-        "pattern": "\\b(?:true|false|nothing|missing)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "pattern": "\\b(?:[0-9][0-9_]*\\.?[0-9_]*(?:[eE][+-]?[0-9_]+)?(?:im|f16|f32|f64)?)\\b",
         "style": "number"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "includes": ["stringInterpolationExprRule", "stringInterpolationVarRule"]
@@ -428,13 +434,9 @@
         "onLineEndState": "blockComment"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

@@ -11,16 +11,16 @@ final class DemoViewModel: ObservableObject {
     @Published var selectedFileName = ""
     @Published var selectedThemeIndex = 0
     @Published var sourceCode = ""
-    @Published var highlight: DocumentHighlight?
+    @Published var highlight: HighlightResult?
     @Published var indentGuides: IndentGuideResult?
-    @Published var bracketPairs: BracketPairResult?
+    @Published var bracketPairs: BracketResult?
 
     let themes = HighlightTheme.builtinThemes()
 
     private static let yamlNonZeroWidthFile = "yaml(non zero width).json"
     private static let syntaxSampleFile = "json-sweetline.json"
 
-    private var engine: HighlightEngine?
+    private var engine: Engine?
     private var syntaxDirectory: URL?
     private var examplesDirectory: URL?
     private var compiledSyntaxCount = 0
@@ -55,7 +55,7 @@ final class DemoViewModel: ObservableObject {
             }
 
             let startedAt = DispatchTime.now().uptimeNanoseconds
-            let engine = try HighlightEngine(config: HighlightConfig(showIndex: true, inlineStyle: false))
+            let engine = try Engine()
             self.engine = engine
             try registerStyleNames(engine)
             try engine.defineMacro("WINDOWS")
@@ -114,7 +114,7 @@ final class DemoViewModel: ObservableObject {
             let document = try Document(uri: documentFileName, text: source)
             defer { document.close() }
 
-            guard let analyzer = try engine.loadDocument(document) else {
+            guard let analyzer = try engine.createDocumentAnalyzer(document: document) else {
                 status = "No matching syntax for file: \(documentFileName)"
                 return
             }
@@ -154,7 +154,7 @@ final class DemoViewModel: ObservableObject {
             }
     }
 
-    private func compileSyntaxSources(_ sources: [SyntaxSource], engine: HighlightEngine) throws -> Int {
+    private func compileSyntaxSources(_ sources: [SyntaxSource], engine: Engine) throws -> Int {
         var pending = sources
         var compiledCount = 0
 
@@ -164,7 +164,7 @@ final class DemoViewModel: ObservableObject {
 
             for source in pending {
                 do {
-                    try engine.compileSyntax(fromJson: source.json)
+                    try engine.compileJson(source.json)
                     compiledCount += 1
                     progressed = true
                     status = "Compiling \(compiledCount)/\(sources.count): \(source.fileName)"
@@ -186,7 +186,7 @@ final class DemoViewModel: ObservableObject {
         return compiledCount
     }
 
-    private func listExampleFiles(examplesDirectory: URL, syntaxesDirectory: URL, engine: HighlightEngine) throws -> [String] {
+    private func listExampleFiles(examplesDirectory: URL, syntaxesDirectory: URL, engine: Engine) throws -> [String] {
         var files = try FileManager.default.contentsOfDirectory(
             at: examplesDirectory,
             includingPropertiesForKeys: [.isRegularFileKey],
@@ -219,9 +219,9 @@ final class DemoViewModel: ObservableObject {
         return nil
     }
 
-    private func supportsFileNameRouting(_ fileName: String, engine: HighlightEngine) -> Bool {
+    private func supportsFileNameRouting(_ fileName: String, engine: Engine) -> Bool {
         do {
-            let analyzer = try engine.createAnalyzer(fileName: fileName)
+            let analyzer = try engine.createAnalyzer(fileName: fileName, source: EmptyLineSource())
             analyzer?.close()
             return analyzer != nil
         } catch {
@@ -233,23 +233,23 @@ final class DemoViewModel: ObservableObject {
         !fileName.hasSuffix("-inlineStyle.json") && fileName != Self.yamlNonZeroWidthFile
     }
 
-    private func registerStyleNames(_ engine: HighlightEngine) throws {
-        try engine.registerStyleName("keyword", id: HighlightTheme.styleKeyword)
-        try engine.registerStyleName("string", id: HighlightTheme.styleString)
-        try engine.registerStyleName("number", id: HighlightTheme.styleNumber)
-        try engine.registerStyleName("comment", id: HighlightTheme.styleComment)
-        try engine.registerStyleName("class", id: HighlightTheme.styleClass)
-        try engine.registerStyleName("method", id: HighlightTheme.styleMethod)
-        try engine.registerStyleName("variable", id: HighlightTheme.styleVariable)
-        try engine.registerStyleName("punctuation", id: HighlightTheme.stylePunctuation)
-        try engine.registerStyleName("annotation", id: HighlightTheme.styleAnnotation)
-        try engine.registerStyleName("preprocessor", id: HighlightTheme.stylePreprocessor)
-        try engine.registerStyleName("macro", id: HighlightTheme.styleMacro)
-        try engine.registerStyleName("lifetime", id: HighlightTheme.styleLifetime)
-        try engine.registerStyleName("selector", id: HighlightTheme.styleSelector)
-        try engine.registerStyleName("builtin", id: HighlightTheme.styleBuiltin)
-        try engine.registerStyleName("url", id: HighlightTheme.styleURL)
-        try engine.registerStyleName("property", id: HighlightTheme.styleProperty)
+    private func registerStyleNames(_ engine: Engine) throws {
+        try engine.registerStyle("keyword", id: HighlightTheme.styleKeyword)
+        try engine.registerStyle("string", id: HighlightTheme.styleString)
+        try engine.registerStyle("number", id: HighlightTheme.styleNumber)
+        try engine.registerStyle("comment", id: HighlightTheme.styleComment)
+        try engine.registerStyle("class", id: HighlightTheme.styleClass)
+        try engine.registerStyle("method", id: HighlightTheme.styleMethod)
+        try engine.registerStyle("variable", id: HighlightTheme.styleVariable)
+        try engine.registerStyle("punctuation", id: HighlightTheme.stylePunctuation)
+        try engine.registerStyle("annotation", id: HighlightTheme.styleAnnotation)
+        try engine.registerStyle("preprocessor", id: HighlightTheme.stylePreprocessor)
+        try engine.registerStyle("macro", id: HighlightTheme.styleMacro)
+        try engine.registerStyle("lifetime", id: HighlightTheme.styleLifetime)
+        try engine.registerStyle("selector", id: HighlightTheme.styleSelector)
+        try engine.registerStyle("builtin", id: HighlightTheme.styleBuiltin)
+        try engine.registerStyle("url", id: HighlightTheme.styleURL)
+        try engine.registerStyle("property", id: HighlightTheme.styleProperty)
     }
 
     private func lineCount(_ source: String) -> Int {
@@ -285,6 +285,11 @@ final class DemoViewModel: ObservableObject {
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
+}
+
+private struct EmptyLineSource: LineSource {
+    func lineCount() -> UInt32 { 0 }
+    func readLine(_ line: UInt32) -> String? { nil }
 }
 
 private struct SyntaxSource {

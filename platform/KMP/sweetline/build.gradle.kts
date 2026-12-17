@@ -9,7 +9,7 @@ plugins {
 
 description = "Kotlin Multiplatform wrapper for the SweetLine native syntax highlighting engine."
 group = "com.qiplat"
-version = "1.0.1"
+version = "2.0.0"
 
 val repoRoot = rootProject.projectDir.resolve("../..").normalize()
 val generatedJvmNativeResourcesDir = layout.buildDirectory.dir("generated/resources/jvm/main")
@@ -164,4 +164,9 @@ val syncJvmNativeResources by tasks.registering(Sync::class) {
 
 tasks.matching { it.name == "jvmProcessResources" }.configureEach {
     dependsOn(syncJvmNativeResources)
+}
+
+tasks.withType<Test>().configureEach {
+    System.getProperty("sweetline.lib.path")?.let { systemProperty("sweetline.lib.path", it) }
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }

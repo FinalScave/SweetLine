@@ -1,7 +1,7 @@
 {
   "name": "just",
-  "fileNamePattern": "(?i)(?:justfile|\\.justfile)",
   "fileSuffixes": [".just"],
+  "fileNamePattern": "(?i)(?:justfile|\\.justfile)",
   "variables": {
     "identifier": "[A-Za-z_][A-Za-z0-9_]*",
     "moduleName": "[A-Za-z_][A-Za-z0-9_-]*",
@@ -10,24 +10,49 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": ["if", "else", "and", "or", "not"],
+    "builtin": ["true", "false"],
+    "recipeBodyCoreRulesKeyword": {
+      "style": "keyword",
+      "words": [
+        "if", "then", "else", "fi", "for", "do", "done", "case", "esac", "while", "until",
+        "function"
+      ]
+    },
+    "recipeBodyCoreRulesBuiltin": {
+      "style": "builtin",
+      "words": [
+        "echo", "printf", "cd", "cp", "mv", "rm", "mkdir", "cat", "grep", "sed", "awk", "find",
+        "sort", "uniq", "wc", "cut", "tr", "tee", "chmod", "chown", "curl", "wget", "git",
+        "docker", "make", "cmake", "cargo", "python", "python3", "node", "just", "sh", "bash",
+        "tar", "touch", "ln", "pwd", "env", "date"
+      ]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "#",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "doubleString",
+      "kind": "string",
+      "start": "\"",
+      "end": "\"",
+      "escape": "\\",
+      "multiLine": false,
+      "style": "string"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(#)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
-        "style": "string"
       }
     ],
     "singleQuotedStringRule": [
@@ -90,12 +115,7 @@
     ],
     "expressionCoreRules": [
       {
-        "pattern": "\\b(?:if|else|and|or|not)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:true|false)\\b",
-        "style": "builtin"
+        "useKeywords": ["keyword", "builtin"]
       },
       {
         "pattern": "\\b(?:arch|os|os_family|num_cpus|shell|which|env|env_var|is_dependency|justfile|justfile_directory|invocation_directory|invocation_directory_native|source_file|source_directory|just_executable|just_pid|absolute_path|canonicalize|extension|file_name|file_stem|parent_directory|without_extension|cache_directory|config_directory|config_local_directory|data_directory|data_local_directory|executable_directory|home_directory|append|prepend|encode_uri_component|quote|replace|replace_regex|trim|trim_end|trim_end_match|trim_end_matches|trim_start|trim_start_match|trim_start_matches|capitalize|kebabcase|lowercamelcase|lowercase|shoutykebabcase|shoutysnakecase|snakecase|titlecase|uppercamelcase|uppercase)\\b(?=\\s*\\()",
@@ -114,66 +134,19 @@
         "style": "number"
       },
       {
-        "includes": [
-          "tripleDoubleQuotedStringRule",
-          "tripleSingleQuotedStringRule",
-          "doubleQuotedStringRule",
-          "singleQuotedStringRule",
-          "tripleBacktickExpressionRule",
-          "backtickExpressionRule",
-          "lineCommentRule"
-        ]
+        "includes": ["tripleDoubleQuotedStringRule", "tripleSingleQuotedStringRule"]
+      },
+      {
+        "useDelimited": "doubleString"
+      },
+      {
+        "includes": ["singleQuotedStringRule", "tripleBacktickExpressionRule", "backtickExpressionRule"]
+      },
+      {
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "::|\\[|\\]|\\{|\\}|\\(|\\)|,|:|=|\\+|\\-|\\*|/|%|\\?|!|<|>|\\.|@|\\$",
-        "style": "punctuation"
-      }
-    ],
-    "recipeBodyCoreRules": [
-      {
-        "pattern": "^${whiteSpace}*#!.*",
-        "style": "preprocessor"
-      },
-      {
-        "pattern": "^${whiteSpace}*([@+-])",
-        "style": "punctuation"
-      },
-      {
-        "pattern": "(?=^\\S)",
-        "state": "default"
-      },
-      {
-        "pattern": "\\b(if|then|else|fi|for|do|done|case|esac|while|until|function)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(echo|printf|cd|cp|mv|rm|mkdir|cat|grep|sed|awk|find|sort|uniq|wc|cut|tr|tee|chmod|chown|curl|wget|git|docker|make|cmake|cargo|python|python3|node|just|sh|bash|tar|touch|ln|pwd|env|date)\\b",
-        "style": "builtin"
-      },
-      {
-        "includes": [
-          "recipeInterpolationRule",
-          "shellBracedVariableRule",
-          "shellSimpleVariableRule",
-          "shellSpecialVariableRule",
-          "doubleQuotedStringRule",
-          "singleQuotedStringRule",
-          "tripleBacktickExpressionRule",
-          "backtickExpressionRule",
-          "lineCommentRule"
-        ]
-      },
-      {
-        "pattern": "\\$\\(",
-        "style": "punctuation",
-        "state": "commandSubstitution"
-      },
-      {
-        "pattern": "[-+]?(?:0[xX][0-9A-Fa-f]+|\\d+\\.\\d+|\\d+)",
-        "style": "number"
-      },
-      {
-        "pattern": "\\|\\||&&|;;|>>|<<|\\|&|[|&;()\\[\\]{}><!=+\\-*/%~^:,]",
         "style": "punctuation"
       }
     ]
@@ -185,7 +158,7 @@
         "style": "preprocessor"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "^(${whiteSpace}+)(?=\\S)(.*)$",
@@ -242,9 +215,7 @@
         "style": "property"
       },
       {
-        "includes": [
-          "expressionCoreRules"
-        ]
+        "includes": ["expressionCoreRules"]
       }
     ],
     "setting": [
@@ -305,9 +276,7 @@
         "state": "recipeDeps"
       },
       {
-        "includes": [
-          "expressionCoreRules"
-        ]
+        "includes": ["expressionCoreRules"]
       },
       {
         "onLineEndState": "default"
@@ -319,9 +288,7 @@
         "styles": [1, "method"]
       },
       {
-        "includes": [
-          "expressionCoreRules"
-        ]
+        "includes": ["expressionCoreRules"]
       },
       {
         "onLineEndState": "default"
@@ -329,27 +296,17 @@
     ],
     "recipeLine": [
       {
-        "includes": [
-          "recipeInterpolationRule",
-          "shellBracedVariableRule",
-          "shellSimpleVariableRule",
-          "shellSpecialVariableRule"
-        ]
+        "includes": ["recipeInterpolationRule", "shellBracedVariableRule", "shellSimpleVariableRule", "shellSpecialVariableRule"]
       },
       {
         "pattern": "^[@+-]",
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
-        "pattern": "\\b(?:if|then|else|fi|for|do|done|case|esac|while|until|function)\\b",
-        "style": "keyword"
-      },
-      {
-        "pattern": "\\b(?:echo|printf|cd|cp|mv|rm|mkdir|cat|grep|sed|awk|find|sort|uniq|wc|cut|tr|tee|chmod|chown|curl|wget|git|docker|make|cmake|cargo|python|python3|node|just|sh|bash|tar|touch|ln|pwd|env|date)\\b",
-        "style": "builtin"
+        "useKeywords": ["recipeBodyCoreRulesKeyword", "recipeBodyCoreRulesBuiltin"]
       },
       {
         "pattern": "\\$\\(",
@@ -357,12 +314,10 @@
         "state": "commandSubstitution"
       },
       {
-        "includes": [
-          "doubleQuotedStringRule",
-          "singleQuotedStringRule",
-          "tripleBacktickExpressionRule",
-          "backtickExpressionRule"
-        ]
+        "useDelimited": "doubleString"
+      },
+      {
+        "includes": ["singleQuotedStringRule", "tripleBacktickExpressionRule", "backtickExpressionRule"]
       },
       {
         "pattern": "[-+]?(?:0[xX][0-9A-Fa-f]+|\\d+\\.\\d+|\\d+)",
@@ -375,23 +330,19 @@
     ],
     "expression": [
       {
-        "includes": [
-          "lineCommentRule",
-          "tripleDoubleQuotedStringRule",
-          "tripleSingleQuotedStringRule",
-          "doubleQuotedStringRule",
-          "singleQuotedStringRule",
-          "tripleBacktickExpressionRule",
-          "backtickExpressionRule"
-        ]
+        "useDelimited": "lineComment"
       },
       {
-        "pattern": "\\b(?:if|else|and|or|not)\\b",
-        "style": "keyword"
+        "includes": ["tripleDoubleQuotedStringRule", "tripleSingleQuotedStringRule"]
       },
       {
-        "pattern": "\\b(?:true|false)\\b",
-        "style": "builtin"
+        "useDelimited": "doubleString"
+      },
+      {
+        "includes": ["singleQuotedStringRule", "tripleBacktickExpressionRule", "backtickExpressionRule"]
+      },
+      {
+        "useKeywords": ["keyword", "builtin"]
       },
       {
         "pattern": "\\b(?:arch|os|os_family|num_cpus|shell|which|env|env_var|is_dependency|justfile|justfile_directory|invocation_directory|invocation_directory_native|source_file|source_directory|just_executable|just_pid|absolute_path|canonicalize|extension|file_name|file_stem|parent_directory|without_extension|cache_directory|config_directory|config_local_directory|data_directory|data_local_directory|executable_directory|home_directory|append|prepend|encode_uri_component|quote|replace|replace_regex|trim|trim_end|trim_end_match|trim_end_matches|trim_start|trim_start_match|trim_start_matches|capitalize|kebabcase|lowercamelcase|lowercase|shoutykebabcase|shoutysnakecase|snakecase|titlecase|uppercamelcase|uppercase)\\b(?=\\s*\\()",
@@ -424,24 +375,13 @@
         "state": "recipeLine"
       },
       {
-        "includes": [
-          "lineCommentRule",
-          "doubleQuotedStringRule",
-          "singleQuotedStringRule",
-          "tripleBacktickExpressionRule",
-          "backtickExpressionRule",
-          "shellBracedVariableRule",
-          "shellSimpleVariableRule",
-          "shellSpecialVariableRule"
-        ]
+        "useDelimited": ["lineComment", "doubleString"]
       },
       {
-        "pattern": "\\b(?:if|then|else|fi|for|do|done|case|esac|while|until|function)\\b",
-        "style": "keyword"
+        "includes": ["singleQuotedStringRule", "tripleBacktickExpressionRule", "backtickExpressionRule", "shellBracedVariableRule", "shellSimpleVariableRule", "shellSpecialVariableRule"]
       },
       {
-        "pattern": "\\b(?:echo|printf|cd|cp|mv|rm|mkdir|cat|grep|sed|awk|find|sort|uniq|wc|cut|tr|tee|chmod|chown|curl|wget|git|docker|make|cmake|cargo|python|python3|node|just|sh|bash|tar|touch|ln|pwd|env|date)\\b",
-        "style": "builtin"
+        "useKeywords": ["recipeBodyCoreRulesKeyword", "recipeBodyCoreRulesBuiltin"]
       },
       {
         "pattern": "[-+]?(?:0[xX][0-9A-Fa-f]+|\\d+\\.\\d+|\\d+)",
@@ -502,13 +442,9 @@
         "style": "macro"
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   }

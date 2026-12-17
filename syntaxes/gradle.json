@@ -6,46 +6,63 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "builtin": ["true", "false", "null"],
+    "keyword": [
+      "project", "rootProject", "gradle", "settings", "extensions", "ext", "providers", "logger",
+      "version", "group", "description", "namespace", "id", "apply", "implementation", "api",
+      "compileOnly", "runtimeOnly", "testImplementation", "testRuntimeOnly", "kapt",
+      "annotationProcessor", "classpath", "from", "into", "include", "exclude", "rename",
+      "mavenCentral", "google", "gradlePluginPortal", "jcenter"
+    ]
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "tripleSingleString",
+      "kind": "string",
+      "start": "'''",
+      "end": "'''",
+      "escape": "\\",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "singleString",
+      "kind": "string",
+      "start": "'",
+      "end": "'",
+      "escape": "\\",
+      "multiLine": true,
+      "style": "string",
+      "innerState": "urlOnly",
+      "skipInScope": false,
+      "skipInBracket": false
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
-      }
-    ],
-    "doubleQuotedStringRule": [
-      {
-        "pattern": "(\"(?:[^\"\\\\]|\\\\.)*\")",
-        "style": "string",
-        "subStates": [1, "doubleStringContent"]
-      }
-    ],
-    "singleQuotedStringRule": [
-      {
-        "pattern": "('(?:[^'\\\\]|\\\\.)*')",
-        "style": "string",
-        "subStates": [1, "singleStringContent"]
-      }
-    ],
-    "tripleDoubleQuotedStringRule": [
-      {
-        "pattern": "\"\"\"",
-        "style": "string",
-        "state": "tripleDoubleString"
-      }
-    ],
-    "tripleSingleQuotedStringRule": [
-      {
-        "pattern": "'''",
-        "style": "string",
-        "state": "tripleSingleString"
       }
     ]
   },
@@ -64,12 +81,7 @@
         "styles": [1, "keyword", 2, "variable"]
       },
       {
-        "pattern": "\\b(true|false|null)\\b",
-        "styles": [1, "builtin"]
-      },
-      {
-        "pattern": "\\b(project|rootProject|gradle|settings|extensions|ext|providers|logger|version|group|description|namespace|id|apply|implementation|api|compileOnly|runtimeOnly|testImplementation|testRuntimeOnly|kapt|annotationProcessor|classpath|from|into|include|exclude|rename|mavenCentral|google|gradlePluginPortal|jcenter)\\b",
-        "styles": [1, "keyword"]
+        "useKeywords": ["builtin", "keyword"]
       },
       {
         "pattern": "(@)(${identifier}(?:\\.${identifier})*)",
@@ -93,14 +105,7 @@
         "state": "tripleDoubleString"
       },
       {
-        "pattern": "'''",
-        "style": "string",
-        "state": "tripleSingleString"
-      },
-      {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "longComment"
+        "useDelimited": ["tripleSingleString", "blockComment"]
       },
       {
         "pattern": "/(?![*/])(?:[^/\\\\]|\\\\.)+/",
@@ -112,9 +117,7 @@
         "state": "doubleString"
       },
       {
-        "pattern": "'",
-        "style": "string",
-        "state": "singleString"
+        "useDelimited": "singleString"
       },
       {
         "pattern": "\\b0[xX][0-9a-fA-F_]+[gGlLiIdDfF]?\\b",
@@ -129,7 +132,7 @@
         "style": "number"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "pattern": "->|==|!=|>=|<=|\\+\\+|--|&&|\\|\\||[.()\\[\\]?!@%^&|+\\-*/<>=,{};:]",
@@ -149,24 +152,6 @@
       {
         "pattern": "\\$${identifier}",
         "style": "annotation"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "singleString": [
-      {
-        "pattern": "'",
-        "style": "string",
-        "state": "default"
       },
       {
         "include": "urlRule"
@@ -206,52 +191,14 @@
         "style": "string"
       }
     ],
-    "tripleSingleString": [
-      {
-        "pattern": "'''",
-        "style": "string",
-        "state": "default"
-      },
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "\\\\.",
-        "style": "string"
-      },
-      {
-        "pattern": "${any}",
-        "style": "string"
-      }
-    ],
-    "lineCommentContent": [
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "longComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },
       { "kind": "string", "start": "'", "end": "'", "escape": "\\" },
       { "kind": "string", "start": "`", "end": "`", "multiLine": true }

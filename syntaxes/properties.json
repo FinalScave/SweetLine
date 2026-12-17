@@ -5,6 +5,9 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "builtin": ["true", "false", "on", "off", "yes", "no"]
+  },
   "fragments": {
     "urlRule": [
       {
@@ -73,8 +76,7 @@
         "style": "annotation"
       },
       {
-        "pattern": "\\b(true|false|on|off|yes|no)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "pattern": "[-+]?(?:0[xX][0-9A-Fa-f]+|\\d+\\.\\d+|\\d+)",
@@ -103,8 +105,7 @@
         "style": "annotation"
       },
       {
-        "pattern": "\\b(true|false|on|off|yes|no)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "pattern": "[-+]?(?:0[xX][0-9A-Fa-f]+|\\d+\\.\\d+|\\d+)",

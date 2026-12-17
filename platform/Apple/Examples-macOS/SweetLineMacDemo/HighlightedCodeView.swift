@@ -4,9 +4,9 @@ import SweetLine
 
 struct HighlightedCodeView: NSViewRepresentable {
     let source: String
-    let highlight: DocumentHighlight?
+    let highlight: HighlightResult?
     let indentGuides: IndentGuideResult?
-    let bracketPairs: BracketPairResult?
+    let bracketPairs: BracketResult?
     let theme: HighlightTheme
 
     static func preferredSize(source: String, minimumSize: CGSize) -> CGSize {
@@ -43,9 +43,9 @@ final class HighlightedCodeNSView: NSView {
     ]
 
     var source = "" { didSet { needsDisplay = true } }
-    var highlight: DocumentHighlight? { didSet { needsDisplay = true } }
+    var highlight: HighlightResult? { didSet { needsDisplay = true } }
     var indentGuides: IndentGuideResult? { didSet { needsDisplay = true } }
-    var bracketPairs: BracketPairResult? { didSet { needsDisplay = true } }
+    var bracketPairs: BracketResult? { didSet { needsDisplay = true } }
     var theme = HighlightTheme.sweetLineDark() { didSet { needsDisplay = true } }
 
     override var isFlipped: Bool { true }
@@ -93,7 +93,7 @@ final class HighlightedCodeNSView: NSView {
 
             drawCodeLine(
                 lines[lineIndex],
-                spans: highlightLine(lineIndex)?.spans ?? [],
+                tokens: highlightTokens(for: lineIndex),
                 bracketTokens: bracketLine(lineIndex)?.tokens ?? [],
                 x: codeX,
                 baseline: baseline
@@ -123,8 +123,8 @@ final class HighlightedCodeNSView: NSView {
         path.setLineDash([2, 3], count: 2, phase: 0)
 
         for guide in indentGuides.guideLines {
-            let innerStart = guide.startLine + 1
-            let innerEnd = guide.endLine - 1
+            let innerStart = Int(guide.startLine) + 1
+            let innerEnd = Int(guide.endLine) - 1
             guard innerStart <= innerEnd else { continue }
 
             let x = codeX + CGFloat(guide.column) * charWidth
@@ -137,7 +137,7 @@ final class HighlightedCodeNSView: NSView {
         path.stroke()
     }
 
-    private func drawCodeLine(_ lineText: String, spans: [TokenSpan], bracketTokens: [BracketToken], x: CGFloat, baseline: CGFloat) {
+    private func drawCodeLine(_ lineText: String, tokens: ArraySlice<Token>, bracketTokens: [BracketToken], x: CGFloat, baseline: CGFloat) {
         let attributed = NSMutableAttributedString(
             string: lineText,
             attributes: [
@@ -145,70 +145,33 @@ final class HighlightedCodeNSView: NSView {
                 .foregroundColor: theme.textNSColor,
             ]
         )
+        let lineLengthUTF16 = (lineText as NSString).length
 
-        for span in spans {
-            guard let range = nsRange(in: lineText, start: span.range.start.column, end: span.range.end.column) else { continue }
-            attributed.addAttributes(attributes(for: span.style), range: range)
+        for token in tokens {
+            guard let range = nsRange(start: Int(token.start), end: Int(token.end), maxLength: lineLengthUTF16) else { continue }
+            attributed.addAttributes(attributes(for: token.styleId), range: range)
         }
 
         for token in bracketTokens {
-            guard let range = nsRange(in: lineText, start: token.range.start.column, end: token.range.end.column) else { continue }
+            guard let range = nsRange(start: Int(token.range.start.column), end: Int(token.range.end.column), maxLength: lineLengthUTF16) else { continue }
             attributed.addAttribute(.foregroundColor, value: bracketColor(for: token), range: range)
         }
 
         attributed.draw(at: CGPoint(x: x, y: baseline - Self.codeFont.ascender))
     }
 
-    private func attributes(for style: TokenStyle) -> [NSAttributedString.Key: Any] {
-        var attributes: [NSAttributedString.Key: Any] = [
-            .foregroundColor: theme.foreground(for: style),
-            .font: font(for: style),
+    private func attributes(for styleId: UInt16) -> [NSAttributedString.Key: Any] {
+        [
+            .foregroundColor: theme.foreground(for: styleId),
+            .font: Self.codeFont,
         ]
-
-        if case let .inline(inlineStyle) = style {
-            if inlineStyle.background != 0 {
-                attributes[.backgroundColor] = Self.nsColor(argb: UInt32(bitPattern: inlineStyle.background))
-            }
-            if inlineStyle.isStrikethrough {
-                attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
-            }
-        }
-
-        return attributes
     }
 
-    private func nsRange(in lineText: String, start: Int, end: Int) -> NSRange? {
-        let scalarCount = lineText.unicodeScalars.count
-        let startColumn = max(0, min(start, scalarCount))
-        let endColumn = max(startColumn, min(end, scalarCount))
-        guard endColumn > startColumn else { return nil }
-
-        var currentScalarOffset = 0
-        var utf16Offset = 0
-        var startOffset: Int?
-        var endOffset: Int?
-
-        for scalar in lineText.unicodeScalars {
-            if currentScalarOffset == startColumn {
-                startOffset = utf16Offset
-            }
-            if currentScalarOffset == endColumn {
-                endOffset = utf16Offset
-                break
-            }
-            utf16Offset += scalar.utf16.count
-            currentScalarOffset += 1
-        }
-
-        if currentScalarOffset == startColumn {
-            startOffset = utf16Offset
-        }
-        if currentScalarOffset == endColumn {
-            endOffset = utf16Offset
-        }
-
-        guard let startOffset, let endOffset, endOffset > startOffset else { return nil }
-        return NSRange(location: startOffset, length: endOffset - startOffset)
+    private func nsRange(start: Int, end: Int, maxLength: Int) -> NSRange? {
+        let clampedStart = max(0, min(start, maxLength))
+        let clampedEnd = max(clampedStart, min(end, maxLength))
+        guard clampedEnd > clampedStart else { return nil }
+        return NSRange(location: clampedStart, length: clampedEnd - clampedStart)
     }
 
     private func drawString(_ text: String, at point: CGPoint, color: NSColor, font: NSFont) {
@@ -221,37 +184,27 @@ final class HighlightedCodeNSView: NSView {
         )
     }
 
-    private func highlightLine(_ line: Int) -> LineHighlight? {
-        guard let highlight, highlight.lines.indices.contains(line) else { return nil }
-        return highlight.lines[line]
+    private func highlightTokens(for line: Int) -> ArraySlice<Token> {
+        guard let highlight else { return ArraySlice() }
+        let relativeLine = line - Int(highlight.startLine)
+        return highlight.tokensOfLine(relativeLine)
     }
 
-    private func bracketLine(_ line: Int) -> LineBracketPairs? {
+    private func bracketLine(_ line: Int) -> LineBrackets? {
         guard let bracketPairs else { return nil }
-        let index = line - bracketPairs.startLine
+        let index = line - Int(bracketPairs.startLine)
         guard bracketPairs.lines.indices.contains(index) else { return nil }
         return bracketPairs.lines[index]
     }
 
     private func bracketColor(for token: BracketToken) -> NSColor {
-        if token.matchState == .unmatched {
+        if token.state == .unmatched {
             return Self.nsColor(argb: 0xFFFF6B6B)
         }
-        let index = ((token.depth % Self.bracketPalette.count) + Self.bracketPalette.count) % Self.bracketPalette.count
+        let depth = Int(token.depth)
+        let index = ((depth % Self.bracketPalette.count) + Self.bracketPalette.count) % Self.bracketPalette.count
         let color = Self.bracketPalette[index]
-        return token.matchState == .unknown ? color.withAlphaComponent(0.68) : color
-    }
-
-    private func font(for style: TokenStyle) -> NSFont {
-        guard case let .inline(inlineStyle) = style else {
-            return Self.codeFont
-        }
-
-        var traits: NSFontTraitMask = []
-        if inlineStyle.isBold { traits.insert(.boldFontMask) }
-        if inlineStyle.isItalic { traits.insert(.italicFontMask) }
-        if traits.isEmpty { return Self.codeFont }
-        return NSFontManager.shared.convert(Self.codeFont, toHaveTrait: traits)
+        return token.state == .unknown ? color.withAlphaComponent(0.68) : color
     }
 
     private func blend(_ first: NSColor, with second: NSColor, ratio: CGFloat) -> NSColor {

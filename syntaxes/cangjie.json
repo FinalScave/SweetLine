@@ -9,18 +9,55 @@
     "whiteSpace": "[ \\t\\f]",
     "any": "[\\S\\s]"
   },
+  "keywords": {
+    "keyword": [
+      "as", "abstract", "break", "case", "catch", "class", "const", "continue", "do", "else",
+      "enum", "extend", "finally", "foreign", "for", "from", "func", "if", "import", "in",
+      "init", "inout", "interface", "internal", "is", "let", "macro", "match", "mut", "open",
+      "operator", "override", "package", "private", "prop", "protected", "public", "quote",
+      "redef", "return", "spawn", "static", "struct", "super", "synchronized", "this", "This",
+      "throw", "try", "type", "unsafe", "var", "where", "while", "_"
+    ],
+    "builtin": ["println", "print", "eprintln", "readln", "assert", "panic", "sizeof", "len", "range"],
+    "typeHeaderKeyword": {
+      "style": "keyword",
+      "words": [
+        "where", "as", "is", "in", "public", "protected", "private", "internal", "abstract",
+        "open", "static", "foreign", "unsafe", "redef", "override"
+      ]
+    },
+    "funcParamsKeyword": {
+      "style": "keyword",
+      "words": ["inout", "mut", "let", "var"]
+    },
+    "returnTypeKeyword": {
+      "style": "keyword",
+      "words": ["where", "as", "is", "inout", "mut"]
+    }
+  },
+  "delimited": [
+    {
+      "name": "lineComment",
+      "kind": "lineComment",
+      "start": "//",
+      "style": "comment",
+      "innerState": "urlOnly"
+    },
+    {
+      "name": "blockComment",
+      "kind": "blockComment",
+      "start": "/*",
+      "end": "*/",
+      "multiLine": true,
+      "style": "comment",
+      "innerState": "urlOnly"
+    }
+  ],
   "fragments": {
     "urlRule": [
       {
         "pattern": "(?:(?:https?|ftp)://|www\\.)[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]*[A-Za-z0-9_~/#@%=+-]",
         "style": "url"
-      }
-    ],
-    "lineCommentRule": [
-      {
-        "pattern": "(//)(.*)",
-        "styles": [1, "comment", 2, "comment"],
-        "subStates": [2, "lineCommentContent"]
       }
     ],
     "builtinLiteralRule": [
@@ -208,8 +245,7 @@
         "styles": [1, "keyword", 2, "punctuation", 3, "property"]
       },
       {
-        "pattern": "\\b(?:as|abstract|break|case|catch|class|const|continue|do|else|enum|extend|finally|foreign|for|from|func|if|import|in|init|inout|interface|internal|is|let|macro|match|mut|open|operator|override|package|private|prop|protected|public|quote|redef|return|spawn|static|struct|super|synchronized|this|This|throw|try|type|unsafe|var|where|while|_)\\b",
-        "style": "keyword"
+        "useKeywords": "keyword"
       },
       {
         "include": "builtinLiteralRule"
@@ -218,8 +254,7 @@
         "include": "builtinTypeRule"
       },
       {
-        "pattern": "\\b(?:println|print|eprintln|readln|assert|panic|sizeof|len|range)\\b",
-        "style": "builtin"
+        "useKeywords": "builtin"
       },
       {
         "pattern": "(@)(${qualifiedIdentifier})",
@@ -284,12 +319,7 @@
         "include": "numberLiteralRule"
       },
       {
-        "pattern": "/\\*",
-        "style": "comment",
-        "state": "blockComment"
-      },
-      {
-        "include": "lineCommentRule"
+        "useDelimited": ["blockComment", "lineComment"]
       },
       {
         "pattern": "\\*\\*=|<<=|>>=|&&=|\\|\\|=|\\.\\.=|\\.\\.|=>|\\|>|\\?\\?|\\+\\+|--|\\*\\*|<=|>=|==|!=|&&|\\|\\||<<|>>|[.()\\[\\]{}#?@%^&|+\\-*/<>=,;:~!]",
@@ -298,8 +328,7 @@
     ],
     "typeHeader": [
       {
-        "pattern": "\\b(?:where|as|is|in|public|protected|private|internal|abstract|open|static|foreign|unsafe|redef|override)\\b",
-        "style": "keyword"
+        "useKeywords": "typeHeaderKeyword"
       },
       {
         "include": "builtinTypeRule"
@@ -329,7 +358,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "typeHeader"
@@ -347,8 +376,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(?:inout|mut|let|var)\\b",
-        "style": "keyword"
+        "useKeywords": "funcParamsKeyword"
       },
       {
         "pattern": "(${identifier}|${escapedIdentifier})${whiteSpace}*(:)${whiteSpace}*(${typeIdentifier}|${identifier})${whiteSpace}*(<)([^(){}]*)(>)",
@@ -385,7 +413,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "funcParams"
@@ -403,8 +431,7 @@
         "state": "default"
       },
       {
-        "pattern": "\\b(?:where|as|is|inout|mut)\\b",
-        "style": "keyword"
+        "useKeywords": "returnTypeKeyword"
       },
       {
         "include": "builtinTypeRule"
@@ -425,7 +452,7 @@
         "style": "punctuation"
       },
       {
-        "include": "lineCommentRule"
+        "useDelimited": "lineComment"
       },
       {
         "onLineEndState": "default"
@@ -433,8 +460,7 @@
     ],
     "genericType": [
       {
-        "pattern": "\\b(?:where|as|is|inout|mut)\\b",
-        "style": "keyword"
+        "useKeywords": "returnTypeKeyword"
       },
       {
         "include": "builtinTypeRule"
@@ -511,37 +537,14 @@
         "includes": ["urlRule", "stringAnyCharRule"]
       }
     ],
-    "lineCommentContent": [
+    "urlOnly": [
       {
         "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      }
-    ],
-    "blockComment": [
-      {
-        "pattern": "\\*/",
-        "style": "comment",
-        "state": "default"
-      },
-      {
-        "include": "urlRule"
-      },
-      {
-        "pattern": "${any}",
-        "style": "comment"
-      },
-      {
-        "onLineEndState": "blockComment"
       }
     ]
   },
   "scopeRules": {
     "skips": [
-      { "kind": "lineComment", "start": "//" },
-      { "kind": "blockComment", "start": "/*", "end": "*/" },
       { "kind": "string", "start": "#\"\"\"", "end": "\"\"\"#", "multiLine": true },
       { "kind": "string", "start": "\"\"\"", "end": "\"\"\"", "multiLine": true },
       { "kind": "string", "start": "\"", "end": "\"", "escape": "\\" },

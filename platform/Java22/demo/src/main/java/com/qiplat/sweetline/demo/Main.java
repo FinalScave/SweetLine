@@ -1,14 +1,14 @@
 package com.qiplat.sweetline.demo;
 
+import com.qiplat.sweetline.Analyzer;
+import com.qiplat.sweetline.BracketResult;
 import com.qiplat.sweetline.Document;
 import com.qiplat.sweetline.DocumentAnalyzer;
-import com.qiplat.sweetline.DocumentHighlight;
-import com.qiplat.sweetline.BracketPairResult;
-import com.qiplat.sweetline.HighlightConfig;
-import com.qiplat.sweetline.HighlightEngine;
+import com.qiplat.sweetline.Engine;
+import com.qiplat.sweetline.HighlightResult;
 import com.qiplat.sweetline.IndentGuideResult;
+import com.qiplat.sweetline.LineSource;
 import com.qiplat.sweetline.SyntaxCompileError;
-import com.qiplat.sweetline.TextAnalyzer;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -25,6 +25,8 @@ import javax.swing.SwingWorker;
 import javax.swing.UIManager;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -46,6 +48,18 @@ public class Main extends JFrame {
     private static final String YAML_NON_ZERO_WIDTH_FILE = "yaml(non zero width).json";
     private static final String SYNTAX_SAMPLE_FILE = "json-sweetline.json";
 
+    private static final LineSource EMPTY_LINE_SOURCE = new LineSource() {
+        @Override
+        public int lineCount() {
+            return 0;
+        }
+
+        @Override
+        public String readLine(int line) {
+            return null;
+        }
+    };
+
     private record SyntaxSource(String fileName, String json) {
     }
 
@@ -60,7 +74,7 @@ public class Main extends JFrame {
     private List<String> exampleFiles;
     private final List<HighlightTheme> themes;
 
-    private final HighlightEngine engine;
+    private final Engine engine;
     private JComboBox<String> fileCombo;
     private JComboBox<String> themeCombo;
     private JButton openButton;
@@ -74,19 +88,25 @@ public class Main extends JFrame {
     private boolean suppressComboEvents = false;
 
     public Main(Path syntaxesDir, Path examplesDir) {
-        super("SweetLine Demo(Swing)");
+        super("SweetLine Demo (Swing)");
         this.syntaxesDir = syntaxesDir;
         this.examplesDir = examplesDir;
         this.exampleFiles = new ArrayList<>();
         this.themes = HighlightTheme.builtinThemes();
         this.currentTheme = themes.getFirst();
 
-        this.engine = new HighlightEngine(new HighlightConfig(true, false, 4));
+        this.engine = new Engine();
         registerStyleNames(engine);
         engine.defineMacro(WINDOWS_MACRO);
 
         initUI();
         setDefaultCloseOperation(EXIT_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                engine.close();
+            }
+        });
         setSize(532, 856);
         setLocationRelativeTo(null);
 
@@ -157,7 +177,7 @@ public class Main extends JFrame {
                 long startedAt = System.nanoTime();
                 List<SyntaxSource> syntaxSources = listCommonSyntaxSources(syntaxesDir);
                 publish(new WarmupProgress(0, syntaxSources.size(), null));
-                int compiledCount = compileSyntaxSources(syntaxSources, progress -> publish(progress));
+                int compiledCount = compileSyntaxSources(syntaxSources, this::publish);
                 List<String> demoFiles = listExampleFiles(examplesDir, syntaxesDir);
                 long elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000;
                 return new WarmupResult(demoFiles, compiledCount, elapsedMillis);
@@ -165,7 +185,7 @@ public class Main extends JFrame {
 
             @Override
             protected void process(List<WarmupProgress> chunks) {
-                WarmupProgress progress = chunks.get(chunks.size() - 1);
+                WarmupProgress progress = chunks.getLast();
                 if (progress.fileName() == null) {
                     statusLabel.setText(String.format("Compiling 0/%d syntax rule files...", progress.totalCount()));
                     return;
@@ -245,19 +265,19 @@ public class Main extends JFrame {
         String fileName = filePath.getFileName().toString();
 
         try (Document doc = new Document(documentFileName, sourceCode);
-             DocumentAnalyzer analyzer = engine.loadDocument(doc)) {
+             DocumentAnalyzer analyzer = engine.createDocumentAnalyzer(doc)) {
             if (analyzer == null) {
                 statusLabel.setText("No matching syntax for file: " + documentFileName);
                 return;
             }
 
             long analyzeStart = System.nanoTime();
-            DocumentHighlight highlight = analyzer.analyze();
+            HighlightResult highlight = analyzer.analyze();
             long analyzeUs = (System.nanoTime() - analyzeStart) / 1000;
 
             IndentGuideResult indentGuides = analyzer.analyzeIndentGuides();
-            BracketPairResult brackets = analyzer.analyzeBracketPairs();
-            int lineCount = sourceCode.split("\n", -1).length;
+            BracketResult brackets = analyzer.analyzeBracketPairs();
+            int lineCount = doc.lineCount();
             statusLabel.setText(String.format(
                     "Warmup: %d files in %d ms | Analyze: %d\u00b5s | Lines: %d | File: %s",
                     compiledSyntaxCount,
@@ -316,8 +336,7 @@ public class Main extends JFrame {
         return sources;
     }
 
-    private int compileSyntaxSources(List<SyntaxSource> syntaxSources, Consumer<WarmupProgress> onProgress)
-            throws SyntaxCompileError {
+    private int compileSyntaxSources(List<SyntaxSource> syntaxSources, Consumer<WarmupProgress> onProgress) {
         List<SyntaxSource> pending = new ArrayList<>(syntaxSources);
         int compiledCount = 0;
         while (!pending.isEmpty()) {
@@ -325,17 +344,17 @@ public class Main extends JFrame {
             List<SyntaxSource> nextPending = new ArrayList<>();
             for (SyntaxSource source : pending) {
                 try {
-                    engine.compileSyntaxFromJson(source.json());
+                    engine.compileJson(source.json());
                     compiledCount += 1;
                     progressed = true;
                     onProgress.accept(new WarmupProgress(compiledCount, syntaxSources.size(), source.fileName()));
                 } catch (SyntaxCompileError e) {
-                    if (e.getErrorCode() == SyntaxCompileError.ERR_IMPORT_SYNTAX_NOT_FOUND) {
+                    if (e.errorCode() == SyntaxCompileError.ERR_IMPORT_SYNTAX_NOT_FOUND) {
                         nextPending.add(source);
                         continue;
                     }
                     throw new SyntaxCompileError(
-                            e.getErrorCode(),
+                            e.errorCode(),
                             "Failed to compile " + source.fileName() + ": " + e.getMessage());
                 }
             }
@@ -386,28 +405,28 @@ public class Main extends JFrame {
     }
 
     private boolean supportsFileNameRouting(String fileName) {
-        try (TextAnalyzer analyzer = engine.createAnalyzerByFileName(fileName)) {
+        try (Analyzer analyzer = engine.createAnalyzer(fileName, EMPTY_LINE_SOURCE)) {
             return analyzer != null;
         }
     }
 
-    private static void registerStyleNames(HighlightEngine engine) {
-        engine.registerStyleName("keyword", HighlightTheme.STYLE_KEYWORD);
-        engine.registerStyleName("string", HighlightTheme.STYLE_STRING);
-        engine.registerStyleName("number", HighlightTheme.STYLE_NUMBER);
-        engine.registerStyleName("comment", HighlightTheme.STYLE_COMMENT);
-        engine.registerStyleName("class", HighlightTheme.STYLE_CLASS);
-        engine.registerStyleName("method", HighlightTheme.STYLE_METHOD);
-        engine.registerStyleName("variable", HighlightTheme.STYLE_VARIABLE);
-        engine.registerStyleName("punctuation", HighlightTheme.STYLE_PUNCTUATION);
-        engine.registerStyleName("annotation", HighlightTheme.STYLE_ANNOTATION);
-        engine.registerStyleName("preprocessor", HighlightTheme.STYLE_PREPROCESSOR);
-        engine.registerStyleName("macro", HighlightTheme.STYLE_MACRO);
-        engine.registerStyleName("lifetime", HighlightTheme.STYLE_LIFETIME);
-        engine.registerStyleName("selector", HighlightTheme.STYLE_SELECTOR);
-        engine.registerStyleName("builtin", HighlightTheme.STYLE_BUILTIN);
-        engine.registerStyleName("url", HighlightTheme.STYLE_URL);
-        engine.registerStyleName("property", HighlightTheme.STYLE_PROPERTY);
+    private static void registerStyleNames(Engine engine) {
+        engine.registerStyle("keyword", HighlightTheme.STYLE_KEYWORD);
+        engine.registerStyle("string", HighlightTheme.STYLE_STRING);
+        engine.registerStyle("number", HighlightTheme.STYLE_NUMBER);
+        engine.registerStyle("comment", HighlightTheme.STYLE_COMMENT);
+        engine.registerStyle("class", HighlightTheme.STYLE_CLASS);
+        engine.registerStyle("method", HighlightTheme.STYLE_METHOD);
+        engine.registerStyle("variable", HighlightTheme.STYLE_VARIABLE);
+        engine.registerStyle("punctuation", HighlightTheme.STYLE_PUNCTUATION);
+        engine.registerStyle("annotation", HighlightTheme.STYLE_ANNOTATION);
+        engine.registerStyle("preprocessor", HighlightTheme.STYLE_PREPROCESSOR);
+        engine.registerStyle("macro", HighlightTheme.STYLE_MACRO);
+        engine.registerStyle("lifetime", HighlightTheme.STYLE_LIFETIME);
+        engine.registerStyle("selector", HighlightTheme.STYLE_SELECTOR);
+        engine.registerStyle("builtin", HighlightTheme.STYLE_BUILTIN);
+        engine.registerStyle("url", HighlightTheme.STYLE_URL);
+        engine.registerStyle("property", HighlightTheme.STYLE_PROPERTY);
     }
 
     private static Path resolveDir(String[] args, int index, String defaultRelative) {
