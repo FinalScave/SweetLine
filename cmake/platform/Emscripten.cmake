@@ -63,7 +63,7 @@ function(sweetline_platform_add_extra_targets)
     target_link_libraries(${SWEETLINE_SHARED_LIB_NAME} PRIVATE
             "--bind"
             "-fexceptions"
-            "-lNODEFS.js"
+            "-lnodefs.js"
             "-s WASM=1"
             "-s MODULARIZE=1"
             "-s NO_DISABLE_EXCEPTION_CATCHING=1"
