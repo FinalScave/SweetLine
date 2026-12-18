@@ -57,6 +57,9 @@ dependencies {
 
 javadoc {
     failOnError false
+    doFirst {
+        classpath += project.files(android.getBootClasspath())
+    }
     options {
         locale("zh_CN")
         encoding("utf-8")

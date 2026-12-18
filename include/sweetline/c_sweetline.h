@@ -5,8 +5,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef _WIN32
-  #ifdef SWEETLINE_EXPORTS
+#ifdef SWEETLINE_STATIC
+  #define SL_API
+#elif defined(_WIN32)
+  #ifdef SWEETLINE_EXPORT
     #define SL_API __declspec(dllexport)
   #else
     #define SL_API

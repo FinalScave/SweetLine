@@ -345,6 +345,10 @@ jobs:
             fi
           done
           chmod +x ./gradlew
+          if [ "$DRY_RUN" != "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
+            echo "::error::SIGNING_IN_MEMORY_KEY secret is not configured in the 'release' environment (or repository secrets). Configure it before publishing, or re-run with dry_run=true."
+            exit 1
+          fi
           if [ "$DRY_RUN" = "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
             echo "Dry-run without SIGNING_IN_MEMORY_KEY: running assembleRelease only."
             ./gradlew :sweetline:assembleRelease --console=plain
@@ -449,6 +453,10 @@ jobs:
             fi
           done
           chmod +x ./gradlew
+          if [ "$DRY_RUN" != "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
+            echo "::error::SIGNING_IN_MEMORY_KEY secret is not configured in the 'release' environment (or repository secrets). Configure it before publishing, or re-run with dry_run=true."
+            exit 1
+          fi
           if [ "$DRY_RUN" = "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
             echo "Dry-run without SIGNING_IN_MEMORY_KEY: running jar build only."
             ./gradlew :sweetline:jar --console=plain
@@ -564,6 +572,10 @@ jobs:
             fi
           done
           chmod +x ./gradlew
+          if [ "$DRY_RUN" != "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
+            echo "::error::SIGNING_IN_MEMORY_KEY secret is not configured in the 'release' environment (or repository secrets). Configure it before publishing, or re-run with dry_run=true."
+            exit 1
+          fi
           if [ "$DRY_RUN" = "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
             echo "Dry-run without SIGNING_IN_MEMORY_KEY: running jvmTest + target compilation."
             ./gradlew :sweetline:jvmTest :sweetline:assembleRelease :sweetline:compileKotlinIosArm64 :sweetline:compileKotlinIosSimulatorArm64 --no-configuration-cache --console=plain
