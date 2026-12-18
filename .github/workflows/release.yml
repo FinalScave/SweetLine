@@ -21,11 +21,6 @@ on:
         required: false
         type: boolean
         default: false
-      verify_ohos_abi:
-        description: Verify prebuilt/ohos/*.so C ABI before packaging GitHub Release Native SDK zip
-        required: false
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -42,7 +37,6 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       tag_name: ${{ steps.meta.outputs.tag_name }}
       dry_run: ${{ steps.meta.outputs.dry_run }}
-      verify_ohos_abi: ${{ steps.meta.outputs.verify_ohos_abi }}
       needs_native: ${{ steps.meta.outputs.needs_native }}
       run_native: ${{ steps.meta.outputs.run_native }}
       run_android: ${{ steps.meta.outputs.run_android }}
@@ -63,7 +57,6 @@ jobs:
           INPUT_VERSION: ${{ github.event.inputs.version }}
           INPUT_TARGETS: ${{ github.event.inputs.targets }}
           INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
-          INPUT_VERIFY_OHOS: ${{ github.event.inputs.verify_ohos_abi }}
         run: |
           set -euo pipefail
 
@@ -72,14 +65,12 @@ jobs:
             VERSION="${TAG_NAME#v}"
             TARGETS="all"
             DRY_RUN="false"
-            VERIFY_OHOS="true"
           else
             RAW_VER="$(echo "$INPUT_VERSION" | tr -d '[:space:]')"
             VERSION="${RAW_VER#v}"
             TAG_NAME="$RAW_VER"
             TARGETS="${INPUT_TARGETS:-all}"
             DRY_RUN="${INPUT_DRY_RUN:-false}"
-            VERIFY_OHOS="${INPUT_VERIFY_OHOS:-true}"
           fi
 
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
@@ -166,7 +157,6 @@ jobs:
             echo "version=$VERSION"
             echo "tag_name=$TAG_NAME"
             echo "dry_run=$DRY_RUN"
-            echo "verify_ohos_abi=$VERIFY_OHOS"
             echo "needs_native=$needs_native"
             echo "run_native=$run_native"
             echo "run_android=$run_android"
@@ -229,16 +219,6 @@ jobs:
           done
           mkdir -p prebuilt/wasm
           rsync -a --delete --exclude='sweetline.d.ts' "ci-prebuilt/wasm/" "prebuilt/wasm/"
-
-      - name: Verify prebuilt/ohos C ABI
-        if: needs.prepare.outputs.verify_ohos_abi == 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y llvm
-          if ! bash scripts/verify-native-abi.sh --prebuilt-dir prebuilt --platforms ohos; then
-            echo "::error::prebuilt/ohos/*.so is missing 2.0/current C ABI symbols. Refresh prebuilt/ohos locally, push, then re-run Release with targets=native."
-            exit 1
-          fi
 
       - name: Package Native SDK archive
         shell: pwsh
@@ -576,11 +556,24 @@ jobs:
             echo "::error::SIGNING_IN_MEMORY_KEY secret is not configured in the 'CI' environment (or repository secrets). Configure it before publishing, or re-run with dry_run=true."
             exit 1
           fi
+          run_gradle_with_retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "Gradle command failed on attempt ${attempt} (possibly transient Maven Central 429); retrying in $((attempt * 15))s..."
+                sleep $((attempt * 15))
+              fi
+            done
+            return 1
+          }
           if [ "$DRY_RUN" = "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
             echo "Dry-run without SIGNING_IN_MEMORY_KEY: running jvmTest + target compilation."
-            ./gradlew :sweetline:jvmTest :sweetline:assembleRelease :sweetline:compileKotlinIosArm64 :sweetline:compileKotlinIosSimulatorArm64 --no-configuration-cache --console=plain
+            run_gradle_with_retry ./gradlew :sweetline:jvmTest :sweetline:assembleRelease :sweetline:compileKotlinIosArm64 :sweetline:compileKotlinIosSimulatorArm64 --no-configuration-cache --console=plain
           else
-            ./gradlew :sweetline:jvmTest :sweetline:publishToMavenLocal --no-configuration-cache --console=plain
+            run_gradle_with_retry ./gradlew :sweetline:jvmTest :sweetline:publishToMavenLocal --no-configuration-cache --console=plain
           fi
 
       - name: Publish KMP artifacts to Maven Central

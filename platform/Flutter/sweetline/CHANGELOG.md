@@ -1,3 +1,11 @@
+## 2.0.0
+
+* **Breaking:** Redesign Dart FFI API around the SweetLine 2.0.0 two-layer architecture (`Engine`, `LineSource` + `Analyzer`, and `Document` + `DocumentAnalyzer`), replacing `HighlightEngine` and `TextAnalyzer`.
+* Add zero-copy external `LineSource` bridging via `NativeCallable` with budgeted/cancellable incremental frontier advancement (`Budget`, `CancelToken`, `advanceHighlight`, `advanceStructure`).
+* Add `HighlightMode` (`exact` / `approximate`), batched line edits (`applyEdit` / `applyEdits`), and selectable `ColumnUnit` (`utf16CodeUnits`, `utf8CodePoints`, `utf8Bytes`).
+* Add compact flat `HighlightResult`, static `StylePalette` / `Style` lookups, and O(log N) `findMatchingBracket(...)` backed by the Dyck monoid B-Tree.
+* Upgrade FFI bindings to the caller-owned zero-allocation `c_sweetline.h` 2.0.0 ABI and bundle refreshed 2.0.0 native libraries across Android, iOS, macOS, Linux, and Windows.
+
 ## 1.3.2
 
 * Add `tabSize` to `HighlightConfig` and pass it to the native engine.
