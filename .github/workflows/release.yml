@@ -208,7 +208,7 @@ jobs:
     runs-on: ubuntu-22.04
     needs: [prepare, build-native]
     if: needs.prepare.outputs.run_native == 'true'
-    environment: release
+    environment: CI
     permissions:
       contents: write
     steps:
@@ -282,7 +282,7 @@ jobs:
     runs-on: ubuntu-22.04
     needs: [prepare, test-core]
     if: needs.prepare.outputs.run_android == 'true'
-    environment: release
+    environment: CI
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -346,7 +346,7 @@ jobs:
           done
           chmod +x ./gradlew
           if [ "$DRY_RUN" != "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
-            echo "::error::SIGNING_IN_MEMORY_KEY secret is not configured in the 'release' environment (or repository secrets). Configure it before publishing, or re-run with dry_run=true."
+            echo "::error::SIGNING_IN_MEMORY_KEY secret is not configured in the 'CI' environment (or repository secrets). Configure it before publishing, or re-run with dry_run=true."
             exit 1
           fi
           if [ "$DRY_RUN" = "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
@@ -385,7 +385,7 @@ jobs:
     # Serialized after Android to avoid concurrent Sonatype Central Portal deployments in com.qiplat
     needs: [prepare, build-native, publish-maven-android]
     if: always() && needs.prepare.result == 'success' && needs.build-native.result == 'success' && needs.publish-maven-android.result != 'cancelled' && needs.prepare.outputs.run_java22 == 'true'
-    environment: release
+    environment: CI
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -454,7 +454,7 @@ jobs:
           done
           chmod +x ./gradlew
           if [ "$DRY_RUN" != "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
-            echo "::error::SIGNING_IN_MEMORY_KEY secret is not configured in the 'release' environment (or repository secrets). Configure it before publishing, or re-run with dry_run=true."
+            echo "::error::SIGNING_IN_MEMORY_KEY secret is not configured in the 'CI' environment (or repository secrets). Configure it before publishing, or re-run with dry_run=true."
             exit 1
           fi
           if [ "$DRY_RUN" = "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
@@ -493,7 +493,7 @@ jobs:
     # Serialized after Java 22 to avoid concurrent Sonatype Central Portal deployments in com.qiplat
     needs: [prepare, build-native, publish-maven-java22]
     if: always() && needs.prepare.result == 'success' && needs.build-native.result == 'success' && needs.publish-maven-java22.result != 'cancelled' && needs.prepare.outputs.run_kmp == 'true'
-    environment: release
+    environment: CI
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -573,7 +573,7 @@ jobs:
           done
           chmod +x ./gradlew
           if [ "$DRY_RUN" != "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
-            echo "::error::SIGNING_IN_MEMORY_KEY secret is not configured in the 'release' environment (or repository secrets). Configure it before publishing, or re-run with dry_run=true."
+            echo "::error::SIGNING_IN_MEMORY_KEY secret is not configured in the 'CI' environment (or repository secrets). Configure it before publishing, or re-run with dry_run=true."
             exit 1
           fi
           if [ "$DRY_RUN" = "true" ] && [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]; then
@@ -611,7 +611,7 @@ jobs:
     runs-on: ubuntu-22.04
     needs: [prepare, build-native]
     if: needs.prepare.outputs.run_nuget == 'true'
-    environment: release
+    environment: CI
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -706,7 +706,7 @@ jobs:
     runs-on: ubuntu-22.04
     needs: [prepare, build-native]
     if: needs.prepare.outputs.run_flutter == 'true'
-    environment: release
+    environment: CI
     permissions:
       contents: read
       id-token: write
@@ -770,7 +770,7 @@ jobs:
     runs-on: macos-15
     needs: [prepare, build-native]
     if: needs.prepare.outputs.run_apple == 'true'
-    environment: release
+    environment: CI
     steps:
       - name: Checkout SweetLine
         uses: actions/checkout@v4
