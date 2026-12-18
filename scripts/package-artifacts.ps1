@@ -92,6 +92,10 @@ function Get-RelativePathNormalized {
     $baseFullPath = [System.IO.Path]::GetFullPath($BasePath).TrimEnd('\', '/')
     $targetFullPath = [System.IO.Path]::GetFullPath($TargetPath)
 
+    if ([System.IO.Path].GetMethod("GetRelativePath", [type[]]@([string], [string]))) {
+        return ([System.IO.Path]::GetRelativePath($baseFullPath, $targetFullPath)) -replace '\\', '/'
+    }
+
     $basePathWithSeparator = if ($baseFullPath.EndsWith('\') -or $baseFullPath.EndsWith('/')) {
         $baseFullPath
     } else {
