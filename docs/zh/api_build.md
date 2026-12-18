@@ -30,7 +30,7 @@ target_link_libraries(my_target PRIVATE SweetLine::sweetline_static)
 ```
 
 可用的 CMake 库目标与别名：
-- `sweetline_static` / `SweetLine::sweetline_static` — 静态库（自动合并 Oniguruma，并公开传播 `SWEETLINE_STATIC=1`）。
+- `sweetline_static` / `SweetLine::sweetline_static` — 静态库，公开传播 `SWEETLINE_STATIC=1`（`SWEETLINE_MERGE_STATIC_LIBS=ON` 时自动合并 Oniguruma；为 `OFF` 时通过 CMake 传递依赖自动链接 `SweetLine3p::Oniguruma`）。
 - `sweetline` / `SweetLine::sweetline` — 动态库（`libsweetline.so` / `libsweetline.dylib` / `sweetline.dll`）。
 
 ---
@@ -95,7 +95,8 @@ emmake make
 |-----------|--------|------|
 | `SWEETLINE_BUILD_TESTS` | 顶层构建默认 `ON`，作为子项目默认 `OFF` | 是否构建 Catch2 单元测试目标（`unit_tests`） |
 | `SWEETLINE_BUILD_SHARED` | `ON` | 是否构建动态库目标（`sweetline`） |
-| `SWEETLINE_BUILD_STATIC` | `ON` | 是否构建静态库目标（`sweetline_static`，自动合并 Oniguruma） |
+| `SWEETLINE_BUILD_STATIC` | `ON` | 是否构建静态库目标（`sweetline_static`） |
+| `SWEETLINE_MERGE_STATIC_LIBS` | 顶层构建默认 `ON`，作为子项目默认 `OFF` | 是否将第三方静态库（Oniguruma）合并进 `sweetline_static` 以便独立分发 |
 | `SWEETLINE_BUILD_ANDROID_JNI` | `ON` | 在 Android 构建中是否包含 JNI 桥接源码 |
 | `SWEETLINE_BUILD_WASM_EMBIND` | `ON` | 是否构建 Emscripten WebAssembly embind 模块（`sweetline`） |
 | `SWEETLINE_BUILD_APPLE_FRAMEWORK` | `OFF` | 在 Apple 平台是否构建 `SweetLineCoreMacOS` / `SweetLineCoreIOS` Framework |

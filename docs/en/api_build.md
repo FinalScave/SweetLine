@@ -30,7 +30,7 @@ target_link_libraries(my_target PRIVATE SweetLine::sweetline_static)
 ```
 
 Available CMake library targets and aliases:
-- `sweetline_static` / `SweetLine::sweetline_static` — static library with Oniguruma merged automatically and `SWEETLINE_STATIC=1` propagated publicly.
+- `sweetline_static` / `SweetLine::sweetline_static` — static library with `SWEETLINE_STATIC=1` propagated publicly (merges Oniguruma when `SWEETLINE_MERGE_STATIC_LIBS=ON`, or links `SweetLine3p::Oniguruma` transitively via CMake when `OFF`).
 - `sweetline` / `SweetLine::sweetline` — shared library (`libsweetline.so` / `libsweetline.dylib` / `sweetline.dll`).
 
 ---
@@ -95,7 +95,8 @@ emmake make
 |-------------|---------|-------------|
 | `SWEETLINE_BUILD_TESTS` | `ON` for top-level builds, `OFF` as a subproject | Build Catch2 unit test target (`unit_tests`) |
 | `SWEETLINE_BUILD_SHARED` | `ON` | Build shared library target (`sweetline`) |
-| `SWEETLINE_BUILD_STATIC` | `ON` | Build static library target (`sweetline_static`, with Oniguruma merged) |
+| `SWEETLINE_BUILD_STATIC` | `ON` | Build static library target (`sweetline_static`) |
+| `SWEETLINE_MERGE_STATIC_LIBS` | `ON` for top-level builds, `OFF` as a subproject | Merge third-party static libraries (Oniguruma) into `sweetline_static` for standalone distribution |
 | `SWEETLINE_BUILD_ANDROID_JNI` | `ON` | Include Android JNI bridge sources on Android builds |
 | `SWEETLINE_BUILD_WASM_EMBIND` | `ON` | Build Emscripten WebAssembly embind module (`sweetline`) |
 | `SWEETLINE_BUILD_APPLE_FRAMEWORK` | `OFF` | Build `SweetLineCoreMacOS` / `SweetLineCoreIOS` framework bundle on Apple platforms |

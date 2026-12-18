@@ -228,8 +228,10 @@ function(sweetline_configure_targets)
         target_compile_definitions(${SWEETLINE_STATIC_LIB_NAME} PUBLIC SWEETLINE_STATIC=1)
         add_library(SweetLine::sweetline_static ALIAS ${SWEETLINE_STATIC_LIB_NAME})
 
-        include("${SWEETLINE_TARGETS_CMAKE_DIR}/MergeStaticLib.cmake")
-        merge_static_libs(${SWEETLINE_STATIC_LIB_NAME} SweetLine3p::Oniguruma)
+        if (SWEETLINE_MERGE_STATIC_LIBS)
+            include("${SWEETLINE_TARGETS_CMAKE_DIR}/MergeStaticLib.cmake")
+            merge_static_libs(${SWEETLINE_STATIC_LIB_NAME} SweetLine3p::Oniguruma)
+        endif ()
     endif ()
 
     sweetline_platform_add_extra_targets()
