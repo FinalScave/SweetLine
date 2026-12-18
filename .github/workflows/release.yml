@@ -697,6 +697,7 @@ jobs:
   publish-flutter:
     name: Publish pub.dev (Flutter / Dart)
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     needs: [prepare, build-native]
     if: needs.prepare.outputs.run_flutter == 'true'
     environment: CI
@@ -756,7 +757,59 @@ jobs:
       - name: Publish to pub.dev via GitHub OIDC
         if: steps.check.outputs.already_published != 'true' && needs.prepare.outputs.dry_run != 'true'
         working-directory: platform/Flutter/sweetline
-        run: dart pub publish --force
+        run: |
+          set -euo pipefail
+
+          if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
+            echo "::error::pub.dev OIDC automated publishing only accepts Git tag refs (ref_type=tag), but this run is on '${GITHUB_REF_TYPE:-unknown}' (${GITHUB_REF:-unknown}). Push a version tag matching the Tag pattern configured on https://pub.dev/packages/sweetline/admin (or trigger workflow_dispatch from that tag)."
+            exit 1
+          fi
+
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "::error::GitHub Actions OIDC env vars are unavailable. Verify 'permissions: id-token: write' is granted."
+            exit 1
+          fi
+
+          # subosito/flutter-action does not register a pub.dev OIDC token (unlike dart-lang/setup-dart).
+          # Mint the GitHub Actions OIDC JWT for audience https://pub.dev and bind it via PUB_TOKEN so
+          # dart pub publish uses bearer auth instead of falling back to interactive browser OAuth2.
+          PUB_TOKEN="$(python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+
+          base_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+          bearer = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+          sep = "&" if "?" in base_url else "?"
+          url = f"{base_url}{sep}{urllib.parse.urlencode({'audience': 'https://pub.dev'})}"
+
+          req = urllib.request.Request(
+              url,
+              headers={
+                  "Authorization": f"Bearer {bearer}",
+                  "Accept": "application/json; api-version=2.0",
+              },
+          )
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+          token = data.get("value", "")
+          if not token:
+              raise SystemExit("GitHub OIDC response did not contain a 'value' token.")
+          print(token)
+          PY
+          )"
+          if [ -z "$PUB_TOKEN" ]; then
+            echo "::error::Failed to obtain GitHub OIDC token for https://pub.dev."
+            exit 1
+          fi
+          echo "::add-mask::${PUB_TOKEN}"
+          export PUB_TOKEN
+
+          cleanup() {
+            dart pub token remove https://pub.dev >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          dart pub token add https://pub.dev --env-var PUB_TOKEN
+          dart pub publish --force < /dev/null
 
   publish-apple:
     name: Publish Apple SwiftPM (FinalScave/SweetLine-Apple)
