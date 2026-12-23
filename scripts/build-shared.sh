@@ -7,6 +7,7 @@ set -euo pipefail
 # -p, --platform        Target platform (all/android/linux/macos/ios/ohos/wasm)
 # --android-ndk         Android NDK path
 # --ohos-toolchain      OHOS toolchain CMake file path
+# --with-static         Also build merged desktop static libraries (Linux/macOS)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$SCRIPT_DIR/.."
@@ -15,6 +16,7 @@ OUTPUT_DIR="$PROJECT_DIR/prebuilt"
 ANDROID_NDK="${ANDROID_NDK:-}"
 OHOS_TOOLCHAIN="${OHOS_TOOLCHAIN:-}"
 PLATFORM="all"
+WITH_STATIC="false"
 
 parse_build_shared_args() {
   while [[ $# -gt 0 ]]; do
@@ -42,6 +44,10 @@ parse_build_shared_args() {
       --ohos-toolchain)
         OHOS_TOOLCHAIN="$2"
         shift 2
+        ;;
+      --with-static)
+        WITH_STATIC="true"
+        shift
         ;;
       -*|--*)
         echo "Unknown option: $1"
@@ -115,6 +121,13 @@ verify_apple_prebuilt_layout() {
       macos:arm64/libsweetline.dylib|\
       macos:x86_64/libsweetline.dylib|\
       macos:SweetLineCoreMacOS.xcframework.zip)
+        ;;
+      macos:arm64/libsweetline_static.a|\
+      macos:x86_64/libsweetline_static.a)
+        if [ "$WITH_STATIC" != "true" ]; then
+          echo "Unexpected Apple prebuilt artifact: $file_path" >&2
+          invalid=1
+        fi
         ;;
       *)
         echo "Unexpected Apple prebuilt artifact: $file_path" >&2
@@ -258,6 +271,54 @@ copy_apple_runtime_library() {
   dest_path="$dest_dir/$(basename "$source_path")"
   cp -f "$source_path" "$dest_path"
   verify_file_exists "$dest_path" "$label copy"
+}
+
+find_apple_static_lib_path() {
+  local build_dir="$1"
+  local static_lib_name="${2:-libsweetline_static.a}"
+  local static_lib_path=""
+  local pattern=""
+  local candidates=(
+    "$build_dir/$static_lib_name"
+    "$build_dir/Release/$static_lib_name"
+    "$build_dir/lib/$static_lib_name"
+    "$build_dir/lib/Release/$static_lib_name"
+  )
+
+  for static_lib_path in "${candidates[@]}"; do
+    if [ -f "$static_lib_path" ]; then
+      printf '%s\n' "$static_lib_path"
+      return 0
+    fi
+  done
+
+  shopt -s nullglob
+  for pattern in "$build_dir/build"'/*/Release/'"$static_lib_name"; do
+    for static_lib_path in $pattern; do
+      if [ -f "$static_lib_path" ]; then
+        shopt -u nullglob
+        printf '%s\n' "$static_lib_path"
+        return 0
+      fi
+    done
+  done
+  shopt -u nullglob
+
+  return 1
+}
+
+copy_built_apple_static_lib() {
+  local build_dir="$1"
+  local dest_dir="$2"
+  local static_lib_name="${3:-libsweetline_static.a}"
+  local source_path=""
+
+  source_path="$(find_apple_static_lib_path "$build_dir" "$static_lib_name")" || {
+    echo "Apple static library not found under $build_dir" >&2
+    return 1
+  }
+
+  copy_apple_runtime_library "$source_path" "$dest_dir" "Apple static library"
 }
 
 copy_built_apple_dynamic_lib() {
@@ -430,14 +491,19 @@ function build_apple_runtime_libs() {
   local apple_system_name="$6"
   shift 6
 
+  local build_static="OFF"
+  if [ "$WITH_STATIC" = "true" ] && [ "$apple_sysroot" = "macosx" ]; then
+    build_static="ON"
+  fi
+
   local cmake_args=(
     "$PROJECT_DIR"
     -B "$apple_build_dir"
     -G "$apple_generator"
-    -DCMAKE_CXX_FLAGS=-std=c++17
     -DCMAKE_BUILD_TYPE=Release
     -DSWEETLINE_BUILD_SHARED=ON
-    -DSWEETLINE_BUILD_STATIC=OFF
+    -DSWEETLINE_BUILD_STATIC="$build_static"
+    -DSWEETLINE_MERGE_STATIC_LIBS=ON
     -DSWEETLINE_BUILD_TESTS=OFF
     -DSWEETLINE_BUILD_APPLE_FRAMEWORK=OFF
     -DCMAKE_OSX_SYSROOT="$apple_sysroot"
@@ -455,6 +521,11 @@ function build_apple_runtime_libs() {
   cmake "${cmake_args[@]}"
   cmake --build "$apple_build_dir" --target "$TARGET_NAME" --config Release -j 12
   copy_built_apple_dynamic_lib "$apple_build_dir" "$apple_prebuilt_dir"
+
+  if [ "$build_static" = "ON" ]; then
+    cmake --build "$apple_build_dir" --target "${TARGET_NAME}_static" --config Release -j 12
+    copy_built_apple_static_lib "$apple_build_dir" "$apple_prebuilt_dir"
+  fi
 }
 
 function build_macos() {
@@ -597,16 +668,25 @@ function build_linux() {
       return 1
     fi
 
+    local build_static="OFF"
+    if [ "$WITH_STATIC" = "true" ]; then
+      build_static="ON"
+    fi
+
     cmake "$PROJECT_DIR" \
       -B "$linux_build_dir" \
       -G "Ninja" \
-      -DCMAKE_CXX_FLAGS="-std=c++17 -fPIC" \
       -DCMAKE_BUILD_TYPE=Release \
-      -DSWEETLINE_BUILD_STATIC=OFF \
+      -DSWEETLINE_BUILD_STATIC="$build_static" \
+      -DSWEETLINE_MERGE_STATIC_LIBS=ON \
       -DSWEETLINE_BUILD_TESTS=OFF \
       "${linux_toolchain_args[@]}"
     cmake --build "$linux_build_dir" --target "$TARGET_NAME" -j 12
     copy_built_libraries "$linux_build_dir/lib" "$linux_prebuilt_dir"
+    if [ "$build_static" = "ON" ]; then
+      cmake --build "$linux_build_dir" --target "${TARGET_NAME}_static" -j 12
+      cp -f "$linux_build_dir/lib/libsweetline_static.a" "$linux_prebuilt_dir/libsweetline_static.a"
+    fi
 }
 
 function build_emscripten() {

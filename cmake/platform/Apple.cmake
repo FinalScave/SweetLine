@@ -61,6 +61,7 @@ function(sweetline_platform_add_shared_target out_handled)
             ${SWEETLINE_PLATFORM_FILES}
     )
     sweetline_configure_compile_target(${SWEETLINE_SHARED_LIB_NAME})
+    target_compile_definitions(${SWEETLINE_SHARED_LIB_NAME} PRIVATE SWEETLINE_EXPORT=1)
     sweetline_link_public_target(${SWEETLINE_SHARED_LIB_NAME})
     add_library(SweetLine::sweetline ALIAS ${SWEETLINE_SHARED_LIB_NAME})
     set(${out_handled} ON PARENT_SCOPE)
@@ -103,6 +104,7 @@ function(sweetline_platform_add_extra_targets)
     )
 
     sweetline_configure_compile_target(${_sweetline_framework_name})
+    target_compile_definitions(${_sweetline_framework_name} PRIVATE SWEETLINE_EXPORT=1)
     sweetline_link_public_target(${_sweetline_framework_name})
     set_target_properties(${_sweetline_framework_name} PROPERTIES
             FRAMEWORK TRUE

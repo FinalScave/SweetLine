@@ -12,6 +12,7 @@ param(
     [string]$Commit = "",
 
     [string]$ReleaseNotesTemplate = "",
+    [switch]$RequireStaticSdk,
     [switch]$SkipReleaseNotes,
     [switch]$Force
 )
@@ -65,6 +66,17 @@ $RequiredPrebuiltFiles = @(
     "wasm/sweetline.js",
     "wasm/sweetline.wasm",
     "windows/x64/sweetline.dll"
+)
+$StaticSdkRequiredFiles = @(
+    "windows/x64/sweetline.lib",
+    "windows/x64/static/md/Release/sweetline_static.lib",
+    "windows/x64/static/md/Debug/sweetline_static.lib",
+    "windows/x64/static/mt/Release/sweetline_static.lib",
+    "windows/x64/static/mt/Debug/sweetline_static.lib",
+    "linux/x86_64/libsweetline_static.a",
+    "linux/aarch64/libsweetline_static.a",
+    "macos/arm64/libsweetline_static.a",
+    "macos/x86_64/libsweetline_static.a"
 )
 
 function Ensure-Directory {
@@ -137,6 +149,7 @@ function Write-NativeReadmeFile {
     $lines.Add("")
     $lines.Add("Package layout:")
     $lines.Add("- include/sweetline/: C/C++ headers")
+    $lines.Add("- lib/cmake/SweetLine/: CMake package config (find_package(SweetLine CONFIG REQUIRED))")
     $lines.Add("- prebuilt/: native binaries grouped by platform")
     $lines.Add("")
     $lines.Add("Included prebuilt platform directories:")
@@ -144,8 +157,15 @@ function Write-NativeReadmeFile {
         $lines.Add("- $platformName")
     }
     $lines.Add("")
+    $lines.Add("CMake targets exported by SweetLineConfig.cmake:")
+    $lines.Add("- SweetLine::sweetline         (shared C ABI; Windows DLL linked with static CRT /MT)")
+    $lines.Add("- SweetLine::sweetline_static  (merged C/C++ static lib; auto-matches MSVC /MD, /MDd, /MT, /MTd)")
+    $lines.Add("")
     $lines.Add("Examples:")
     $lines.Add("- prebuilt/windows/x64/sweetline.dll")
+    $lines.Add("- prebuilt/windows/x64/static/{md,mt}/{Release,Debug}/sweetline_static.lib")
+    $lines.Add("- prebuilt/linux/x86_64/libsweetline_static.a")
+    $lines.Add("- prebuilt/macos/arm64/libsweetline_static.a")
     $lines.Add("- prebuilt/wasm/sweetline.js")
     $lines.Add("- prebuilt/android/arm64-v8a/libsweetline.so")
 
@@ -245,8 +265,34 @@ function Write-ReleaseNotesFile {
     Write-Host "Created release notes: $outputPath"
 }
 
+function Write-CMakeConfigFiles {
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [Parameter(Mandatory = $true)][string]$StageDir,
+        [Parameter(Mandatory = $true)][string]$VersionText
+    )
+
+    $cmakeDir = Join-Path $StageDir "lib\cmake\SweetLine"
+    Ensure-Directory -Path $cmakeDir
+
+    $templates = @(
+        @{ Src = (Join-Path $ProjectRoot "cmake\SweetLineSdkConfig.cmake.in"); Dst = (Join-Path $cmakeDir "SweetLineConfig.cmake") },
+        @{ Src = (Join-Path $ProjectRoot "cmake\SweetLineSdkConfigVersion.cmake.in"); Dst = (Join-Path $cmakeDir "SweetLineConfigVersion.cmake") }
+    )
+
+    foreach ($tpl in $templates) {
+        if (-not (Test-Path -LiteralPath $tpl.Src -PathType Leaf)) {
+            throw "CMake config template not found: $($tpl.Src)"
+        }
+        $text = [System.IO.File]::ReadAllText($tpl.Src, [System.Text.Encoding]::UTF8)
+        $text = $text.Replace("@SWEETLINE_VERSION@", $VersionText)
+        [System.IO.File]::WriteAllText($tpl.Dst, $text, [System.Text.UTF8Encoding]::new($false))
+    }
+}
+
 function Package-NativeArtifacts {
     param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
         [Parameter(Mandatory = $true)][string]$PrebuiltSourceDir,
         [Parameter(Mandatory = $true)][string]$HeadersSourceDir,
         [Parameter(Mandatory = $true)][string]$OutputDir,
@@ -307,6 +353,7 @@ function Package-NativeArtifacts {
             Copy-Item -LiteralPath $file.FullName -Destination $destinationPath -Force
         }
 
+        Write-CMakeConfigFiles -ProjectRoot $ProjectRoot -StageDir $stageDir -VersionText $VersionText
         Write-NativeReadmeFile -Path (Join-Path $stageDir "README.txt") -VersionText $VersionText -Platforms $Platforms -CommitText $CommitText
         Write-ChecksumsFile -StageDir $stageDir
 
@@ -321,13 +368,19 @@ Ensure-Directory -Path $ResolvedOutputDir
 $resolvedCommit = Get-ResolvedCommit -ProjectRoot $ProjectDir -OverrideCommit $Commit
 $nativeArchiveName = "sweetline-native-v$Version.zip"
 
+$effectiveRequiredFiles = @($RequiredPrebuiltFiles)
+if ($RequireStaticSdk) {
+    $effectiveRequiredFiles += $StaticSdkRequiredFiles
+}
+
 Package-NativeArtifacts `
+    -ProjectRoot $ProjectDir `
     -PrebuiltSourceDir $ResolvedPrebuiltSourceDir `
     -HeadersSourceDir $ResolvedHeadersSourceDir `
     -OutputDir $ResolvedOutputDir `
     -VersionText $Version `
     -Platforms $RequiredPlatforms `
-    -RequiredFiles $RequiredPrebuiltFiles `
+    -RequiredFiles $effectiveRequiredFiles `
     -CommitText $resolvedCommit `
     -Overwrite:$Force
 

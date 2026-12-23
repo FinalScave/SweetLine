@@ -192,6 +192,7 @@ jobs:
     with:
       artifact_name: release-prebuilt-${{ needs.prepare.outputs.version }}
       retention_days: 7
+      include_static_sdk: true
 
   publish-native:
     name: Publish GitHub Release (Native SDK)
@@ -228,6 +229,7 @@ jobs:
           & scripts/package-artifacts.ps1 `
             -Version $env:VERSION `
             -OutputDir build/release/native `
+            -RequireStaticSdk `
             -Force
 
       - name: Upload Native SDK archive artifact

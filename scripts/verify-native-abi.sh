@@ -6,6 +6,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 PREBUILT_DIR="$PROJECT_DIR/prebuilt"
 HEADER_FILE="$PROJECT_DIR/include/sweetline/c_sweetline.h"
 PLATFORMS="windows,linux,macos,ios,android,wasm"
+REQUIRE_STATIC_SDK=0
 
 usage() {
   cat <<'EOF'
@@ -18,6 +19,7 @@ Options:
   --platforms <csv>      Comma-separated platforms or "all"
                          Supported: windows,linux,macos,ios,android,wasm,ohos
                          Default: windows,linux,macos,ios,android,wasm
+  --require-static-sdk   Also require desktop static libraries & Windows import library
   -h, --help             Show this help message
 EOF
 }
@@ -35,6 +37,10 @@ while [[ $# -gt 0 ]]; do
     --platforms)
       PLATFORMS="$2"
       shift 2
+      ;;
+    --require-static-sdk)
+      REQUIRE_STATIC_SDK=1
+      shift
       ;;
     -h|--help)
       usage
@@ -175,6 +181,26 @@ check_binary_exports() {
   else
     echo "[OK]   $rel ($EXPECTED_COUNT/$EXPECTED_COUNT symbols)"
   fi
+
+  if [[ "$full" == *.dll ]]; then
+    local bad_imports=""
+    bad_imports="$("$LLVM_READOBJ" --coff-imports "$full" 2>/dev/null \
+      | sed -nE 's/.*Name:[[:space:]]+([^[:space:]]+\.dll).*/\1/Ip' \
+      | grep -iE '^(msvcp|vcruntime|concrt)[0-9_]*d?\.dll$' || true)"
+    if [[ -n "$bad_imports" ]]; then
+      echo "[FAIL] $rel depends on dynamic MSVC runtime DLL(s): $(echo "$bad_imports" | paste -sd ', ' -)" >&2
+      FAILURES=$((FAILURES + 1))
+    else
+      echo "[OK]   $rel (static CRT: no MSVCP/VCRUNTIME DLL dependencies)"
+    fi
+  fi
+}
+
+check_static_exists() {
+  local rel="$1"
+  if check_exists "$rel"; then
+    echo "[OK]   $rel"
+  fi
 }
 
 IFS=',' read -r -a PLATFORM_LIST <<< "$PLATFORMS"
@@ -184,15 +210,30 @@ for raw_platform in "${PLATFORM_LIST[@]}"; do
   case "$platform" in
     windows)
       check_binary_exports "windows/x64/sweetline.dll"
+      if [[ "$REQUIRE_STATIC_SDK" -eq 1 ]]; then
+        check_static_exists "windows/x64/sweetline.lib"
+        check_static_exists "windows/x64/static/md/Release/sweetline_static.lib"
+        check_static_exists "windows/x64/static/md/Debug/sweetline_static.lib"
+        check_static_exists "windows/x64/static/mt/Release/sweetline_static.lib"
+        check_static_exists "windows/x64/static/mt/Debug/sweetline_static.lib"
+      fi
       ;;
     linux)
       check_binary_exports "linux/x86_64/libsweetline.so"
       check_binary_exports "linux/aarch64/libsweetline.so"
+      if [[ "$REQUIRE_STATIC_SDK" -eq 1 ]]; then
+        check_static_exists "linux/x86_64/libsweetline_static.a"
+        check_static_exists "linux/aarch64/libsweetline_static.a"
+      fi
       ;;
     macos)
       check_binary_exports "macos/arm64/libsweetline.dylib"
       check_binary_exports "macos/x86_64/libsweetline.dylib"
       check_xcframework_zip "macos/SweetLineCoreMacOS.xcframework.zip" "SweetLineCoreMacOS.xcframework/Info.plist"
+      if [[ "$REQUIRE_STATIC_SDK" -eq 1 ]]; then
+        check_static_exists "macos/arm64/libsweetline_static.a"
+        check_static_exists "macos/x86_64/libsweetline_static.a"
+      fi
       ;;
     ios)
       check_binary_exports "ios/arm64/libsweetline.dylib"

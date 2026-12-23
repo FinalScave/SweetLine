@@ -10,6 +10,7 @@ param(
     [string]$Platform = "all",
     [string]$AndroidNdk = $env:ANDROID_NDK,
     [string]$OhosToolchain = $env:OHOS_TOOLCHAIN,
+    [switch]$IncludeStatic,
     [switch]$UseWsl,
     [string]$WslDistro = ""
 )
@@ -298,36 +299,116 @@ function Copy-BuiltLibraries {
     }
 }
 
+function Copy-RequiredFile {
+    param(
+        [Parameter(Mandatory = $true)][string]$SourcePath,
+        [Parameter(Mandatory = $true)][string]$DestinationPath
+    )
+
+    if (-not (Test-Path -LiteralPath $SourcePath -PathType Leaf)) {
+        throw "Expected build artifact was not found: $SourcePath"
+    }
+    Ensure-Directory -Path (Split-Path -Parent $DestinationPath)
+    Copy-Item -LiteralPath $SourcePath -Destination $DestinationPath -Force
+}
+
 function Build-WindowsMsvc {
     Write-Section "Windows X64"
     $environment = Resolve-WindowsBuildEnvironment
-    $windowsBuildDir = Join-Path $BuildDir "windows\vs$($environment.Year)"
+    $mtBuildDir = Join-Path $BuildDir "windows\vs$($environment.Year)-mt"
+    $mdBuildDir = Join-Path $BuildDir "windows\vs$($environment.Year)-md"
     $windowsPrebuiltDir = Join-Path $OutputDir "windows\x64"
+    $buildStaticFlag = if ($IncludeStatic) { "ON" } else { "OFF" }
 
     Write-Host "Visual Studio: $($environment.Generator)"
     Write-Host "CMake: $($environment.CMakePath)"
+    Write-Host "IncludeStatic: $IncludeStatic"
 
+    # Build self-contained /MT shared library (zero MSVCP140/VCRUNTIME140 dependency)
+    # and optionally /MT + /MTd merged static libraries in the same MT build tree.
     Invoke-External -FilePath $environment.CMakePath -Arguments @(
         $ProjectDir,
-        "-B", $windowsBuildDir,
+        "-B", $mtBuildDir,
         "-G", $environment.Generator,
         "-A", "x64",
         "-DCMAKE_GENERATOR_INSTANCE=$($environment.InstancePath)",
-        "-DCMAKE_BUILD_TYPE=Release",
-        "-DCMAKE_CXX_STANDARD=17",
-        "-DCMAKE_CXX_STANDARD_REQUIRED=ON",
-        "-DCMAKE_CXX_FLAGS=/std:c++17 /EHsc /utf-8",
-        "-DSWEETLINE_BUILD_TESTS=OFF"
+        '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>',
+        "-DSWEETLINE_BUILD_TESTS=OFF",
+        "-DSWEETLINE_BUILD_SHARED=ON",
+        "-DSWEETLINE_BUILD_STATIC=$buildStaticFlag",
+        "-DSWEETLINE_MERGE_STATIC_LIBS=ON"
     )
 
     Invoke-External -FilePath $environment.CMakePath -Arguments @(
-        "--build", $windowsBuildDir,
+        "--build", $mtBuildDir,
         "--target", $TargetName,
         "--config", "Release",
         "-j", "24"
     )
 
-    Copy-BuiltLibraries -SourceDir (Join-Path $windowsBuildDir "bin") -DestinationDir $windowsPrebuiltDir
+    Copy-RequiredFile `
+        -SourcePath (Join-Path $mtBuildDir "bin\Release\sweetline.dll") `
+        -DestinationPath (Join-Path $windowsPrebuiltDir "sweetline.dll")
+
+    if ($IncludeStatic) {
+        Copy-RequiredFile `
+            -SourcePath (Join-Path $mtBuildDir "lib\Release\sweetline.lib") `
+            -DestinationPath (Join-Path $windowsPrebuiltDir "sweetline.lib")
+
+        Invoke-External -FilePath $environment.CMakePath -Arguments @(
+            "--build", $mtBuildDir,
+            "--target", "${TargetName}_static",
+            "--config", "Release",
+            "-j", "24"
+        )
+        Copy-RequiredFile `
+            -SourcePath (Join-Path $mtBuildDir "lib\Release\sweetline_static.lib") `
+            -DestinationPath (Join-Path $windowsPrebuiltDir "static\mt\Release\sweetline_static.lib")
+
+        Invoke-External -FilePath $environment.CMakePath -Arguments @(
+            "--build", $mtBuildDir,
+            "--target", "${TargetName}_static",
+            "--config", "Debug",
+            "-j", "24"
+        )
+        Copy-RequiredFile `
+            -SourcePath (Join-Path $mtBuildDir "lib\Debug\sweetline_static.lib") `
+            -DestinationPath (Join-Path $windowsPrebuiltDir "static\mt\Debug\sweetline_static.lib")
+
+        # Build /MD + /MDd merged static libraries for dynamic-CRT consumers.
+        Invoke-External -FilePath $environment.CMakePath -Arguments @(
+            $ProjectDir,
+            "-B", $mdBuildDir,
+            "-G", $environment.Generator,
+            "-A", "x64",
+            "-DCMAKE_GENERATOR_INSTANCE=$($environment.InstancePath)",
+            '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>DLL',
+            "-DSWEETLINE_BUILD_TESTS=OFF",
+            "-DSWEETLINE_BUILD_SHARED=OFF",
+            "-DSWEETLINE_BUILD_STATIC=ON",
+            "-DSWEETLINE_MERGE_STATIC_LIBS=ON"
+        )
+
+        Invoke-External -FilePath $environment.CMakePath -Arguments @(
+            "--build", $mdBuildDir,
+            "--target", "${TargetName}_static",
+            "--config", "Release",
+            "-j", "24"
+        )
+        Copy-RequiredFile `
+            -SourcePath (Join-Path $mdBuildDir "lib\Release\sweetline_static.lib") `
+            -DestinationPath (Join-Path $windowsPrebuiltDir "static\md\Release\sweetline_static.lib")
+
+        Invoke-External -FilePath $environment.CMakePath -Arguments @(
+            "--build", $mdBuildDir,
+            "--target", "${TargetName}_static",
+            "--config", "Debug",
+            "-j", "24"
+        )
+        Copy-RequiredFile `
+            -SourcePath (Join-Path $mdBuildDir "lib\Debug\sweetline_static.lib") `
+            -DestinationPath (Join-Path $windowsPrebuiltDir "static\md\Debug\sweetline_static.lib")
+    }
 }
 
 function Build-Emscripten {
@@ -473,7 +554,8 @@ function Build-LinuxWsl {
         Write-Host "Distro: $resolvedWslDistro (auto-selected)"
     }
 
-    $cmakeConfigureCommand = "cmake '$projectDirWsl' -B '$linuxBuildDirWsl' -G 'Ninja' -DCMAKE_CXX_FLAGS='-std=c++17 -fPIC' -DCMAKE_BUILD_TYPE=Release -DSWEETLINE_BUILD_STATIC=OFF -DSWEETLINE_BUILD_TESTS=OFF"
+    $linuxBuildStaticFlag = if ($IncludeStatic) { "ON" } else { "OFF" }
+    $cmakeConfigureCommand = "cmake '$projectDirWsl' -B '$linuxBuildDirWsl' -G 'Ninja' -DCMAKE_BUILD_TYPE=Release -DSWEETLINE_BUILD_STATIC=$linuxBuildStaticFlag -DSWEETLINE_MERGE_STATIC_LIBS=ON -DSWEETLINE_BUILD_TESTS=OFF"
     if ($Arch -eq "aarch64" -and -not (Test-Path $linuxCacheFile)) {
         $cmakeConfigureCommand += " -DCMAKE_TOOLCHAIN_FILE='$linuxToolchainFileWsl'"
     }
@@ -485,7 +567,9 @@ function Build-LinuxWsl {
         if ($Arch -eq "aarch64") { "command -v aarch64-linux-gnu-g++ >/dev/null 2>&1 || { echo 'Missing aarch64-linux-gnu-g++. Install g++-aarch64-linux-gnu.' >&2; exit 1; }" } else { $null }
         $cmakeConfigureCommand
         "cmake --build '$linuxBuildDirWsl' --target '$TargetName' -j 12"
+        if ($IncludeStatic) { "cmake --build '$linuxBuildDirWsl' --target '${TargetName}_static' -j 12" } else { $null }
         "find '$linuxBuildDirWsl/lib' -type f \( -name '*.dll' -o -name '*.so' -o -name '*.dylib' -o -name '*.wasm' -o -name '*.js' \) -exec cp -f {} '$linuxPrebuiltDirWsl/' \;"
+        if ($IncludeStatic) { "cp -f '$linuxBuildDirWsl/lib/libsweetline_static.a' '$linuxPrebuiltDirWsl/libsweetline_static.a'" } else { $null }
     ) | Where-Object { $_ }
     $bashCommand = $bashLines -join "`n"
 

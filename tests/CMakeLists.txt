@@ -20,7 +20,7 @@ add_executable(${TEST_PRODUCT_NAME}
 
 target_sources(${TEST_PRODUCT_NAME} PRIVATE
         $<TARGET_OBJECTS:${SWEETLINE_CORE_OBJECT_TARGET}>
-        ${SWEETLINE_C_API_OBJECTS}
+        ${SWEETLINE_C_API_SOURCE_FILES}
 )
 
 target_include_directories(${TEST_PRODUCT_NAME} PRIVATE
@@ -31,8 +31,8 @@ target_compile_definitions(${TEST_PRODUCT_NAME} PRIVATE
         TESTS_DIR="${PROJECT_SOURCE_DIR}/tests"
         SYNTAX_DIR="${PROJECT_SOURCE_DIR}/syntaxes"
         $<$<CONFIG:Debug>:SWEETLINE_DEBUG=1>
-        SWEETLINE_EXPORT=1
-        ONIG_STATIC=ON
+        SWEETLINE_STATIC=1
+        ONIG_STATIC=1
 )
 sweetline_apply_platform_target(${TEST_PRODUCT_NAME})
 

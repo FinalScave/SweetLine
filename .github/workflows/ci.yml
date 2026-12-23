@@ -39,7 +39,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DSWEETLINE_BUILD_TESTS=ON \
             -DSWEETLINE_BUILD_SHARED=ON \
-            -DSWEETLINE_BUILD_STATIC=OFF
+            -DSWEETLINE_BUILD_STATIC=ON
 
       - name: Build
         shell: bash
@@ -48,6 +48,19 @@ jobs:
       - name: Run Catch2 unit tests
         shell: bash
         run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Verify Windows MSVC /MT static CRT build & tests
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cmake -S . -B build-mt \
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
+            -DSWEETLINE_BUILD_TESTS=ON \
+            -DSWEETLINE_BUILD_SHARED=ON \
+            -DSWEETLINE_BUILD_STATIC=ON \
+            -DSWEETLINE_MERGE_STATIC_LIBS=ON
+          cmake --build build-mt --config Release --parallel
+          ctest --test-dir build-mt -C Release --output-on-failure
 
   android-build:
     name: Android Library Build

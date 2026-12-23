@@ -13,6 +13,11 @@ on:
         required: false
         type: number
         default: 7
+      include_static_sdk:
+        description: Also build desktop static libraries and Windows import library for the Release SDK
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build-windows:
@@ -22,13 +27,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build Windows shared library
+      - name: Build Windows native libraries
         shell: pwsh
+        env:
+          INCLUDE_STATIC_SDK: ${{ inputs.include_static_sdk }}
         run: |
-          & scripts/build-shared.ps1 `
-            -Platform windows `
-            -Build build `
-            -Output prebuilt-out
+          $argsList = @(
+            "-Platform", "windows",
+            "-Build", "build",
+            "-Output", "prebuilt-out"
+          )
+          if ($env:INCLUDE_STATIC_SDK -eq "true") {
+            $argsList += "-IncludeStatic"
+          }
+          & scripts/build-shared.ps1 @argsList
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
@@ -50,8 +62,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
 
-      - name: Build Linux shared libraries
-        run: bash scripts/build-shared.sh -p linux -b build -o prebuilt-out
+      - name: Build Linux native libraries
+        env:
+          INCLUDE_STATIC_SDK: ${{ inputs.include_static_sdk }}
+        run: |
+          extra_args=()
+          if [ "$INCLUDE_STATIC_SDK" = "true" ]; then
+            extra_args+=(--with-static)
+          fi
+          bash scripts/build-shared.sh -p linux -b build -o prebuilt-out "${extra_args[@]}"
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v4
@@ -69,7 +88,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Build macOS & iOS libraries and XCFrameworks
-        run: bash scripts/build-shared.sh -p all -b build -o prebuilt-out
+        env:
+          INCLUDE_STATIC_SDK: ${{ inputs.include_static_sdk }}
+        run: |
+          extra_args=()
+          if [ "$INCLUDE_STATIC_SDK" = "true" ]; then
+            extra_args+=(--with-static)
+          fi
+          bash scripts/build-shared.sh -p all -b build -o prebuilt-out "${extra_args[@]}"
 
       - name: Upload Apple artifacts
         uses: actions/upload-artifact@v4
@@ -185,11 +211,18 @@ jobs:
           sudo apt-get install -y llvm unzip
 
       - name: Verify C ABI exported symbols across all CI-built platforms
+        env:
+          INCLUDE_STATIC_SDK: ${{ inputs.include_static_sdk }}
         run: |
+          extra_args=()
+          if [ "$INCLUDE_STATIC_SDK" = "true" ]; then
+            extra_args+=(--require-static-sdk)
+          fi
           bash scripts/verify-native-abi.sh \
             --prebuilt-dir merged-prebuilt \
             --header include/sweetline/c_sweetline.h \
-            --platforms windows,linux,macos,ios,android,wasm
+            --platforms windows,linux,macos,ios,android,wasm \
+            "${extra_args[@]}"
 
       - name: Upload combined verified prebuilts
         uses: actions/upload-artifact@v4

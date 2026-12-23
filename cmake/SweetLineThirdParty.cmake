@@ -1,4 +1,6 @@
-include(${CMAKE_CURRENT_LIST_DIR}/../3dparty/catch2/sweetline_3p.cmake)
+if (SWEETLINE_BUILD_TESTS)
+    include(${CMAKE_CURRENT_LIST_DIR}/../3dparty/catch2/sweetline_3p.cmake)
+endif ()
 include(${CMAKE_CURRENT_LIST_DIR}/../3dparty/nlohmann_json/sweetline_3p.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../3dparty/utfcpp/sweetline_3p.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../3dparty/oniguruma/sweetline_3p.cmake)

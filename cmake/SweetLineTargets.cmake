@@ -155,8 +155,7 @@ function(sweetline_configure_compile_target target_name)
             TESTS_DIR="${PROJECT_SOURCE_DIR}/tests"
             SYNTAX_DIR="${PROJECT_SOURCE_DIR}/syntaxes"
             $<$<CONFIG:Debug>:SWEETLINE_DEBUG=1>
-            SWEETLINE_EXPORT=1
-            ONIG_STATIC=ON
+            ONIG_STATIC=1
     )
     sweetline_apply_platform_target(${target_name})
 endfunction()
@@ -199,12 +198,9 @@ function(sweetline_configure_targets)
     sweetline_configure_compile_target(${SWEETLINE_CORE_OBJECT_TARGET})
 
     sweetline_platform_should_build_c_api_objects(_sweetline_build_c_api_objects)
-    set(SWEETLINE_C_API_OBJECTS)
+    set(_sweetline_c_api_target_sources)
     if (_sweetline_build_c_api_objects)
-        add_library(${SWEETLINE_C_API_OBJECT_TARGET} OBJECT ${SWEETLINE_C_API_SOURCE_FILES})
-        set_target_properties(${SWEETLINE_C_API_OBJECT_TARGET} PROPERTIES POSITION_INDEPENDENT_CODE ON)
-        sweetline_configure_compile_target(${SWEETLINE_C_API_OBJECT_TARGET})
-        list(APPEND SWEETLINE_C_API_OBJECTS $<TARGET_OBJECTS:${SWEETLINE_C_API_OBJECT_TARGET}>)
+        set(_sweetline_c_api_target_sources ${SWEETLINE_C_API_SOURCE_FILES})
     endif ()
 
     sweetline_platform_add_shared_target(_sweetline_platform_handled)
@@ -212,8 +208,10 @@ function(sweetline_configure_targets)
         message(STATUS "add target: ${SWEETLINE_SHARED_LIB_NAME} as dynamic lib")
         add_library(${SWEETLINE_SHARED_LIB_NAME} SHARED
                 $<TARGET_OBJECTS:${SWEETLINE_CORE_OBJECT_TARGET}>
-                ${SWEETLINE_C_API_OBJECTS}
+                ${_sweetline_c_api_target_sources}
         )
+        sweetline_configure_compile_target(${SWEETLINE_SHARED_LIB_NAME})
+        target_compile_definitions(${SWEETLINE_SHARED_LIB_NAME} PRIVATE SWEETLINE_EXPORT=1)
         sweetline_link_public_target(${SWEETLINE_SHARED_LIB_NAME})
         add_library(SweetLine::sweetline ALIAS ${SWEETLINE_SHARED_LIB_NAME})
     endif ()
@@ -222,8 +220,10 @@ function(sweetline_configure_targets)
         message(STATUS "add target: ${SWEETLINE_STATIC_LIB_NAME} as static lib")
         add_library(${SWEETLINE_STATIC_LIB_NAME} STATIC
                 $<TARGET_OBJECTS:${SWEETLINE_CORE_OBJECT_TARGET}>
-                ${SWEETLINE_C_API_OBJECTS}
+                ${_sweetline_c_api_target_sources}
         )
+        set_target_properties(${SWEETLINE_STATIC_LIB_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+        sweetline_configure_compile_target(${SWEETLINE_STATIC_LIB_NAME})
         sweetline_link_public_target(${SWEETLINE_STATIC_LIB_NAME})
         target_compile_definitions(${SWEETLINE_STATIC_LIB_NAME} PUBLIC SWEETLINE_STATIC=1)
         add_library(SweetLine::sweetline_static ALIAS ${SWEETLINE_STATIC_LIB_NAME})
@@ -240,10 +240,9 @@ function(sweetline_configure_targets)
     set(SWEETLINE_PLATFORM_COMPILE_DEFINITIONS ${SWEETLINE_PLATFORM_COMPILE_DEFINITIONS} PARENT_SCOPE)
     set(SWEETLINE_PLATFORM_COMPILE_OPTIONS ${SWEETLINE_PLATFORM_COMPILE_OPTIONS} PARENT_SCOPE)
     set(SWEETLINE_CORE_OBJECT_TARGET ${SWEETLINE_CORE_OBJECT_TARGET} PARENT_SCOPE)
-    set(SWEETLINE_C_API_OBJECT_TARGET ${SWEETLINE_C_API_OBJECT_TARGET} PARENT_SCOPE)
     set(SWEETLINE_INCLUDE_DIRS ${SWEETLINE_INCLUDE_DIRS} PARENT_SCOPE)
     set(SWEETLINE_LINK_LIB ${SWEETLINE_LINK_LIB} PARENT_SCOPE)
     set(SWEETLINE_THIRD_PARTY_INCLUDE_DIRS ${SWEETLINE_THIRD_PARTY_INCLUDE_DIRS} PARENT_SCOPE)
-    set(SWEETLINE_C_API_OBJECTS ${SWEETLINE_C_API_OBJECTS} PARENT_SCOPE)
+    set(SWEETLINE_C_API_SOURCE_FILES ${_sweetline_c_api_target_sources} PARENT_SCOPE)
     set(SWEETLINE_TARGETS_ENABLE_TESTS ${SWEETLINE_TARGETS_ENABLE_TESTS} PARENT_SCOPE)
 endfunction()
