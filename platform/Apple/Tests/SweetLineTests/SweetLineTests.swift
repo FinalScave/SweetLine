@@ -21,7 +21,7 @@ private final class ArrayLineSource: LineSource {
 
 final class SweetLineTests: XCTestCase {
     func testDefaultsAndVersion() {
-        XCTAssertEqual(SweetLineSDK.version, "2.0.0")
+        XCTAssertEqual(SweetLineSDK.version, "2.0.1")
 
         let config = AnalyzerConfig()
         XCTAssertEqual(config.tabSize, 4)

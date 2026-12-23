@@ -20,7 +20,7 @@ Add the dependency to the shared source set:
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("com.qiplat:sweetline-kmp:2.0.0")
+            implementation("com.qiplat:sweetline-kmp:2.0.1")
         }
     }
 }

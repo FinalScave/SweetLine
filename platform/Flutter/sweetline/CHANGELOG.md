@@ -1,3 +1,8 @@
+## 2.0.1
+
+* Link Windows `sweetline.dll` with static MSVC CRT (`/MT`), removing external `MSVCP140.dll` / `VCRUNTIME140.dll` runtime dependencies on clean Windows systems.
+* Build Oniguruma 6.9.10 directly from C source across all platforms and harden C ABI exception boundaries.
+
 ## 2.0.0
 
 * **Breaking:** Redesign Dart FFI API around the SweetLine 2.0.0 two-layer architecture (`Engine`, `LineSource` + `Analyzer`, and `Document` + `DocumentAnalyzer`), replacing `HighlightEngine` and `TextAnalyzer`.
