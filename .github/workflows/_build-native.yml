@@ -32,15 +32,15 @@ jobs:
         env:
           INCLUDE_STATIC_SDK: ${{ inputs.include_static_sdk }}
         run: |
-          $argsList = @(
-            "-Platform", "windows",
-            "-Build", "build",
-            "-Output", "prebuilt-out"
-          )
-          if ($env:INCLUDE_STATIC_SDK -eq "true") {
-            $argsList += "-IncludeStatic"
+          $params = @{
+            Platform = "windows"
+            Build    = "build"
+            Output   = "prebuilt-out"
           }
-          & scripts/build-shared.ps1 @argsList
+          if ($env:INCLUDE_STATIC_SDK -eq "true") {
+            $params["IncludeStatic"] = $true
+          }
+          & scripts/build-shared.ps1 @params
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
