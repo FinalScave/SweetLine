@@ -19,7 +19,7 @@ on:
         description: Commit message for updated prebuilt binaries
         required: false
         type: string
-        default: 'chore(prebuilt): refresh native artifacts [skip ci]'
+        default: 'chore(prebuilt): refresh native artifacts'
 
 permissions:
   contents: write
@@ -64,7 +64,7 @@ jobs:
       - name: Commit and push updated prebuilt binaries
         env:
           BRANCH_NAME: ${{ github.ref_name }}
-          COMMIT_MSG: "${{ github.event.inputs.commit_message || 'chore(prebuilt): refresh native artifacts [skip ci]' }}"
+          COMMIT_MSG: "${{ github.event.inputs.commit_message || 'chore(prebuilt): refresh native artifacts' }}"
         run: |
           if [ -z "$(git status --porcelain -- prebuilt/)" ]; then
             echo "No prebuilt changes detected. Nothing to commit."
