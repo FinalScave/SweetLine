@@ -42,9 +42,9 @@ SweetLine 是一款跨平台、高性能、可扩展的语法高亮与代码结�
 - 内置 `112` 个语法规则文件，覆盖主流编程语言、标记语言、配置语言、模板语言与专用语法
 
 ### 跨平台
-- 核心引擎使用 C++17 编写；编译后的 `Syntax` 与 `Engine` 不可变且线程安全，可在多个分析器与线程间并发共享
+- 核心引擎使用 C++17 编写（同时原生兼容 C++23 模块，提供 `mcpp` 包 `scave.sweetline`）；编译后的 `Syntax` 与 `Engine` 不可变且线程安全，可在多个分析器与线程间并发共享
 - 稳定的 C API（`c_sweetline.h`），采用调用方自持输出缓冲区，便于零额外开销的 FFI 集成
-- 原生覆盖全部 8 个平台：Android（JNI）、Java 22（FFM）、Kotlin Multiplatform（KMP：Android/iOS/JVM 桌面）、.NET/C#（P/Invoke）、Flutter/Dart（FFI）、HarmonyOS/ArkTS（N-API）、WebAssembly（Emscripten）以及 Apple（iOS/macOS SwiftPM）
+- 原生支持 CMake、`mcpp`（`import sweetline;` 与传统头文件）以及全部 8 个平台：Android（JNI）、Java 22（FFM）、Kotlin Multiplatform（KMP：Android/iOS/JVM 桌面）、.NET/C#（P/Invoke）、Flutter/Dart（FFI）、HarmonyOS/ArkTS（N-API）、WebAssembly（Emscripten）以及 Apple（iOS/macOS SwiftPM）
 - 支持 Windows、Linux、macOS、移动端、WebAssembly 与各类桌面编辑器场景
 
 ## 架构总览
@@ -122,6 +122,57 @@ for (size_t i = 0; i < highlight.lines.size(); ++i) {
 
 // 也支持不创建 Document 直接一次性高亮文本：
 HighlightResult quick = engine.highlightText("example.java", "int x = 42;");
+```
+
+### mcpp 集成（C++23 模块与头文件）
+
+SweetLine 原生适配 [mcpp](https://github.com/mcpp-community/mcpp)，包名为 `scave.sweetline`（面向 `mcpp-index`），以私有依赖复用 `compat.oniguruma`、`compat.nlohmann-json` 与 `compat.utfcpp`。
+
+在 `mcpp.toml` 中声明依赖（上架 `mcpp-index` 后也可直接运行 `mcpp add scave.sweetline@2.0.2`）：
+
+```toml
+[dependencies]
+scave.sweetline = "2.0.2"
+```
+
+通过 `import sweetline;` 即可使用全部公开 C++ API（`sweetline::*`）与 C API（`sl_*`），同时完整保留传统 `#include "sweetline/sweetline.h"` 与 `#include "sweetline/c_sweetline.h"` 用法：
+
+```cpp
+import std;
+import sweetline;
+
+int main() {
+    sweetline::Engine engine;
+    engine.registerStyle("keyword", 1);
+    engine.registerStyle("string", 2);
+    engine.compileFile("syntaxes/cpp.json");
+
+    sweetline::HighlightResult result = engine.highlightText("main.cpp", R"(int x = 42;)");
+    std::println("highlighted tokens: {}", result.spanCount());
+    return 0;
+}
+```
+
+> **提示**：在 GCC/Clang 下使用 C++23 模块时，建议将 `import sweetline;` 与 `import std;` 搭配使用，避免在同一翻译单元中混用文本 `#include` 标准库头文件。
+
+若需要在下游项目的 `build.mcpp` 中读取 SweetLine 内置的 `112` 个语法配置文件（`syntaxes/*.json`），可通过 `mcpp::dep_dir("sweetline")` 获取依赖包根目录：
+
+```cpp
+import std;
+import mcpp;
+
+std::filesystem::path findSweetLineSyntaxes() {
+    std::filesystem::path root(mcpp::dep_dir("sweetline"));
+    if (std::filesystem::is_directory(root / "syntaxes")) {
+        return root / "syntaxes";
+    }
+    for (const auto& entry : std::filesystem::directory_iterator(root)) {
+        if (entry.is_directory() && std::filesystem::is_directory(entry.path() / "syntaxes")) {
+            return entry.path() / "syntaxes";
+        }
+    }
+    return {};
+}
 ```
 
 ### 增量更新与零拷贝 `LineSource`

@@ -1,4 +1,4 @@
-#include <oniguruma/oniguruma.h>
+#include <oniguruma.h>
 #include "sweetline/macro.h"
 
 namespace NS_SWEETLINE {

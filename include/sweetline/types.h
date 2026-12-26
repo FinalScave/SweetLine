@@ -109,11 +109,11 @@ namespace NS_SWEETLINE {
   };
 
   /// Bold font flag for Style::flags.
-  constexpr uint16_t kStyleBold = 1U << 0;
+  inline constexpr uint16_t kStyleBold = 1U << 0;
   /// Italic font flag for Style::flags.
-  constexpr uint16_t kStyleItalic = 1U << 1;
+  inline constexpr uint16_t kStyleItalic = 1U << 1;
   /// Strikethrough font flag for Style::flags.
-  constexpr uint16_t kStyleStrikeThrough = 1U << 2;
+  inline constexpr uint16_t kStyleStrikeThrough = 1U << 2;
 
   /// Static visual style definition (ARGB colors and font flags).
   struct Style {
@@ -194,7 +194,7 @@ namespace NS_SWEETLINE {
   static_assert(sizeof(Token) == 12, "Token must be 12 bytes");
 
   /// LineEntry::flags bit indicating the line exceeded AnalyzerConfig::max_line_bytes and was truncated.
-  constexpr uint8_t kLineFlagTruncated = 1U << 0;
+  inline constexpr uint8_t kLineFlagTruncated = 1U << 0;
 
   /// Per-line index metadata stored inside HighlightResult.
   struct LineEntry {

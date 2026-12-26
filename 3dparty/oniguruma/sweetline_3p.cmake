@@ -69,10 +69,9 @@ target_compile_definitions(sweetline_3p_oniguruma
 
 target_include_directories(sweetline_3p_oniguruma
         PUBLIC
-        "$<BUILD_INTERFACE:${_SWEETLINE_ONIG_INCLUDE_DIR}>"
+        "$<BUILD_INTERFACE:${_SWEETLINE_ONIG_INCLUDE_DIR}/oniguruma>"
         PRIVATE
         "${_SWEETLINE_ONIG_SRC_DIR}"
-        "${_SWEETLINE_ONIG_INCLUDE_DIR}/oniguruma"
 )
 
 if (MSVC)

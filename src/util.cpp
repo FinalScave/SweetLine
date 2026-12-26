@@ -2,15 +2,16 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <stdexcept>
 #include <vector>
-#include <utf8/utf8.h>
+#include <utf8.h>
 #ifdef _WIN32
 #include <windows.h>
-#else
+#elif !defined(ANDROID) && !defined(__ANDROID__)
 #include <iconv.h>
 #endif
 #include <fstream>
-#include <oniguruma/oniguruma.h>
+#include <oniguruma.h>
 #include "sweetline/util.h"
 
 #ifdef _WIN32
@@ -52,7 +53,7 @@ std::string windowsUTF8ToGBK(const std::string& utf8_str) {
   WideCharToMultiByte(CP_ACP, 0, wbuf.data(), -1, gbk_buf.data(), gbk_len, nullptr, nullptr);
   return std::string(gbk_buf.data());
 }
-#elif !defined(ANDROID)
+#elif !defined(ANDROID) && !defined(__ANDROID__)
 std::string convertEncoding(const std::string& input,
                            const std::string& in_encoding,
                            const std::string& out_encoding) {
@@ -395,7 +396,7 @@ namespace NS_SWEETLINE {
   U8String StrUtil::convertGBKToUTF8(const U8String& str) {
 #ifdef _WIN32
     return windowsGBKToUTF8(str);
-#elif !defined(ANDROID)
+#elif !defined(ANDROID) && !defined(__ANDROID__)
     return convertEncoding(str, "GBK", "UTF-8");
 #else
     return str;
@@ -405,7 +406,7 @@ namespace NS_SWEETLINE {
   U8String StrUtil::convertUTF8ToGBK(const U8String& str) {
 #ifdef _WIN32
     return windowsUTF8ToGBK(str);
-#elif !defined(ANDROID)
+#elif !defined(ANDROID) && !defined(__ANDROID__)
     return convertEncoding(str, "UTF-8", "GBK");
 #else
     return str;
@@ -450,6 +451,28 @@ namespace NS_SWEETLINE {
 #endif
 
   namespace fs = std::filesystem;
+
+#ifdef _WIN32
+  namespace {
+    fs::path utf8ToFsPath(const U8String& path) {
+#if defined(__cpp_char8_t)
+      return fs::path(std::u8string(reinterpret_cast<const char8_t*>(path.data()), path.size()));
+#else
+      return fs::u8path(path);
+#endif
+    }
+
+    U8String fsPathToUtf8(const fs::path& path) {
+#if defined(__cpp_char8_t)
+      const std::u8string u8 = path.u8string();
+      return U8String(reinterpret_cast<const char*>(u8.data()), u8.size());
+#else
+      return path.u8string();
+#endif
+    }
+  }
+#endif
+
   U8String FileUtil::getPathName(const U8String& path) {
     const size_t index = path.find_last_of(kPathSeparator);
     if (index == U8String::npos) {
@@ -461,11 +484,12 @@ namespace NS_SWEETLINE {
   U8String FileUtil::getExtension(const U8String& path) {
     try {
 #ifdef _WIN32
-      fs::path fs_path = fs::u8path(path);
+      fs::path fs_path = utf8ToFsPath(path);
+      return fsPathToUtf8(fs_path.extension());
 #else
       fs::path fs_path(path);
-#endif
       return fs_path.extension().string();
+#endif
     } catch (const fs::filesystem_error& ex) {
       return path;
     }
@@ -474,8 +498,8 @@ namespace NS_SWEETLINE {
   U8String FileUtil::getParentPath(const U8String& path) {
     try {
 #ifdef _WIN32
-      fs::path fs_path = fs::u8path(path);
-      return fs_path.parent_path().u8string();
+      fs::path fs_path = utf8ToFsPath(path);
+      return fsPathToUtf8(fs_path.parent_path());
 #else
       fs::path fs_path(path);
       return fs_path.parent_path().string();
@@ -488,7 +512,7 @@ namespace NS_SWEETLINE {
   bool FileUtil::exists(const U8String& path) {
     try {
 #ifdef _WIN32
-      fs::path fs_path = fs::u8path(path);
+      fs::path fs_path = utf8ToFsPath(path);
 #else
       fs::path fs_path(path);
 #endif
@@ -501,7 +525,7 @@ namespace NS_SWEETLINE {
   bool FileUtil::mkdirs(const U8String& path) {
     try {
 #ifdef _WIN32
-      fs::path fs_path = fs::u8path(path);
+      fs::path fs_path = utf8ToFsPath(path);
 #else
       fs::path fs_path(path);
 #endif
@@ -514,7 +538,7 @@ namespace NS_SWEETLINE {
   bool FileUtil::mkdir(const U8String& path) {
     try {
 #ifdef _WIN32
-      fs::path fs_path = fs::u8path(path);
+      fs::path fs_path = utf8ToFsPath(path);
 #else
       fs::path fs_path(path);
 #endif
@@ -527,7 +551,7 @@ namespace NS_SWEETLINE {
   bool FileUtil::isFile(const U8String& path) {
     try {
 #ifdef _WIN32
-      fs::path fs_path = fs::u8path(path);
+      fs::path fs_path = utf8ToFsPath(path);
 #else
       fs::path fs_path(path);
 #endif
@@ -540,7 +564,7 @@ namespace NS_SWEETLINE {
   bool FileUtil::isDirectory(const U8String& path) {
     try {
 #ifdef _WIN32
-      fs::path fs_path = fs::u8path(path);
+      fs::path fs_path = utf8ToFsPath(path);
 #else
       fs::path fs_path(path);
 #endif
@@ -552,7 +576,7 @@ namespace NS_SWEETLINE {
 
   U8String FileUtil::readString(const U8String& path) {
 #ifdef _WIN32
-    fs::path fs_path = fs::u8path(path);
+    fs::path fs_path = utf8ToFsPath(path);
     std::ifstream in(fs_path, std::ios::binary);
 #else
     std::ifstream in(path, std::ios::binary);
@@ -573,7 +597,7 @@ namespace NS_SWEETLINE {
 
   bool FileUtil::writeString(const U8String& path, const U8String& text) {
 #ifdef _WIN32
-    std::filesystem::path fs_path = std::filesystem::u8path(path);
+    fs::path fs_path = utf8ToFsPath(path);
     std::ofstream out(fs_path, std::ios::binary);
 #else
     std::ofstream out(path.data(), std::ios::binary);

@@ -20,3 +20,6 @@ CMakeSettings.json
 .codex
 .claude
 .trae/
+/target
+/mcpp.lock
+/.mcpp

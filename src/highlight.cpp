@@ -14,6 +14,9 @@ namespace NS_SWEETLINE {
         OnigRegion* region {nullptr};
         bool heap_owned {false};
 
+        RegionLease(ThreadOnigScratch* p, OnigRegion* r, bool owned) noexcept
+          : pool(p), region(r), heap_owned(owned) {}
+
         ~RegionLease() {
           if (heap_owned && region != nullptr) {
             onig_region_free(region, 1);

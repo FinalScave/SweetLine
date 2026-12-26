@@ -42,9 +42,9 @@ SweetLine is a cross-platform, high-performance, and extensible syntax highlight
 - `112` built-in syntax rule files covering mainstream languages, markup, configuration, template, and domain-specific syntaxes
 
 ### Cross-Platform
-- Core engine written in C++17; compiled `Syntax` and `Engine` are immutable and thread-safe for concurrent sharing across analyzers
+- Core engine written in C++17 (and natively compatible with C++23 modules via `mcpp` package `scave.sweetline`); compiled `Syntax` and `Engine` are immutable and thread-safe for concurrent sharing across analyzers
 - Stable C API (`c_sweetline.h`) with caller-owned buffers for zero-overhead FFI integration
-- Native support for all 8 platforms: Android (JNI), Java 22 (FFM), Kotlin Multiplatform (KMP: Android/iOS/JVM Desktop), .NET/C# (P/Invoke), Flutter/Dart (FFI), HarmonyOS/ArkTS (N-API), WebAssembly (Emscripten), and Apple (iOS/macOS SwiftPM)
+- Native support for CMake, `mcpp` (`import sweetline;` and traditional headers), and all 8 platforms: Android (JNI), Java 22 (FFM), Kotlin Multiplatform (KMP: Android/iOS/JVM Desktop), .NET/C# (P/Invoke), Flutter/Dart (FFI), HarmonyOS/ArkTS (N-API), WebAssembly (Emscripten), and Apple (iOS/macOS SwiftPM)
 - Supports Windows, Linux, macOS, mobile platforms, WebAssembly, and desktop editors
 
 ## Architecture Overview
@@ -122,6 +122,57 @@ for (size_t i = 0; i < highlight.lines.size(); ++i) {
 
 // One-shot highlighting without constructing a Document:
 HighlightResult quick = engine.highlightText("example.java", "int x = 42;");
+```
+
+### mcpp Integration (C++23 Modules & Headers)
+
+SweetLine natively supports [mcpp](https://github.com/mcpp-community/mcpp) as package `scave.sweetline` (targeting `mcpp-index`), reusing `compat.oniguruma`, `compat.nlohmann-json`, and `compat.utfcpp` as private dependencies.
+
+Add the dependency to your `mcpp.toml` (or run `mcpp add scave.sweetline@2.0.2` once published to `mcpp-index`):
+
+```toml
+[dependencies]
+scave.sweetline = "2.0.2"
+```
+
+Import the C++23 module `sweetline` to access all public C++ (`sweetline::*`) and C (`sl_*`) APIs — traditional `#include "sweetline/sweetline.h"` and `#include "sweetline/c_sweetline.h"` usage is also preserved:
+
+```cpp
+import std;
+import sweetline;
+
+int main() {
+    sweetline::Engine engine;
+    engine.registerStyle("keyword", 1);
+    engine.registerStyle("string", 2);
+    engine.compileFile("syntaxes/cpp.json");
+
+    sweetline::HighlightResult result = engine.highlightText("main.cpp", R"(int x = 42;)");
+    std::println("highlighted tokens: {}", result.spanCount());
+    return 0;
+}
+```
+
+> **Note:** When using GCC/Clang C++23 modules, pair `import sweetline;` with `import std;` rather than mixing textual standard-library `#include`s in the same translation unit.
+
+To access SweetLine's `112` built-in syntax JSON files under `syntaxes/` from a consumer's `build.mcpp`, resolve the package directory via `mcpp::dep_dir("sweetline")`:
+
+```cpp
+import std;
+import mcpp;
+
+std::filesystem::path findSweetLineSyntaxes() {
+    std::filesystem::path root(mcpp::dep_dir("sweetline"));
+    if (std::filesystem::is_directory(root / "syntaxes")) {
+        return root / "syntaxes";
+    }
+    for (const auto& entry : std::filesystem::directory_iterator(root)) {
+        if (entry.is_directory() && std::filesystem::is_directory(entry.path() / "syntaxes")) {
+            return entry.path() / "syntaxes";
+        }
+    }
+    return {};
+}
 ```
 
 ### Incremental Updates & Zero-Copy `LineSource`

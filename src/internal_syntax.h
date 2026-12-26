@@ -3,7 +3,7 @@
 
 #include <array>
 #include <cstdint>
-#include <oniguruma/oniguruma.h>
+#include <oniguruma.h>
 #include <nlohmann/json.hpp>
 #include "sweetline/syntax.h"
 #include "lazy_dfa.h"
