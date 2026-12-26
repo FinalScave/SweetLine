@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.1
+
+- 将 HAR 与原生类型包的版本统一到 `2.0.1`，同步更新 arm64-v8a 和 x86_64 预构建库。
+- 从源码编译 Oniguruma，并在 C 接口边界捕获 C++ 异常。
+
+## 2.0.0
+
+- **破坏性变更**：使用 `Engine` 和 `Analyzer` 替代 `HighlightEngine` 和 `TextAnalyzer`，支持通过 `LineSource` 接入编辑器文本，也可使用内置的 `Document` 和 `DocumentAnalyzer`。
+- 新增按可见范围查询高亮、按预算推进分析和跨范围括号匹配，默认使用 UTF-16 列坐标。
+
 ## 1.3.2
 
 - 修复作用域缩进参考线在制表符缩进及可见结束行场景下的列位置计算。
