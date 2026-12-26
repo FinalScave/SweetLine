@@ -128,11 +128,11 @@ HighlightResult quick = engine.highlightText("example.java", "int x = 42;");
 
 SweetLine natively supports [mcpp](https://github.com/mcpp-community/mcpp) as package `scave.sweetline` (targeting `mcpp-index`), reusing `compat.oniguruma`, `compat.nlohmann-json`, and `compat.utfcpp` as private dependencies.
 
-Add the dependency to your `mcpp.toml` (or run `mcpp add scave.sweetline@2.0.2` once published to `mcpp-index`):
+Add the dependency to your `mcpp.toml` (or run `mcpp add scave.sweetline@2.0.1` once published to `mcpp-index`):
 
 ```toml
 [dependencies]
-scave.sweetline = "2.0.2"
+scave.sweetline = "2.0.1"
 ```
 
 Import the C++23 module `sweetline` to access all public C++ (`sweetline::*`) and C (`sl_*`) APIs — traditional `#include "sweetline/sweetline.h"` and `#include "sweetline/c_sweetline.h"` usage is also preserved:
